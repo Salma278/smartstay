@@ -1,0 +1,87 @@
+{
+  "kind": "collectionType",
+  "collectionName": "logements",
+  "info": {
+    "singularName": "logement",
+    "pluralName": "logements",
+    "displayName": "logement"
+  },
+  "options": {
+    "draftAndPublish": true
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "blocks"
+    },
+    "price": {
+      "type": "decimal"
+    },
+    "location": {
+      "type": "string"
+    },
+    "details": {
+      "type": "enumeration",
+      "enum": [
+        "studio",
+        "colocation",
+        "appartement"
+      ]
+    },
+    "rooms": {
+      "type": "integer"
+    },
+    "availableFrom": {
+      "type": "date"
+    },
+    "availableTo": {
+      "type": "date"
+    },
+    "equipments": {
+      "type": "string"
+    },
+    "rules": {
+      "type": "string"
+    },
+    "images": {
+      "type": "media",
+      "multiple": true,
+      "allowedTypes": [
+        "images",
+        "files",
+        "videos",
+        "audios"
+      ]
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::owner.owner",
+      "inversedBy": "logements"
+    },
+    "favorites": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::favorite.favorite",
+      "mappedBy": "logement"
+    },
+    "reviews": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::review.review",
+      "mappedBy": "logement"
+    },
+    "availableNow": {
+      "type": "boolean"
+    },
+    "longitude": {
+      "type": "decimal"
+    },
+    "latitude": {
+      "type": "decimal"
+    }
+  }
+}

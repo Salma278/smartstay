@@ -1,0 +1,35 @@
+{
+  "kind": "collectionType",
+  "collectionName": "conversations",
+  "info": {
+    "singularName": "conversation",
+    "pluralName": "conversations",
+    "displayName": "Conversation"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "logement": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::logement.logement"
+    },
+    "student": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "lastMessage": {
+      "type": "text"
+    },
+    "lastMessageAt": {
+      "type": "datetime"
+    }
+  }
+}

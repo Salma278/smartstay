@@ -1,0 +1,22 @@
+{
+  "name": "smartstay-backend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "develop": "strapi develop",
+    "start": "strapi start",
+    "build": "strapi build",
+    "test": "echo \"No backend tests specified\" && exit 0"
+  },
+  "dependencies": {
+    "@strapi/plugin-users-permissions": "^5.42.0",
+    "@strapi/provider-email-sendmail": "^5.42.0",
+    "@strapi/strapi": "^5.42.0",
+    "mysql2": "^3.22.0",
+    "nodemailer": "^8.0.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.3",
+    "styled-components": "^6.4.0"
+  }
+}
