@@ -28,7 +28,17 @@ module.exports = [
 
   'strapi::poweredBy',
   'strapi::query',
-  'strapi::body',
+  {
+    name: 'strapi::body',
+    config: {
+      jsonLimit: '50mb',
+      formLimit: '50mb',
+      textLimit: '50mb',
+      formidable: {
+        maxFileSize: 50 * 1024 * 1024,
+      },
+    },
+  },
   'strapi::session',
   'strapi::favicon',
   'strapi::public',

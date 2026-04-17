@@ -78,6 +78,7 @@ class AdminOwnerManagementData {
     required this.city,
     required this.status,
     required this.amount,
+    this.property,
   });
 
   final int logementId;
@@ -86,4 +87,5 @@ class AdminOwnerManagementData {
   final String city;
   final String status;
   final String amount;
+  final Property? property;
 }

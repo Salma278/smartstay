@@ -115,6 +115,7 @@ class LocalAdminDashboardRepository implements AdminDashboardRepository {
               city: 'Aucune ville',
               status: 'Vide',
               amount: '-',
+              property: null,
             ),
           ]
         : ownerItems.map((item) {
@@ -130,6 +131,24 @@ class LocalAdminDashboardRepository implements AdminDashboardRepository {
               city: (item['city'] ?? 'Ville inconnue').toString(),
               status: isApproved ? 'Approuve' : 'En attente',
               amount: amount,
+              property: Property(
+                id: (item['id'] ?? '0').toString(),
+                logementId: item['id'] is int ? item['id'] as int : 0,
+                nom: (item['title'] ?? 'Annonce proprietaire').toString(),
+                type: (item['type'] ?? 'Logement').toString(),
+                lieu: (item['city'] ?? 'Ville inconnue').toString(),
+                prix: price is int ? price : 0,
+                note: 0,
+                imageUrl: '',
+                description:
+                    (item['description'] ?? 'Aucune description disponible')
+                        .toString(),
+                distance: 'Disponibilite a confirmer',
+                facilities: const [],
+                imageUrls: const [],
+                rules: const [],
+                address: item['address']?.toString(),
+              ),
             );
           }).toList();
 

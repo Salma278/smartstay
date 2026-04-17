@@ -8,6 +8,7 @@ class Property {
     required this.prix,
     required this.note,
     required this.imageUrl,
+    this.imageUrls = const [],
     required this.description,
     required this.distance,
     required this.facilities,
@@ -27,6 +28,7 @@ class Property {
   final int prix;
   final double note;
   final String imageUrl;
+  final List<String> imageUrls;
   final String description;
   final String distance;
   final List<String> facilities;
@@ -46,6 +48,7 @@ class Property {
     int? prix,
     double? note,
     String? imageUrl,
+    List<String>? imageUrls,
     String? description,
     String? distance,
     List<String>? facilities,
@@ -66,6 +69,7 @@ class Property {
       prix: prix ?? this.prix,
       note: note ?? this.note,
       imageUrl: imageUrl ?? this.imageUrl,
+      imageUrls: imageUrls ?? this.imageUrls,
       description: description ?? this.description,
       distance: distance ?? this.distance,
       facilities: facilities ?? this.facilities,

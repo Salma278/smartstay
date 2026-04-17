@@ -1,6 +1,9 @@
 "use strict";
 
 const axios = require("axios");
+const fs = require("fs/promises");
+const path = require("path");
+const crypto = require("crypto");
 
 const LOGEMENT_POPULATE = ["owner", "images", "favorites", "reviews"];
 const PUBLICATION_ENTITY = "api::publication.publication";
@@ -165,6 +168,92 @@ const uploadImagesForPublication = async (publicationId, files) => {
     },
     files: imageFiles,
   });
+};
+
+const attachMediaFiles = async ({ fileIds, relatedId, relatedType, field }) => {
+  if (!fileIds.length) return;
+
+  for (let index = 0; index < fileIds.length; index += 1) {
+    await strapi.db.connection("files_related_mph").insert({
+      file_id: Number(fileIds[index]),
+      related_id: Number(relatedId),
+      related_type: relatedType,
+      field,
+      order: index + 1,
+    });
+  }
+};
+
+const createLocalMediaFromBase64 = async ({ buffer, fileName, mimeType }) => {
+  const uploadsDir = path.join(strapi.dirs.app.root, "public", "uploads");
+  await fs.mkdir(uploadsDir, { recursive: true });
+
+  const safeBaseName = path
+    .basename(fileName, path.extname(fileName))
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "logement";
+  const ext = path.extname(fileName) || ".png";
+  const hash = `${safeBaseName}_${crypto.randomBytes(8).toString("hex")}`;
+  const storedFileName = `${hash}${ext}`;
+  const storedPath = path.join(uploadsDir, storedFileName);
+
+  await fs.writeFile(storedPath, buffer);
+
+  const now = new Date();
+  const fileRecord = {
+    document_id: crypto.randomUUID(),
+    name: fileName,
+    hash,
+    ext,
+    mime: mimeType,
+    size: Number((buffer.length / 1000).toFixed(2)),
+    url: `/uploads/${storedFileName}`,
+    provider: "local",
+    folder_path: "/",
+    created_at: now,
+    updated_at: now,
+    published_at: now,
+  };
+
+  const insertResult = await strapi.db.connection("files").insert(fileRecord);
+  const fileId = Array.isArray(insertResult) ? insertResult[0] : insertResult;
+
+  return Number(fileId);
+};
+
+const uploadPublicationImagesFromBase64 = async (publicationId, imagesBase64) => {
+  if (!Array.isArray(imagesBase64) || !imagesBase64.length) {
+    return [];
+  }
+
+  const fileIds = [];
+  for (const image of imagesBase64) {
+    const imageBase64 = String(image?.imageBase64 || "").trim();
+    if (!imageBase64) continue;
+
+    const fileName = String(image?.fileName || "logement.png").trim() || "logement.png";
+    const mimeType = String(image?.mimeType || "image/png").trim() || "image/png";
+    const cleanedBase64 = imageBase64.replace(/^data:[^;]+;base64,/, "");
+    const buffer = Buffer.from(cleanedBase64, "base64");
+
+    if (!buffer.length) continue;
+
+    const fileId = await createLocalMediaFromBase64({
+      buffer,
+      fileName,
+      mimeType,
+    });
+    fileIds.push(fileId);
+  }
+
+  await attachMediaFiles({
+    fileIds,
+    relatedId: publicationId,
+    relatedType: PUBLICATION_ENTITY,
+    field: "images",
+  });
+
+  return fileIds;
 };
 
 const getOwnerByUser = async (userId) => {
@@ -530,6 +619,10 @@ module.exports = {
 
   async create(userId, data, files = null) {
     const owner = await getOwnerByUser(userId);
+    const imagesBase64 = Array.isArray(data?.imagesBase64) ? data.imagesBase64 : [];
+    if (data && Object.prototype.hasOwnProperty.call(data, "imagesBase64")) {
+      delete data.imagesBase64;
+    }
 
     await enrichLocationCoordinates(data);
 
@@ -546,6 +639,7 @@ module.exports = {
     );
 
     await uploadImagesForPublication(publication.id, files);
+    await uploadPublicationImagesFromBase64(publication.id, imagesBase64);
 
     return await strapi.db.query(PUBLICATION_ENTITY).findOne({
       where: { id: publication.id },

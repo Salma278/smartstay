@@ -121,6 +121,7 @@ class ApiPropertyRepository {
       prix: _parseInt(item['price']),
       note: _averageRating(reviews),
       imageUrl: _imageUrl(images),
+      imageUrls: _imageUrls(images),
       description: item['description']?.toString() ?? 'Aucune description',
       distance: _distanceLabel(item),
       facilities: _facilities(item),
@@ -206,6 +207,19 @@ class ApiPropertyRepository {
     }
 
     return '${AppSetting.baseUrl}${url.startsWith('/') ? '' : '/'}$url';
+  }
+
+  List<String> _imageUrls(List<Map<String, dynamic>> images) {
+    return images
+        .map((image) => image['url']?.toString() ?? '')
+        .where((url) => url.trim().isNotEmpty)
+        .map((url) {
+          if (url.startsWith('http://') || url.startsWith('https://')) {
+            return url;
+          }
+          return '${AppSetting.baseUrl}${url.startsWith('/') ? '' : '/'}$url';
+        })
+        .toList();
   }
 
   String _mapType(String? value) {

@@ -253,6 +253,7 @@ class ApiAdminDashboardRepository {
             publication['moderationStatus']?.toString(),
       ),
       amount: '${_parseInt(publication['price'])} TND',
+      property: _mapLogementToProperty(publication),
     );
   }
 
@@ -300,14 +301,25 @@ class ApiAdminDashboardRepository {
       prix: _parseInt(item['price']),
       note: _averageRating(reviews),
       imageUrl: _imageUrl(images),
+      imageUrls: images
+          .map((image) => image['url']?.toString() ?? '')
+          .where((url) => url.trim().isNotEmpty)
+          .map((url) {
+            if (url.startsWith('http://') || url.startsWith('https://')) {
+              return url;
+            }
+            return '${AppSetting.baseUrl}${url.startsWith('/') ? '' : '/'}$url';
+          })
+          .toList(),
       description: item['description']?.toString() ?? 'Aucune description',
       distance: item['availableNow'] == true
           ? 'Disponible maintenant'
           : 'Disponibilite a confirmer',
-      facilities: const [],
+      facilities: _facilities(item),
       ownerId: _parseInt(owner['id']),
       address: item['address']?.toString(),
       availableNow: item['availableNow'] == true,
+      rules: _rules(item),
     );
   }
 
@@ -450,6 +462,47 @@ class ApiAdminDashboardRepository {
       (sum, item) => sum + _toDouble(item['rating']),
     );
     return total / reviews.length;
+  }
+
+  List<String> _facilities(Map<String, dynamic> item) {
+    final facilities = <String>[];
+
+    if (item['rooms'] != null) {
+      facilities.add('${_parseInt(item['rooms'])} chambres');
+    }
+    if (item['smokingAllowed'] == true) {
+      facilities.add('Fumeur accepte');
+    }
+    if (item['petsAllowed'] == true) {
+      facilities.add('Animaux acceptes');
+    }
+    final cleanliness = item['cleanlinessLevel']?.toString();
+    if (cleanliness != null && cleanliness.isNotEmpty) {
+      facilities.add('Proprete $cleanliness');
+    }
+    final gender = item['preferredGender']?.toString();
+    if (gender != null && gender.isNotEmpty && gender != 'any') {
+      facilities.add(gender == 'male' ? 'Garcons' : 'Filles');
+    }
+
+    return facilities;
+  }
+
+  List<String> _rules(Map<String, dynamic> item) {
+    final rules = <String>[];
+
+    if (item['smokingAllowed'] == false) {
+      rules.add('Non fumeur');
+    }
+    if (item['petsAllowed'] == false) {
+      rules.add('Pas d\'animaux');
+    }
+    final duration = item['durationPreference']?.toString();
+    if (duration != null && duration.isNotEmpty) {
+      rules.add('Duree souhaitee: $duration');
+    }
+
+    return rules;
   }
 
   int _parseInt(dynamic value) {

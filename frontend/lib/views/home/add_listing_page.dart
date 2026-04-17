@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/views/navigation/navigator_screen.dart';
+import 'package:smartstay/core/utils/image_picker_service.dart';
+import 'package:smartstay/core/utils/picked_image_data.dart';
 import 'package:smartstay/views/home/api_owner_listing_repository.dart';
+import 'package:smartstay/views/navigation/navigator_screen.dart';
 
 import '../../core/constants/app_color.dart';
 
@@ -12,21 +14,29 @@ class AddListingPage extends StatefulWidget {
 }
 
 class _AddListingPageState extends State<AddListingPage> {
-  final ApiOwnerListingRepository _listingRepository = ApiOwnerListingRepository();
-  bool _loading = false;
+  final ApiOwnerListingRepository _listingRepository =
+      ApiOwnerListingRepository();
   final _formOwnerKey = GlobalKey<FormState>();
+
+  bool _loading = false;
+  bool _availableNow = true;
 
   final _titleCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _distanceCtrl = TextEditingController();
+  final _latitudeCtrl = TextEditingController();
+  final _longitudeCtrl = TextEditingController();
+  final _availableFromCtrl = TextEditingController();
+  final _availableToCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
-  String _type = 'Studio';
-
-  final List<String> _equip = ['WiFi', 'Clim'];
-  final List<String> _rules = ['Non fumeur'];
   final _equipCtrl = TextEditingController();
   final _ruleCtrl = TextEditingController();
+
+  String _type = 'Studio';
+  final List<String> _equip = ['WiFi', 'Clim'];
+  final List<String> _rules = ['Non fumeur'];
+  final List<PickedImageData> _pickedImages = [];
 
   @override
   void dispose() {
@@ -34,6 +44,10 @@ class _AddListingPageState extends State<AddListingPage> {
     _cityCtrl.dispose();
     _priceCtrl.dispose();
     _distanceCtrl.dispose();
+    _latitudeCtrl.dispose();
+    _longitudeCtrl.dispose();
+    _availableFromCtrl.dispose();
+    _availableToCtrl.dispose();
     _descCtrl.dispose();
     _equipCtrl.dispose();
     _ruleCtrl.dispose();
@@ -50,6 +64,12 @@ class _AddListingPageState extends State<AddListingPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
+  }
+
+  String _formatDate(DateTime value) {
+    final month = value.month.toString().padLeft(2, '0');
+    final day = value.day.toString().padLeft(2, '0');
+    return '${value.year}-$month-$day';
   }
 
   InputDecoration _dec(String hint, IconData icon, {Widget? suffix}) {
@@ -98,6 +118,45 @@ class _AddListingPageState extends State<AddListingPage> {
     });
   }
 
+  Future<void> _pickListingImages() async {
+    if (_loading) return;
+
+    final picked = await pickMultipleImages();
+    if (picked.isEmpty || !mounted) return;
+
+    setState(() {
+      for (final image in picked) {
+        final alreadyExists = _pickedImages.any(
+          (existing) =>
+              existing.fileName == image.fileName &&
+              existing.bytes.length == image.bytes.length,
+        );
+
+        if (!alreadyExists && _pickedImages.length < 6) {
+          _pickedImages.add(image);
+        }
+      }
+    });
+
+    if (_pickedImages.length >= 6) {
+      _snack('Maximum 6 photos par annonce');
+    }
+  }
+
+  Future<void> _pickDate(TextEditingController controller) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 5),
+    );
+
+    if (picked == null || !mounted) return;
+    controller.text = _formatDate(picked);
+    setState(() {});
+  }
+
   Future<void> _publish() async {
     FocusScope.of(context).unfocus();
 
@@ -106,6 +165,28 @@ class _AddListingPageState extends State<AddListingPage> {
 
     if (_equip.isEmpty) {
       _snack('Ajoute au moins 1 equipement');
+      return;
+    }
+
+    final latitudeText = _latitudeCtrl.text.trim();
+    final longitudeText = _longitudeCtrl.text.trim();
+    final latitude = latitudeText.isEmpty ? null : double.tryParse(latitudeText);
+    final longitude = longitudeText.isEmpty
+        ? null
+        : double.tryParse(longitudeText);
+
+    if (latitudeText.isNotEmpty && latitude == null) {
+      _snack('Latitude invalide');
+      return;
+    }
+
+    if (longitudeText.isNotEmpty && longitude == null) {
+      _snack('Longitude invalide');
+      return;
+    }
+
+    if ((latitude == null) != (longitude == null)) {
+      _snack('Latitude et longitude doivent etre remplies ensemble');
       return;
     }
 
@@ -127,6 +208,16 @@ class _AddListingPageState extends State<AddListingPage> {
         description: _descCtrl.text.trim(),
         location: locationQuery,
         address: city,
+        latitude: latitude,
+        longitude: longitude,
+        availableNow: _availableNow,
+        availableFrom: _availableFromCtrl.text.trim().isEmpty
+            ? null
+            : _availableFromCtrl.text.trim(),
+        availableTo: _availableToCtrl.text.trim().isEmpty
+            ? null
+            : _availableToCtrl.text.trim(),
+        images: _pickedImages,
       );
 
       if (!mounted) return;
@@ -338,6 +429,93 @@ class _AddListingPageState extends State<AddListingPage> {
               ),
             ),
             const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _latitudeCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: _dec(
+                      'Latitude (optionnel)',
+                      Icons.explore_rounded,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _longitudeCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: _dec(
+                      'Longitude (optionnel)',
+                      Icons.pin_drop_rounded,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Disponible maintenant',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textDark,
+                ),
+              ),
+              subtitle: const Text(
+                'Desactive pour definir available from et available to.',
+              ),
+              value: _availableNow,
+              onChanged: _loading
+                  ? null
+                  : (value) => setState(() => _availableNow = value),
+              activeColor: AppColors.primary,
+            ),
+            if (!_availableNow) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _availableFromCtrl,
+                      readOnly: true,
+                      onTap: _loading
+                          ? null
+                          : () => _pickDate(_availableFromCtrl),
+                      decoration: _dec(
+                        'Available from',
+                        Icons.event_available_rounded,
+                      ),
+                      validator: (v) {
+                        if (!_availableNow && (v ?? '').trim().isEmpty) {
+                          return 'Date debut obligatoire';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _availableToCtrl,
+                      readOnly: true,
+                      onTap: _loading ? null : () => _pickDate(_availableToCtrl),
+                      decoration: _dec(
+                        'Available to',
+                        Icons.event_busy_rounded,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               controller: _descCtrl,
               maxLines: 4,
@@ -350,6 +528,77 @@ class _AddListingPageState extends State<AddListingPage> {
               },
             ),
             const SizedBox(height: 20),
+            _sectionTitle('Photos du logement'),
+            const SizedBox(height: 10),
+            Text(
+              _pickedImages.isEmpty
+                  ? 'Ajoute jusqu a 6 photos du logement.'
+                  : '${_pickedImages.length} photo(s) selectionnee(s)',
+              style: const TextStyle(
+                color: AppColors.textGrey,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _loading ? null : _pickListingImages,
+                icon: const Icon(Icons.add_photo_alternate_rounded),
+                label: const Text('Ajouter des photos'),
+              ),
+            ),
+            if (_pickedImages.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 92,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _pickedImages.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final image = _pickedImages[index];
+                    return Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: Image.memory(
+                            image.bytes,
+                            width: 92,
+                            height: 92,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: InkWell(
+                            onTap: _loading
+                                ? null
+                                : () => setState(
+                                      () => _pickedImages.removeAt(index),
+                                    ),
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: const BoxDecoration(
+                                color: Colors.black54,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                color: Colors.white,
+                                size: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
             _chipSection(
               title: 'Equipements',
               items: _equip,

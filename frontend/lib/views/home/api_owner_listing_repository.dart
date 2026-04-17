@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
+import 'package:smartstay/core/utils/picked_image_data.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 
 class ApiOwnerListingRepository {
@@ -19,9 +20,14 @@ class ApiOwnerListingRepository {
     String? location,
     String? address,
     String? durationPreference,
+    String? availableFrom,
+    String? availableTo,
+    double? latitude,
+    double? longitude,
     bool availableNow = true,
     bool smokingAllowed = false,
     bool petsAllowed = false,
+    List<PickedImageData> images = const [],
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null || !session.isOwner) {
@@ -46,9 +52,22 @@ class ApiOwnerListingRepository {
         'details': _mapType(type),
         'address': address?.trim(),
         'durationPreference': durationPreference?.trim(),
+        'availableFrom': availableFrom?.trim(),
+        'availableTo': availableTo?.trim(),
+        'latitude': latitude,
+        'longitude': longitude,
         'availableNow': availableNow,
         'smokingAllowed': smokingAllowed,
         'petsAllowed': petsAllowed,
+        'imagesBase64': images
+            .map(
+              (image) => {
+                'fileName': image.fileName,
+                'mimeType': image.mimeType ?? 'image/png',
+                'imageBase64': base64Encode(image.bytes),
+              },
+            )
+            .toList(),
       }),
     );
 

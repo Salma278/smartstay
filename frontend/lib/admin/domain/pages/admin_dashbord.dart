@@ -14,6 +14,8 @@ const Color _textGrey = AppColors.muted;
 const Color _cardColor = Colors.white;
 const Color _sidebarIcon = Color(0xFF6B7280);
 
+enum _ModerationIntent { details, approve, reject }
+
 class AdminDashboardPage extends StatefulWidget {
   const AdminDashboardPage({
     super.key,
@@ -253,6 +255,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
           status: 'Vide',
           statusColor: Color(0xFF9CA3AF),
           amount: '-',
+          property: null,
         ),
       ];
     }
@@ -271,8 +274,35 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             ? const Color(0xFFFF5B5B)
             : const Color(0xFFF59E0B),
         amount: item.amount,
+        property: item.property,
       );
     }).toList();
+  }
+
+  Future<void> _openModerationSheet(
+    _OwnerManagementItem item, {
+    _ModerationIntent initialIntent = _ModerationIntent.details,
+  }) async {
+    final property = item.property;
+    if (property == null) return;
+
+    final result = await showModalBottomSheet<_ModerationIntent>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _OwnerPublicationSheet(
+        item: item,
+        initialIntent: initialIntent,
+      ),
+    );
+
+    if (!mounted || result == null) return;
+
+    if (result == _ModerationIntent.approve) {
+      await _approveLogement(item.logementId);
+    } else if (result == _ModerationIntent.reject) {
+      await _rejectLogement(item.logementId);
+    }
   }
 
   @override
@@ -793,8 +823,15 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: _OwnerManagementTile(
                 item: item,
-                onApprove: () => _approveLogement(item.logementId),
-                onReject: () => _rejectLogement(item.logementId),
+                onViewDetails: () => _openModerationSheet(item),
+                onApprove: () => _openModerationSheet(
+                  item,
+                  initialIntent: _ModerationIntent.approve,
+                ),
+                onReject: () => _openModerationSheet(
+                  item,
+                  initialIntent: _ModerationIntent.reject,
+                ),
               ),
             ),
           ),
@@ -954,8 +991,15 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: _OwnerManagementTile(
                 item: item,
-                onApprove: () => _approveLogement(item.logementId),
-                onReject: () => _rejectLogement(item.logementId),
+                onViewDetails: () => _openModerationSheet(item),
+                onApprove: () => _openModerationSheet(
+                  item,
+                  initialIntent: _ModerationIntent.approve,
+                ),
+                onReject: () => _openModerationSheet(
+                  item,
+                  initialIntent: _ModerationIntent.reject,
+                ),
               ),
             ),
           ),
@@ -1857,6 +1901,7 @@ class _OwnerManagementItem {
     required this.status,
     required this.statusColor,
     required this.amount,
+    required this.property,
   });
 
   final int logementId;
@@ -1866,6 +1911,7 @@ class _OwnerManagementItem {
   final String status;
   final Color statusColor;
   final String amount;
+  final Property? property;
 }
 
 class _ManagementHeaderRow extends StatelessWidget {
@@ -1993,94 +2039,523 @@ class _UserManagementTile extends StatelessWidget {
 class _OwnerManagementTile extends StatelessWidget {
   const _OwnerManagementTile({
     required this.item,
+    required this.onViewDetails,
     required this.onApprove,
     required this.onReject,
   });
 
   final _OwnerManagementItem item;
+  final VoidCallback onViewDetails;
   final VoidCallback onApprove;
   final VoidCallback onReject;
 
   @override
   Widget build(BuildContext context) {
+    final property = item.property;
+    final imageUrl = property?.imageUrl ?? '';
+    final details = <String>[
+      item.city,
+      if (property != null && property.type.trim().isNotEmpty) property.type,
+      if (item.amount.trim().isNotEmpty && item.amount != '-') item.amount,
+    ];
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         border: Border.all(color: const Color(0xFFE8EDF7)),
         borderRadius: BorderRadius.circular(18),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.ownerName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _textDark,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 720;
+          final info = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _PreviewThumb(imageUrl: imageUrl),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.propertyTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _textDark,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Owner: ${item.ownerName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _textGrey,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: details
+                          .where((value) => value.trim().isNotEmpty)
+                          .map((value) => _MetaBadge(label: value))
+                          .toList(),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  item.city,
-                  style: const TextStyle(
-                    color: _textGrey,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.propertyTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _textGrey,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  item.amount,
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _StatusBadge(text: item.status, color: item.statusColor),
-            ),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _ModerationButtons(
-                canModerate: item.logementId > 0,
+              ),
+            ],
+          );
+
+          final trailing = Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _StatusBadge(text: item.status, color: item.statusColor),
+              _MiniActionButton(
+                icon: Icons.visibility_outlined,
+                color: AppColors.primary,
+                label: 'Voir details',
+                onTap: property != null ? onViewDetails : null,
+              ),
+              _ModerationButtons(
+                canModerate: item.logementId > 0 && property != null,
                 onApprove: onApprove,
                 onReject: onReject,
               ),
+            ],
+          );
+
+          if (compact) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                info,
+                const SizedBox(height: 14),
+                trailing,
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(flex: 5, child: info),
+              const SizedBox(width: 16),
+              Flexible(flex: 4, child: Align(alignment: Alignment.centerRight, child: trailing)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PreviewThumb extends StatelessWidget {
+  const _PreviewThumb({required this.imageUrl});
+
+  final String imageUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: 72,
+        height: 72,
+        color: const Color(0xFFF5F7FB),
+        child: imageUrl.trim().isEmpty
+            ? const Icon(
+                Icons.home_work_rounded,
+                color: _textGrey,
+                size: 28,
+              )
+            : Image.network(
+                imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.broken_image_outlined,
+                  color: _textGrey,
+                  size: 28,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _MetaBadge extends StatelessWidget {
+  const _MetaBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F7FB),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: _textGrey,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _OwnerPublicationSheet extends StatelessWidget {
+  const _OwnerPublicationSheet({
+    required this.item,
+    required this.initialIntent,
+  });
+
+  final _OwnerManagementItem item;
+  final _ModerationIntent initialIntent;
+
+  @override
+  Widget build(BuildContext context) {
+    final property = item.property;
+    if (property == null) {
+      return const SizedBox.shrink();
+    }
+
+    final gallery = property.imageUrls.isNotEmpty
+        ? property.imageUrls
+        : (property.imageUrl.trim().isNotEmpty
+              ? [property.imageUrl]
+              : const <String>[]);
+
+    final bottomPadding = MediaQuery.of(context).viewInsets.bottom;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(12, 24, 12, bottomPadding + 12),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFD6DCE8),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  _SheetGallery(imageUrls: gallery),
+                  const SizedBox(height: 18),
+                  Text(
+                    property.nom,
+                    style: const TextStyle(
+                      color: _textDark,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Owner: ${item.ownerName}',
+                    style: const TextStyle(
+                      color: _textGrey,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _SheetInfoChip(
+                        icon: Icons.location_on_outlined,
+                        label: property.lieu,
+                      ),
+                      _SheetInfoChip(
+                        icon: Icons.sell_outlined,
+                        label: '${property.prix} TND',
+                      ),
+                      _SheetInfoChip(
+                        icon: Icons.home_work_outlined,
+                        label: property.type,
+                      ),
+                      _SheetInfoChip(
+                        icon: Icons.schedule_rounded,
+                        label: property.distance,
+                      ),
+                    ],
+                  ),
+                  if ((property.address ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    _DetailSection(
+                      title: 'Adresse',
+                      child: Text(
+                        property.address!,
+                        style: const TextStyle(
+                          color: _textGrey,
+                          fontSize: 14,
+                          height: 1.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  _DetailSection(
+                    title: 'Description',
+                    child: Text(
+                      property.description,
+                      style: const TextStyle(
+                        color: _textGrey,
+                        fontSize: 14,
+                        height: 1.6,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  if (property.facilities.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    _DetailSection(
+                      title: 'Equipements',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: property.facilities
+                            .map((item) => _MetaBadge(label: item))
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                  if (property.rules.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    _DetailSection(
+                      title: 'Regles',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: property.rules
+                            .map((item) => _MetaBadge(label: item))
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  _ModerationFooter(
+                    initialIntent: initialIntent,
+                    canModerate: item.logementId > 0,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetGallery extends StatelessWidget {
+  const _SheetGallery({required this.imageUrls});
+
+  final List<String> imageUrls;
+
+  @override
+  Widget build(BuildContext context) {
+    if (imageUrls.isEmpty) {
+      return Container(
+        height: 210,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF5F7FB),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: const Center(
+          child: Icon(
+            Icons.image_not_supported_outlined,
+            color: _textGrey,
+            size: 36,
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 210,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: imageUrls.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final imageUrl = imageUrls[index];
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Container(
+              width: 280,
+              color: const Color(0xFFF5F7FB),
+              child: Image.network(
+                imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: _textGrey,
+                    size: 32,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SheetInfoChip extends StatelessWidget {
+  const _SheetInfoChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F7FB),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: AppColors.primary, size: 16),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: const TextStyle(
+              color: _textDark,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DetailSection extends StatelessWidget {
+  const _DetailSection({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: _textDark,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 10),
+        child,
+      ],
+    );
+  }
+}
+
+class _ModerationFooter extends StatelessWidget {
+  const _ModerationFooter({
+    required this.initialIntent,
+    required this.canModerate,
+  });
+
+  final _ModerationIntent initialIntent;
+  final bool canModerate;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!canModerate) {
+      return SizedBox(
+        width: double.infinity,
+        child: OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Fermer'),
+        ),
+      );
+    }
+
+    final accentText = switch (initialIntent) {
+      _ModerationIntent.approve => 'Verification avant approbation',
+      _ModerationIntent.reject => 'Verification avant refus',
+      _ModerationIntent.details => 'Consulte les details avant action',
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          accentText,
+          style: const TextStyle(
+            color: _textGrey,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context).pop(_ModerationIntent.reject),
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: const Text('Refuser'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: () =>
+                    Navigator.of(context).pop(_ModerationIntent.approve),
+                icon: const Icon(Icons.check_rounded, size: 18),
+                label: Text(
+                  initialIntent == _ModerationIntent.approve
+                      ? 'Confirmer'
+                      : 'Approuver',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
