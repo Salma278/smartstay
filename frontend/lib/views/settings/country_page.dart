@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/buttons/primary_button.dart';
-import 'package:smartstay/widgets/cards/section_card.dart';
-import 'package:smartstay/widgets/inputs/app_text_field.dart';
-import 'package:smartstay/widgets/lists/radio_option_list.dart';
 
+import '../../core/constants/app_color.dart';
 
 class CountryPage extends StatefulWidget {
   const CountryPage({super.key});
@@ -13,18 +10,15 @@ class CountryPage extends StatefulWidget {
 }
 
 class _CountryPageState extends State<CountryPage> {
-  static const Color _bgColor = Color(0xFFF6F6F6);
-  static const Color _textDark = Color(0xFF202020);
-
   final List<String> countries = [
-    "Tunisia",
-    "France",
-    "Italy",
-    "Germany",
-    "Canada",
-    "Algeria",
-    "Morocco",
-    "Autre",
+    'Tunisia',
+    'France',
+    'Italy',
+    'Germany',
+    'Canada',
+    'Algeria',
+    'Morocco',
+    'Autre',
   ];
 
   String? selectedCountry;
@@ -39,7 +33,7 @@ class _CountryPageState extends State<CountryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -49,52 +43,104 @@ class _CountryPageState extends State<CountryPage> {
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-                child: SectionCard(
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.04),
+                        blurRadius: 16,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        "Choose your country",
+                        'Choose your country',
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
-                          color: _textDark,
+                          color: AppColors.textDark,
                         ),
                       ),
                       const SizedBox(height: 15),
-                      RadioOptionList(
-                        options: countries,
-                        groupValue: selectedCountry,
-                        onChanged: (value) {
-                          setState(() {
-                            selectedCountry = value;
-                            if (selectedCountry != "Autre") {
-                              autreController.clear();
-                            }
-                          });
-                        },
-                      ),
-                      if (selectedCountry == "Autre") ...[
+                      ...countries.map((country) {
+                        return RadioListTile<String>(
+                          title: Text(country),
+                          value: country,
+                          groupValue: selectedCountry,
+                          activeColor: AppColors.primary,
+                          onChanged: (value) {
+                            setState(() {
+                              selectedCountry = value;
+                              if (selectedCountry != 'Autre') {
+                                autreController.clear();
+                              }
+                            });
+                          },
+                        );
+                      }),
+                      if (selectedCountry == 'Autre') ...[
                         const SizedBox(height: 10),
-                        AppTextField(
+                        TextField(
                           controller: autreController,
-                          hint: "Write your country",
+                          decoration: InputDecoration(
+                            hintText: 'Write your country',
+                            filled: true,
+                            fillColor: AppColors.card,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                color: AppColors.softBorder,
+                                width: 1,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                color: AppColors.primary,
+                                width: 1.6,
+                              ),
+                            ),
+                          ),
                         ),
                       ],
                       const SizedBox(height: 20),
-                      PrimaryButton(
-                        text: "Save",
-                        onPressed: () {
-                          final savedCountry = selectedCountry == "Autre"
-                              ? autreController.text.trim()
-                              : (selectedCountry ?? "");
+                      SizedBox(
+                        width: double.infinity,
+                        height: 54,
+                        child: ElevatedButton(
+                          onPressed: () {
+                            final savedCountry = selectedCountry == 'Autre'
+                                ? autreController.text.trim()
+                                : (selectedCountry ?? '');
 
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text("Country saved: $savedCountry"),
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Country saved: $savedCountry'),
+                              ),
+                            );
+                          },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
                             ),
-                          );
-                        },
+                          ),
+                          child: const Text(
+                            'Save',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -112,27 +158,14 @@ class _CountryPageState extends State<CountryPage> {
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
-          Container(
-            height: 48,
-            width: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
+          _iconBox(
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
                   Icons.arrow_back_ios_new,
-                  color: _textDark,
+                  color: AppColors.textDark,
                   size: 20,
                 ),
               ),
@@ -140,34 +173,38 @@ class _CountryPageState extends State<CountryPage> {
           ),
           const Spacer(),
           const Text(
-            "Country",
+            'Country',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textDark,
             ),
           ),
           const Spacer(),
-          Container(
-            height: 48,
-            width: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: const Center(
-              child: Icon(Icons.public_rounded, color: _textDark),
-            ),
+          _iconBox(
+            child: const Icon(Icons.public_rounded, color: AppColors.textDark),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _iconBox({required Widget child}) {
+    return Container(
+      height: 48,
+      width: 48,
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 }

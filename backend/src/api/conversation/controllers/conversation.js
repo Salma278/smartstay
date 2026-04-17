@@ -2,58 +2,151 @@
 
 const conversationService = require("../services/conversation");
 
+const parseRequestData = (ctx) => {
+  const body = ctx.request.body || {};
+  return body?.data !== undefined ? body.data : body;
+};
+
 module.exports = {
-  async createOrGet(ctx) {
+  async create(ctx) {
     try {
       const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
 
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
-
-      const data = ctx.request.body.data || ctx.request.body;
-      const result = await conversationService.createOrGet(user, data);
+      const data = parseRequestData(ctx);
+      const result = await conversationService.createConversation(user, data);
 
       ctx.body = { data: result };
     } catch (err) {
-      console.error("Erreur createOrGet conversation", err);
-      ctx.badRequest(err.message || "Erreur conversation");
+      strapi.log.error("Erreur create conversation", err);
+      ctx.badRequest(err.message || "Erreur création conversation");
     }
   },
 
-  async getMyConversations(ctx) {
+  async list(ctx) {
     try {
       const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
 
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
+      const result = await conversationService.listConversations(user, ctx.query);
+      ctx.body = { data: result.data, meta: result.meta };
+    } catch (err) {
+      strapi.log.error("Erreur list conversations", err);
+      ctx.badRequest(err.message || "Erreur récupération conversations");
+    }
+  },
 
-      const result = await conversationService.getMyConversations(user);
+  async findOne(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
 
+      const result = await conversationService.getConversationById(user, ctx.params.id);
       ctx.body = { data: result };
     } catch (err) {
-      console.error("Erreur getMyConversations", err);
-      ctx.badRequest(err.message || "Erreur récupération conversations");
+      strapi.log.error("Erreur findOne conversation", err);
+      ctx.badRequest(err.message || "Erreur récupération conversation");
+    }
+  },
+
+  async getParticipants(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.getParticipants(user, ctx.params.id);
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur getParticipants", err);
+      ctx.badRequest(err.message || "Erreur récupération participants");
+    }
+  },
+
+  async addParticipant(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      const userIdToAdd = Number(data?.userId || data?.participantId);
+
+      if (!userIdToAdd) {
+        throw new Error("userId requis");
+      }
+
+      const result = await conversationService.addParticipant(user, ctx.params.id, userIdToAdd);
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur addParticipant", err);
+      ctx.badRequest(err.message || "Erreur ajout participant");
+    }
+  },
+
+  async removeParticipant(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.removeParticipant(
+        user,
+        ctx.params.id,
+        Number(ctx.params.userId)
+      );
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur removeParticipant", err);
+      ctx.badRequest(err.message || "Erreur suppression participant");
+    }
+  },
+
+  async archive(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.archiveConversation(user, ctx.params.id);
+      ctx.body = { message: "Conversation archivée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur archive conversation", err);
+      ctx.badRequest(err.message || "Erreur archivage conversation");
+    }
+  },
+
+  async unarchive(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.unarchiveConversation(user, ctx.params.id);
+      ctx.body = { message: "Conversation désarchivée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur unarchive conversation", err);
+      ctx.badRequest(err.message || "Erreur désarchivage conversation");
+    }
+  },
+
+  async delete(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.deleteConversation(user, ctx.params.id);
+      ctx.body = { message: "Conversation supprimée de votre liste", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur delete conversation", err);
+      ctx.badRequest(err.message || "Erreur suppression conversation");
     }
   },
 
   async getMessages(ctx) {
     try {
       const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
 
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
-
-      const result = await conversationService.getMessages(
-        user,
-        ctx.params.id
-      );
-
-      ctx.body = { data: result };
+      const result = await conversationService.getMessages(user, ctx.params.id, ctx.query);
+      ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
-      console.error("Erreur getMessages", err);
+      strapi.log.error("Erreur getMessages", err);
       ctx.badRequest(err.message || "Erreur récupération messages");
     }
   },
@@ -61,25 +154,41 @@ module.exports = {
   async sendMessage(ctx) {
     try {
       const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
 
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
-
-      const data = ctx.request.body.data || ctx.request.body;
+      const data = parseRequestData(ctx);
       const files = ctx.request.files || null;
-
-      const result = await conversationService.sendMessage(
-        user,
-        ctx.params.id,
-        data,
-        files
-      );
-
+      const result = await conversationService.sendMessage(user, ctx.params.id, data, files);
       ctx.body = { data: result };
     } catch (err) {
-      console.error("Erreur sendMessage", err);
+      strapi.log.error("Erreur sendMessage", err);
       ctx.badRequest(err.message || "Erreur envoi message");
+    }
+  },
+
+  async markAllMessagesRead(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.markAllMessagesRead(user, ctx.params.id);
+      ctx.body = { message: "Tous les messages ont été marqués comme lus", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur markAllMessagesRead", err);
+      ctx.badRequest(err.message || "Erreur marquage des messages comme lus");
+    }
+  },
+
+  async unreadCount(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.unreadCount(user, ctx.params.id);
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur unreadCount conversation", err);
+      ctx.badRequest(err.message || "Erreur récupération nombre de messages non lus");
     }
   },
 };

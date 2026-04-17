@@ -13,6 +13,7 @@ module.exports = async (policyContext, config, { strapi }) => {
     .query("plugin::users-permissions.user")
     .findOne({
       where: { id: user.id },
+      populate: ["role"],
     });
 
   if (!fullUser) {
@@ -23,7 +24,15 @@ module.exports = async (policyContext, config, { strapi }) => {
     throw new UnauthorizedError("Compte bloqué");
   }
 
-  if (fullUser.user_role !== "owner") {
+  const normalizedUserRole = String(fullUser.user_role || "").trim().toLowerCase();
+  const normalizedRoleName = String(fullUser.role?.name || "").trim().toLowerCase();
+  const normalizedRoleType = String(fullUser.role?.type || "").trim().toLowerCase();
+  const hasOwnerRole =
+    normalizedUserRole === "owner" ||
+    normalizedRoleName === "owner" ||
+    normalizedRoleType === "owner";
+
+  if (!hasOwnerRole) {
     throw new ForbiddenError("Accès réservé aux propriétaires");
   }
 

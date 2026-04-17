@@ -4,35 +4,46 @@
   "info": {
     "singularName": "logement",
     "pluralName": "logements",
-    "displayName": "logement"
+    "displayName": "Logement",
+    "description": "Logements proposés par les propriétaires"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
     "title": {
-      "type": "string"
+      "type": "string",
+      "required": true
     },
     "description": {
-      "type": "blocks"
+      "type": "text"
     },
     "price": {
-      "type": "decimal"
+      "type": "decimal",
+      "required": true
     },
     "location": {
       "type": "string"
     },
     "details": {
       "type": "enumeration",
-      "enum": [
-        "studio",
-        "colocation",
-        "appartement"
-      ]
+      "enum": ["studio", "colocation", "appartement"]
     },
     "rooms": {
       "type": "integer"
+    },
+    "latitude": {
+      "type": "decimal"
+    },
+    "longitude": {
+      "type": "decimal"
+    },
+    "address": {
+      "type": "text"
+    },
+    "city": {
+      "type": "string"
     },
     "availableFrom": {
       "type": "date"
@@ -40,21 +51,10 @@
     "availableTo": {
       "type": "date"
     },
-    "equipments": {
-      "type": "string"
-    },
-    "rules": {
-      "type": "string"
-    },
     "images": {
       "type": "media",
       "multiple": true,
-      "allowedTypes": [
-        "images",
-        "files",
-        "videos",
-        "audios"
-      ]
+      "allowedTypes": ["images"]
     },
     "owner": {
       "type": "relation",
@@ -68,20 +68,49 @@
       "target": "api::favorite.favorite",
       "mappedBy": "logement"
     },
+    "reservations": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::reservation.reservation",
+      "mappedBy": "logement"
+    },
     "reviews": {
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::review.review",
       "mappedBy": "logement"
     },
+    "preferredGender": {
+      "type": "enumeration",
+      "enum": ["male", "female", "any"],
+      "default": "any"
+    },
+    "smokingAllowed": {
+      "type": "boolean",
+      "default": false
+    },
+    "petsAllowed": {
+      "type": "boolean",
+      "default": false
+    },
+    "cleanlinessLevel": {
+      "type": "enumeration",
+      "enum": ["low", "medium", "high"]
+    },
+    "durationPreference": {
+      "type": "string"
+    },
     "availableNow": {
-      "type": "boolean"
+      "type": "boolean",
+      "default": true
     },
-    "longitude": {
-      "type": "decimal"
+    "moderationStatus": {
+      "type": "enumeration",
+      "enum": ["pending", "approved", "rejected"],
+      "default": "pending"
     },
-    "latitude": {
-      "type": "decimal"
+    "adminComment": {
+      "type": "text"
     }
   }
 }

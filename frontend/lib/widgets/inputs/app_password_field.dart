@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/inputs/app_text_field.dart';
 
+import '../../core/constants/app_color.dart';
 
 class AppPasswordField extends StatefulWidget {
-  final TextEditingController? controller;
+  final TextEditingController controller;
   final String hint;
-  final String? Function(String?)? validator;
 
   const AppPasswordField({
     super.key,
-    this.controller,
+    required this.controller,
     required this.hint,
-    this.validator,
   });
 
   @override
@@ -23,19 +21,29 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
 
   @override
   Widget build(BuildContext context) {
-    return AppTextField(
+    return TextField(
       controller: widget.controller,
-      hint: widget.hint,
-      prefixIcon: Icons.lock_rounded,
       obscureText: _obscure,
-      validator: widget.validator,
-      suffixIcon: IconButton(
-        onPressed: () {
-          setState(() => _obscure = !_obscure);
-        },
-        icon: Icon(
-          _obscure ? Icons.visibility_off_rounded : Icons.visibility_rounded,
-          color: const Color(0xFF9CA3AF),
+      decoration: InputDecoration(
+        hintText: widget.hint,
+        prefixIcon: const Icon(Icons.lock_outline_rounded),
+        suffixIcon: IconButton(
+          icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
+          onPressed: () => setState(() => _obscure = !_obscure),
+        ),
+        filled: true,
+        fillColor: AppColors.card,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: const BorderSide(color: AppColors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
         ),
       ),
     );

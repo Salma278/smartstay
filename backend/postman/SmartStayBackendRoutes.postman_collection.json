@@ -1,0 +1,1882 @@
+{
+  "info": {
+    "name": "SmartStay Backend Routes",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Collection de tests pour les routes backend SmartStay."
+  },
+  "item": [
+    {
+      "name": "Etudiant register",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/etudiant/register",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiant",
+            "register"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiant login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"demo@student.com\",\n  \"password\": \"Password123!\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/etudiant/login",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiant",
+            "login"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Auth login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"demo@student.com\",\n  \"password\": \"Password123!\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/login",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "login"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Auth forgot password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"demo@student.com\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/forgot-password",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "forgot-password"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Auth change password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"oldPassword\": \"Password123!\",\n  \"newPassword\": \"Password123!\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/change-password",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "change-password"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Auth me",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/auth/me",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Auth update profile",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"+33123456789\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/profile",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "profile"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Profile me",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/profile/me",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "profile",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Profile update me",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"address\": \"Rue de Test\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/profile/me",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "profile",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiants list",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/etudiants",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiants"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiant detail",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/etudiants/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiants",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiant create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nom\": \"Test\",\n  \"prenom\": \"Student\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/etudiants",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiants"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiant update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"address\": \"Update Rue\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/etudiants/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiants",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiant delete",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/etudiants/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiants",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "AI chat",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Bonjour\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/ai/chat",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "ai",
+            "chat"
+          ]
+        }
+      }
+    },
+    {
+      "name": "AI history",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/ai/history",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "ai",
+            "history"
+          ]
+        }
+      }
+    },
+    {
+      "name": "AI suggest logements",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/ai/suggest-logements",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "ai",
+            "suggest-logements"
+          ]
+        }
+      }
+    },
+    {
+      "name": "AI suggest colocations",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/ai/suggest-colocations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "ai",
+            "suggest-colocations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Colocations create request",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"receiverId\": \"2\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/colocations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "colocations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Colocations my requests",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/colocations/my-requests",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "colocations",
+            "my-requests"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Colocations received requests",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/colocations/received-requests",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "colocations",
+            "received-requests"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Colocations respond",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"accepted\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/colocations/{{id}}/respond",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "colocations",
+            "{{id}}",
+            "respond"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Colocations cancel",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/colocations/{{id}}/cancel",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "colocations",
+            "{{id}}",
+            "cancel"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Colocations matches",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/colocations/matches",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "colocations",
+            "matches"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reviews my reviews",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/reviews/my-reviews",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reviews",
+            "my-reviews"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reviews create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"logement\": \"1\",\n  \"rating\": 4,\n  \"comment\": \"Test review\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/reviews",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reviews"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reviews update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"rating\": 5\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/reviews/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reviews",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reviews delete",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/reviews/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reviews",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reviews list",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/reviews",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reviews"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Review detail",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/reviews/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reviews",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Favorites my favorites",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/favorites/my-favorites",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "favorites",
+            "my-favorites"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Favorites create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"logement\": \"1\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/favorites",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "favorites"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Favorites delete",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/favorites/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "favorites",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Favorites delete by logement",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/favorites/logement/{{logementId}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "favorites",
+            "logement",
+            "{{logementId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Favorites admin list",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/favorites",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "favorites"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Favorites admin detail",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/favorites/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "favorites",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Matching students",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/matching/students",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "matching",
+            "students"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Matching logements",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/matching/logements",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "matching",
+            "logements"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Conversations create/get",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"receiverId\": \"2\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/conversations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "conversations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "My conversations",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/conversations/my-conversations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "conversations",
+            "my-conversations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Conversation messages",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/conversations/{{id}}/messages",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "conversations",
+            "{{id}}",
+            "messages"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Send message",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"Hello\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/conversations/{{id}}/messages",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "conversations",
+            "{{id}}",
+            "messages"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reservations create",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"logement\": \"1\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/reservations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reservations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reservations my reservations",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/reservations/my-reservations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reservations",
+            "my-reservations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Owner reservations",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/reservations/owner-reservations",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reservations",
+            "owner-reservations"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reservation respond",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"accepted\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/reservations/{{id}}/respond",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reservations",
+            "{{id}}",
+            "respond"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Reservation cancel",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/reservations/{{id}}/cancel",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "reservations",
+            "{{id}}",
+            "cancel"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Notifications my notifications",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/notifications/my-notifications",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "notifications",
+            "my-notifications"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Notification read",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/notifications/{{id}}/read",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "notifications",
+            "{{id}}",
+            "read"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Notification read-all",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/notifications/read-all",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "notifications",
+            "read-all"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logements public list",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/logements",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logement public detail",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/logements/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logements owner list",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/logements/my-logements",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements",
+            "my-logements"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logement update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Updated logement\",\n  \"price\": 300\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/logements/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logement delete",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/logements/{{id}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements",
+            "{{id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logement delete image",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/logements/{{id}}/images/{{imageId}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements",
+            "{{id}}",
+            "images",
+            "{{imageId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Owners list",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/owners",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "owners"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Owner login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/owner/login",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "owner",
+            "login"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Owner me",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/owner/me",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "owner",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Owner update me",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"address\": \"Rue du Propriétaire\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/owner/me",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "owner",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Etudiant upload photo",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "photo",
+              "type": "file",
+              "src": "<local-file-path>"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/etudiant/me/photo",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "etudiant",
+            "me",
+            "photo"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Owner upload photo",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "main_image",
+              "type": "file",
+              "src": "<local-file-path>"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/owner/me/photo",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "owner",
+            "me",
+            "photo"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logement create with image",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "images",
+              "type": "file",
+              "src": "<local-file-path>"
+            },
+            {
+              "key": "title",
+              "value": "Test logement",
+              "type": "text"
+            },
+            {
+              "key": "location",
+              "value": "Paris",
+              "type": "text"
+            },
+            {
+              "key": "price",
+              "value": "250",
+              "type": "text"
+            },
+            {
+              "key": "rooms",
+              "value": "1",
+              "type": "text"
+            },
+            {
+              "key": "latitude",
+              "value": "48.8566",
+              "type": "text"
+            },
+            {
+              "key": "longitude",
+              "value": "2.3522",
+              "type": "text"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/logements",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Logement replace image",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "images",
+              "type": "file",
+              "src": "<local-file-path>"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/logements/{{id}}/images/{{imageId}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "logements",
+            "{{id}}",
+            "images",
+            "{{imageId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Conversation send attachment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{student_token}}",
+            "description": "Bearer token for authenticated routes"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "attachment",
+              "type": "file",
+              "src": "<local-file-path>"
+            },
+            {
+              "key": "message",
+              "value": "Hello with file",
+              "type": "text"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{base_url}}/conversations/{{id}}/messages",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "conversations",
+            "{{id}}",
+            "messages"
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:1337",
+      "type": "string"
+    },
+    {
+      "key": "student_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "owner_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "receiverId",
+      "value": "2",
+      "type": "string"
+    },
+    {
+      "key": "logementId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "reviewId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "notificationId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "conversationId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "reservationId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "favoriteId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "imageId",
+      "value": "1",
+      "type": "string"
+    }
+  ]
+}

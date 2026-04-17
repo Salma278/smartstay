@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/buttons/primary_button.dart';
-import 'package:smartstay/widgets/cards/section_card.dart';
-import 'package:smartstay/widgets/inputs/app_text_field.dart';
-import 'package:smartstay/widgets/lists/radio_option_list.dart';
 
+import '../../core/constants/app_color.dart';
 
 class LanguagePage extends StatefulWidget {
   const LanguagePage({super.key});
@@ -13,9 +10,6 @@ class LanguagePage extends StatefulWidget {
 }
 
 class _LanguagePageState extends State<LanguagePage> {
-  static const Color _bgColor = Color(0xFFF6F6F6);
-  static const Color _textDark = Color(0xFF202020);
-
   String? selectedLanguage;
   final TextEditingController autreController = TextEditingController();
 
@@ -27,10 +21,16 @@ class _LanguagePageState extends State<LanguagePage> {
 
   @override
   Widget build(BuildContext context) {
-    final languages = ["English", "Français", "العربية", "Italiano", "Autre"];
+    const languages = [
+      'English',
+      'Francais',
+      'Arabe',
+      'Italiano',
+      'Autre',
+    ];
 
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -42,56 +42,81 @@ class _LanguagePageState extends State<LanguagePage> {
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
-                    SectionCard(
+                    _sectionCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            "Choose your language",
+                            'Choose your language',
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
-                              color: _textDark,
+                              color: AppColors.textDark,
                             ),
                           ),
                           const SizedBox(height: 15),
-                          RadioOptionList(
-                            options: languages,
-                            groupValue: selectedLanguage,
-                            onChanged: (value) {
-                              setState(() {
-                                selectedLanguage = value;
-                                if (selectedLanguage != "Autre") {
-                                  autreController.clear();
-                                }
-                              });
-                            },
-                          ),
-                          if (selectedLanguage == "Autre") ...[
+                          ...languages.map((language) {
+                            return RadioListTile<String>(
+                              title: Text(language),
+                              value: language,
+                              groupValue: selectedLanguage,
+                              activeColor: AppColors.primary,
+                              onChanged: (value) {
+                                setState(() {
+                                  selectedLanguage = value;
+                                  if (selectedLanguage != 'Autre') {
+                                    autreController.clear();
+                                  }
+                                });
+                              },
+                            );
+                          }),
+                          if (selectedLanguage == 'Autre') ...[
                             const SizedBox(height: 10),
-                            AppTextField(
+                            TextField(
                               controller: autreController,
-                              hint: "Write your language",
+                              decoration: InputDecoration(
+                                hintText: 'Write your language',
+                                filled: true,
+                                fillColor: AppColors.card,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 20),
-                          PrimaryButton(
-                            text: "Save",
-                            onPressed: () {
-                              String language;
+                          SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: ElevatedButton(
+                              onPressed: () {
+                                final language = selectedLanguage == 'Autre'
+                                    ? autreController.text
+                                    : (selectedLanguage ?? '');
 
-                              if (selectedLanguage == "Autre") {
-                                language = autreController.text;
-                              } else {
-                                language = selectedLanguage ?? "";
-                              }
-
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text("Language saved: $language"),
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Language saved: $language'),
+                                  ),
+                                );
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
                                 ),
-                              );
-                            },
+                              ),
+                              child: const Text(
+                                'Save',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -118,7 +143,7 @@ class _LanguagePageState extends State<LanguagePage> {
               child: const Center(
                 child: Icon(
                   Icons.arrow_back_ios_new_rounded,
-                  color: _textDark,
+                  color: AppColors.textDark,
                   size: 20,
                 ),
               ),
@@ -126,15 +151,17 @@ class _LanguagePageState extends State<LanguagePage> {
           ),
           const Spacer(),
           const Text(
-            "Language",
+            'Language',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textDark,
             ),
           ),
           const Spacer(),
-          _iconBox(child: const Icon(Icons.language_rounded, color: _textDark)),
+          _iconBox(
+            child: const Icon(Icons.language_rounded, color: AppColors.textDark),
+          ),
         ],
       ),
     );
@@ -145,7 +172,7 @@ class _LanguagePageState extends State<LanguagePage> {
       height: 48,
       width: 48,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -156,6 +183,25 @@ class _LanguagePageState extends State<LanguagePage> {
         ],
       ),
       child: Center(child: child),
+    );
+  }
+
+  Widget _sectionCard({required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 }

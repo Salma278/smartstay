@@ -2,14 +2,37 @@
 
 const reviewService = require("../services/review");
 
+const parseRequestBody = (ctx) => {
+  if (!ctx.request.body) {
+    return {};
+  }
+
+  if (ctx.request.body.data !== undefined) {
+    if (typeof ctx.request.body.data === "string") {
+      try {
+        return JSON.parse(ctx.request.body.data);
+      } catch {
+        throw new Error("Corps de requête JSON invalide");
+      }
+    }
+
+    return ctx.request.body.data;
+  }
+
+  return ctx.request.body;
+};
+
 module.exports = {
   async find(ctx) {
     try {
       const result = await reviewService.find();
-      ctx.send(result);
+      ctx.body = {
+        message: "Liste des avis récupérée avec succès",
+        data: result,
+      };
     } catch (err) {
-      console.error("Erreur find review", err.message);
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur review.find", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération des avis");
     }
   },
 
@@ -17,91 +40,135 @@ module.exports = {
     try {
       const { id } = ctx.params;
       const result = await reviewService.findOne(id);
-      ctx.send(result);
+      ctx.body = {
+        message: "Avis récupéré avec succès",
+        data: result,
+      };
     } catch (err) {
-      console.error("Erreur findOne review", err.message);
-      ctx.badRequest(err.message);
-    }
-  },
-
-  async create(ctx) {
-    try {
-      const user = ctx.state.user;
-
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
-
-      const data = ctx.request.body.data || ctx.request.body;
-      const result = await reviewService.create(user.id, data);
-
-      ctx.send({
-        message: "Review créée avec succès",
-        result,
-      });
-    } catch (err) {
-      console.error("Erreur create review", err.message);
-      ctx.badRequest(err.message);
-    }
-  },
-
-  async update(ctx) {
-    try {
-      const user = ctx.state.user;
-
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
-
-      const { id } = ctx.params;
-      const data = ctx.request.body.data || ctx.request.body;
-
-      const result = await reviewService.update(user.id, id, data);
-
-      ctx.send({
-        message: "Review mise à jour",
-        result,
-      });
-    } catch (err) {
-      console.error("Erreur update review", err.message);
-      ctx.badRequest(err.message);
-    }
-  },
-
-  async delete(ctx) {
-    try {
-      const user = ctx.state.user;
-
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
-      }
-
-      const { id } = ctx.params;
-      const result = await reviewService.delete(user.id, id);
-
-      ctx.send({
-        message: "Review supprimée",
-        result,
-      });
-    } catch (err) {
-      console.error("Erreur delete review", err.message);
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur review.findOne", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération de l'avis");
     }
   },
 
   async getMyReviews(ctx) {
     try {
       const user = ctx.state.user;
-
-      if (!user) {
-        return ctx.unauthorized("Non connecté");
+      if (!user || !user.id) {
+        return ctx.unauthorized("Utilisateur non connecté");
       }
 
       const result = await reviewService.getMyReviews(user.id);
-      ctx.send(result);
+      ctx.body = {
+        message: "Mes avis récupérés avec succès",
+        data: result,
+      };
     } catch (err) {
-      console.error("Erreur getMyReviews", err.message);
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur review.getMyReviews", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération de vos avis");
+    }
+  },
+
+  async getByLogement(ctx) {
+    try {
+      const { logementId } = ctx.params;
+      const result = await reviewService.getByLogement(logementId);
+      ctx.body = {
+        message: "Avis du logement récupérés avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.getByLogement", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération des avis du logement");
+    }
+  },
+
+  async getByOwner(ctx) {
+    try {
+      const { ownerId } = ctx.params;
+      const result = await reviewService.getByOwner(ownerId);
+      ctx.body = {
+        message: "Avis du propriétaire récupérés avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.getByOwner", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération des avis du propriétaire");
+    }
+  },
+
+  async create(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user || !user.id) {
+        return ctx.unauthorized("Utilisateur non connecté");
+      }
+
+      const data = parseRequestBody(ctx);
+      const result = await reviewService.create(user.id, data);
+
+      ctx.body = {
+        message: "Avis créé avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.create", err);
+      ctx.badRequest(err.message || "Erreur lors de la création de l'avis");
+    }
+  },
+
+  async update(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user || !user.id) {
+        return ctx.unauthorized("Utilisateur non connecté");
+      }
+
+      const { id } = ctx.params;
+      const data = parseRequestBody(ctx);
+      const result = await reviewService.update(user.id, id, data);
+
+      ctx.body = {
+        message: "Avis mis à jour avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.update", err);
+      ctx.badRequest(err.message || "Erreur lors de la mise à jour de l'avis");
+    }
+  },
+
+  async delete(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user || !user.id) {
+        return ctx.unauthorized("Utilisateur non connecté");
+      }
+
+      const { id } = ctx.params;
+      const result = await reviewService.delete(user.id, id);
+
+      ctx.body = {
+        message: "Avis supprimé avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.delete", err);
+      ctx.badRequest(err.message || "Erreur lors de la suppression de l'avis");
+    }
+  },
+
+  async adminDelete(ctx) {
+    try {
+      const { id } = ctx.params;
+      const result = await reviewService.adminDelete(id);
+
+      ctx.body = {
+        message: "Avis supprimé par l'administrateur avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.adminDelete", err);
+      ctx.badRequest(err.message || "Erreur lors de la suppression administrative de l'avis");
     }
   },
 };

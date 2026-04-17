@@ -4,14 +4,6 @@ module.exports = {
   routes: [
     {
       method: "POST",
-      path: "/auth/register",
-      handler: "auth.register",
-      config: {
-        auth: false,
-      },
-    },
-    {
-      method: "POST",
       path: "/auth/login",
       handler: "auth.login",
       config: {
@@ -36,6 +28,14 @@ module.exports = {
     },
     {
       method: "POST",
+      path: "/auth/verify-reset-code",
+      handler: "auth.verifyResetCode",
+      config: {
+        auth: false,
+      },
+    },
+    {
+      method: "POST",
       path: "/auth/change-password",
       handler: "auth.changePassword",
       config: {
@@ -46,7 +46,7 @@ module.exports = {
     {
       method: "GET",
       path: "/auth/me",
-      handler: "auth.getMe",
+      handler: "auth.me",
       config: {
         auth: false,
         policies: ["global::authMiddleware"],
@@ -54,11 +54,11 @@ module.exports = {
     },
     {
       method: "PUT",
-      path: "/auth/update-profile",
+      path: "/auth/profile",
       handler: "auth.updateProfile",
       config: {
         auth: false,
-        policies: ["global::authMiddleware"],
+        policies: ["global::userProtection"],
       },
     },
   ],

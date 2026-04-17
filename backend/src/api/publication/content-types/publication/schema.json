@@ -1,0 +1,98 @@
+{
+  "kind": "collectionType",
+  "collectionName": "publications",
+  "info": {
+    "singularName": "publication",
+    "pluralName": "publications",
+    "displayName": "Publication",
+    "description": "Demandes de publication de logements par les proprietaires"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "description": {
+      "type": "text"
+    },
+    "price": {
+      "type": "decimal",
+      "required": true
+    },
+    "location": {
+      "type": "string"
+    },
+    "details": {
+      "type": "enumeration",
+      "enum": ["studio", "colocation", "appartement"]
+    },
+    "rooms": {
+      "type": "integer"
+    },
+    "latitude": {
+      "type": "decimal"
+    },
+    "longitude": {
+      "type": "decimal"
+    },
+    "address": {
+      "type": "text"
+    },
+    "city": {
+      "type": "string"
+    },
+    "availableFrom": {
+      "type": "date"
+    },
+    "availableTo": {
+      "type": "date"
+    },
+    "images": {
+      "type": "media",
+      "multiple": true,
+      "allowedTypes": ["images"]
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::owner.owner",
+      "inversedBy": "publicationRequests"
+    },
+    "preferredGender": {
+      "type": "enumeration",
+      "enum": ["male", "female", "any"],
+      "default": "any"
+    },
+    "smokingAllowed": {
+      "type": "boolean",
+      "default": false
+    },
+    "petsAllowed": {
+      "type": "boolean",
+      "default": false
+    },
+    "cleanlinessLevel": {
+      "type": "enumeration",
+      "enum": ["low", "medium", "high"]
+    },
+    "durationPreference": {
+      "type": "string"
+    },
+    "availableNow": {
+      "type": "boolean",
+      "default": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "approved", "rejected"],
+      "default": "pending"
+    },
+    "adminComment": {
+      "type": "text"
+    }
+  }
+}

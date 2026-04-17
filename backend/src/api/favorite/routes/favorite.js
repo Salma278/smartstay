@@ -4,8 +4,26 @@ module.exports = {
   routes: [
     {
       method: "GET",
-      path: "/favorites/my-favorites",
-      handler: "favorite.getMyFavorites",
+      path: "/favorites/count",
+      handler: "favorite.count",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isStudent"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/favorites/check/:logementId",
+      handler: "favorite.check",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isStudent"],
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/favorites/clear",
+      handler: "favorite.clear",
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isStudent"],
@@ -17,16 +35,7 @@ module.exports = {
       handler: "favorite.find",
       config: {
         auth: false,
-        policies: ["global::authMiddleware", "global::isAdmin"],
-      },
-    },
-    {
-      method: "GET",
-      path: "/favorites/:id",
-      handler: "favorite.findOne",
-      config: {
-        auth: false,
-        policies: ["global::authMiddleware", "global::isAdmin"],
+        policies: ["global::authMiddleware", "global::isStudent"],
       },
     },
     {
@@ -40,8 +49,17 @@ module.exports = {
     },
     {
       method: "DELETE",
+      path: "/favorites/logement/:logementId",
+      handler: "favorite.deleteByLogement",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isStudent"],
+      },
+    },
+    {
+      method: "GET",
       path: "/favorites/:id",
-      handler: "favorite.delete",
+      handler: "favorite.findOne",
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isStudent"],
@@ -49,8 +67,8 @@ module.exports = {
     },
     {
       method: "DELETE",
-      path: "/favorites/logement/:logementId",
-      handler: "favorite.deleteByLogement",
+      path: "/favorites/:id",
+      handler: "favorite.delete",
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isStudent"],

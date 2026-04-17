@@ -22,6 +22,10 @@ const parseRequestData = (ctx) => {
   }
 };
 
+const getRequestFiles = (ctx) => {
+  return ctx.request.files || ctx.request.body?.files || null;
+};
+
 module.exports = {
   async register(ctx) {
     try {
@@ -104,7 +108,7 @@ module.exports = {
         return ctx.unauthorized("Non connecté");
       }
 
-      const files = ctx.request.files || null;
+      const files = getRequestFiles(ctx);
       const result = await etudiantService.updateMyPhoto(user.id, files);
 
       ctx.body = {

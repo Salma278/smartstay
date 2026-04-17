@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/empty_state.dart';
-import 'package:smartstay/widgets/inputs/app_search_field.dart';
-import 'package:smartstay/widgets/lists/chip_list.dart';
-import 'package:smartstay/widgets/section_title.dart';
 
+import '../navigation/navigator_screen.dart';
 
 class MessagePage extends StatefulWidget {
   const MessagePage({super.key});
@@ -151,59 +148,47 @@ class _MessagePageState extends State<MessagePage> {
     return Scaffold(
       backgroundColor: _bgColor,
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
-            Column(
-              children: [
-                const SizedBox(height: 10),
-                _buildTopBar(),
-                const SizedBox(height: 18),
-                _buildHeader(),
-                const SizedBox(height: 18),
-                _buildSearchBar(),
-                const SizedBox(height: 14),
-                _buildTabs(),
-                const SizedBox(height: 20),
-                SectionTitle(
-                  title: "Recent Chats",
-                  actionText: "$results.length results",
-                ),
-                const SizedBox(height: 14),
-                Expanded(
-                  child: results.isEmpty
-                      ? const EmptyState(
-                          icon: Icons.forum_outlined,
-                          title: "Aucune conversation trouvée",
-                          subtitle: "Essayez un autre mot-clé ou filtre.",
-                        )
-                      : ListView.separated(
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 100),
-                          itemCount: results.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 14),
-                          itemBuilder: (context, index) {
-                            final chat = results[index];
-                            return ChatCard(
-                              chat: chat,
-                              primaryColor: _primaryColor,
-                              onTap: () async {
-                                await Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        ChatConversationPage(chat: chat),
-                                  ),
-                                );
-                                setState(() {});
-                              },
+            const SizedBox(height: 10),
+            _buildTopBar(),
+            const SizedBox(height: 18),
+            _buildHeader(),
+            const SizedBox(height: 18),
+            _buildSearchBar(),
+            const SizedBox(height: 14),
+            _buildTabs(),
+            const SizedBox(height: 20),
+            _buildSectionTitle(results.length),
+            const SizedBox(height: 14),
+            Expanded(
+              child: results.isEmpty
+                  ? _buildEmptyState()
+                  : ListView.separated(
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      itemCount: results.length,
+                      separatorBuilder: (context, _) =>
+                          const SizedBox(height: 14),
+                      itemBuilder: (context, index) {
+                        final chat = results[index];
+                        return ChatCard(
+                          chat: chat,
+                          primaryColor: _primaryColor,
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    ChatConversationPage(chat: chat),
+                              ),
                             );
+                            setState(() {});
                           },
-                        ),
-                ),
-              ],
+                        );
+                      },
+                    ),
             ),
-            Positioned(right: 22, bottom: 24, child: _buildAiFloatingButton()),
           ],
         ),
       ),
@@ -216,11 +201,22 @@ class _MessagePageState extends State<MessagePage> {
       child: Row(
         children: [
           _iconBox(
-            child: const Center(
-              child: Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: _textDark,
-                size: 20,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                final navigatorScreen = NavigatorScreen.of(context);
+                if (navigatorScreen != null) {
+                  navigatorScreen.goToHome();
+                  return;
+                }
+                Navigator.pushReplacementNamed(context, '/NavigatorScreen');
+              },
+              child: const Center(
+                child: Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  color: _textDark,
+                  size: 20,
+                ),
               ),
             ),
           ),
@@ -296,75 +292,164 @@ class _MessagePageState extends State<MessagePage> {
   Widget _buildSearchBar() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: AppSearchField(
-        controller: _searchController,
-        hint: "Search conversations...",
-        onChanged: (_) => setState(() {}),
-        onChangedClear: () {
-          _searchController.clear();
-          setState(() {});
-        },
-      ),
-    );
-  }
-
-  Widget _buildTabs() {
-    return ChipList(
-      items: tabs,
-      selectedItem: selectedTab,
-      onSelected: (value) {
-        setState(() {
-          selectedTab = value;
-        });
-      },
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-    );
-  }
-
-  Widget _buildAiFloatingButton() {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const AiChatPage()),
-        );
-      },
       child: Container(
-        height: 64,
-        width: 64,
+        height: 58,
         decoration: BoxDecoration(
-          color: _primaryColor,
-          shape: BoxShape.circle,
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: _primaryColor.withOpacity(0.30),
+              color: Colors.black.withOpacity(0.05),
               blurRadius: 18,
               offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            const Center(
-              child: Icon(
-                Icons.smart_toy_rounded,
-                color: Colors.white,
-                size: 28,
-              ),
+        child: TextField(
+          controller: _searchController,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: "Search conversations...",
+            hintStyle: TextStyle(
+              color: Colors.grey.shade400,
+              fontWeight: FontWeight.w500,
             ),
-            Positioned(
-              top: 5,
-              right: 5,
-              child: Container(
-                height: 12,
-                width: 12,
-                decoration: BoxDecoration(
-                  color: Colors.redAccent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
+            prefixIcon: Icon(Icons.search_rounded, color: Colors.grey.shade500),
+            suffixIcon: _searchController.text.isNotEmpty
+                ? IconButton(
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {});
+                    },
+                    icon: Icon(
+                      Icons.close_rounded,
+                      color: Colors.grey.shade500,
+                    ),
+                  )
+                : Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    color: Colors.grey.shade400,
+                  ),
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(vertical: 18),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabs() {
+    return SizedBox(
+      height: 46,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        scrollDirection: Axis.horizontal,
+        itemCount: tabs.length,
+        separatorBuilder: (context, _) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final tab = tabs[index];
+          final isSelected = selectedTab == tab;
+
+          return GestureDetector(
+            onTap: () {
+              setState(() {
+                selectedTab = tab;
+              });
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: BoxDecoration(
+                color: isSelected ? _primaryColor : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: [
+                  BoxShadow(
+                    color: isSelected
+                        ? _primaryColor.withOpacity(0.22)
+                        : Colors.black.withOpacity(0.03),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: Text(
+                  tab,
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : const Color(0xFF707070),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
                 ),
               ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(int count) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Row(
+        children: [
+          const Text(
+            "Recent Chats",
+            style: TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.w800,
+              color: _textDark,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            "$count results",
+            style: const TextStyle(
+              color: _textGrey,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 30),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.forum_outlined, size: 46, color: Colors.grey.shade400),
+            const SizedBox(height: 14),
+            const Text(
+              "Aucune conversation trouvée",
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: _textDark,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              "Essayez un autre mot-clé ou filtre.",
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: _textGrey, height: 1.5),
             ),
           ],
         ),
@@ -430,7 +515,7 @@ class ChatCard extends StatelessWidget {
                           child: Image.asset(
                             chat.image!,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) {
+                            errorBuilder: (_, _, _) {
                               return Center(
                                 child: Text(
                                   _getInitials(chat.name),
@@ -664,6 +749,14 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     },
   ];
 
+  final List<String> aiSuggestions = const [
+    "Bonjour, je suis intéressé(e) par ce logement. Est-il toujours disponible ?",
+    "Puis-je planifier une visite demain après-midi ?",
+    "Merci de m'envoyer plus de photos, s'il vous plaît.",
+    "Pouvez-vous partager le contrat ou les documents nécessaires ?",
+    "Je confirme mon intérêt pour ce logement.",
+  ];
+
   @override
   void dispose() {
     _messageController.dispose();
@@ -690,6 +783,84 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
         "fileName": "piece_jointe.pdf",
       });
     });
+  }
+
+  void _openAiSuggestions() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (context) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(100),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Row(
+                children: [
+                  Icon(Icons.auto_awesome_rounded, color: _primaryColor),
+                  SizedBox(width: 8),
+                  Text(
+                    "Suggestions IA",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: _textDark,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              ...aiSuggestions.map((suggestion) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: GestureDetector(
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() {
+                        _messageController.text = suggestion;
+                        _messageController
+                            .selection = TextSelection.fromPosition(
+                          TextPosition(offset: _messageController.text.length),
+                        );
+                      });
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF7F8FC),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        suggestion,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: _textDark,
+                          fontWeight: FontWeight.w500,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   void _showReportDialog() {
@@ -762,7 +933,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
                             child: Image.asset(
                               chat.image!,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) {
+                              errorBuilder: (_, _, _) {
                                 return Center(
                                   child: Text(
                                     _getInitials(chat.name),
@@ -1053,6 +1224,23 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
       ),
       child: Row(
         children: [
+          GestureDetector(
+            onTap: _openAiSuggestions,
+            child: Container(
+              height: 58,
+              width: 58,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F4FF),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Icon(
+                Icons.auto_awesome_rounded,
+                color: _primaryColor,
+                size: 22,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Container(
               height: 58,
@@ -1125,295 +1313,6 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
   }
 
   Widget _circleIcon({required IconData icon, required VoidCallback onTap}) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(100),
-      child: Container(
-        height: 46,
-        width: 46,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Icon(icon, color: _textDark, size: 21),
-      ),
-    );
-  }
-}
-
-class AiChatPage extends StatefulWidget {
-  const AiChatPage({super.key});
-
-  @override
-  State<AiChatPage> createState() => _AiChatPageState();
-}
-
-class _AiChatPageState extends State<AiChatPage> {
-  static const Color _primaryColor = Color(0xFF1E4ED8);
-  static const Color _bgColor = Color(0xFFF6F6F6);
-  static const Color _textDark = Color(0xFF202020);
-
-  final TextEditingController _controller = TextEditingController();
-
-  final List<Map<String, dynamic>> messages = [
-    {
-      "isMe": false,
-      "text":
-          "Bonjour 👋 Je suis votre assistant IA. Je peux vous aider à rédiger un message, demander une visite ou comparer des logements.",
-      "time": "Now",
-    },
-  ];
-
-  final List<String> quickActions = const [
-    "Demander disponibilité",
-    "Planifier une visite",
-    "Demander plus de photos",
-    "Demander le contrat",
-  ];
-
-  void _sendMessage() {
-    final text = _controller.text.trim();
-    if (text.isEmpty) return;
-
-    setState(() {
-      messages.add({"isMe": true, "text": text, "time": "Now"});
-
-      messages.add({
-        "isMe": false,
-        "text":
-            "Merci. Ici vous pouvez connecter plus tard votre vraie IA pour répondre automatiquement.",
-        "time": "Now",
-      });
-
-      _controller.clear();
-    });
-  }
-
-  void _useQuickAction(String text) {
-    setState(() {
-      _controller.text = text;
-      _controller.selection = TextSelection.fromPosition(
-        TextPosition(offset: _controller.text.length),
-      );
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _bgColor,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  _circleButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    onTap: () => Navigator.pop(context),
-                  ),
-                  const SizedBox(width: 12),
-                  Container(
-                    height: 48,
-                    width: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F4FF),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(
-                      Icons.smart_toy_rounded,
-                      color: _primaryColor,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "AI Assistant",
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: _textDark,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          "Online",
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.green,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              height: 42,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                scrollDirection: Axis.horizontal,
-                itemCount: quickActions.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final action = quickActions[index];
-                  return GestureDetector(
-                    onTap: () => _useQuickAction(action),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.04),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Text(
-                          action,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: _textDark,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 20),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                itemCount: messages.length,
-                itemBuilder: (context, index) {
-                  final message = messages[index];
-                  final isMe = message["isMe"] as bool;
-
-                  return Align(
-                    alignment: isMe
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      constraints: BoxConstraints(
-                        maxWidth: MediaQuery.of(context).size.width * 0.75,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isMe ? _primaryColor : Colors.white,
-                        borderRadius: BorderRadius.only(
-                          topLeft: const Radius.circular(18),
-                          topRight: const Radius.circular(18),
-                          bottomLeft: Radius.circular(isMe ? 18 : 6),
-                          bottomRight: Radius.circular(isMe ? 6 : 18),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.04),
-                            blurRadius: 12,
-                            offset: const Offset(0, 5),
-                          ),
-                        ],
-                      ),
-                      child: Text(
-                        message["text"],
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          height: 1.5,
-                          color: isMe ? Colors.white : _textDark,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      height: 58,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.04),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: TextField(
-                        controller: _controller,
-                        decoration: const InputDecoration(
-                          hintText: "Ask AI assistant...",
-                          border: InputBorder.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  GestureDetector(
-                    onTap: _sendMessage,
-                    child: Container(
-                      height: 58,
-                      width: 58,
-                      decoration: BoxDecoration(
-                        color: _primaryColor,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Icon(
-                        Icons.send_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _circleButton({required IconData icon, required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(100),

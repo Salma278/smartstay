@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/core/constants/app_color.dart';
-import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/core/utils/validators.dart';
-import 'package:smartstay/widgets/buttons/primary_button.dart';
-import 'package:smartstay/widgets/cards/app_card.dart';
-import 'package:smartstay/widgets/inputs/app_password_field.dart';
-import 'package:smartstay/widgets/inputs/app_text_field.dart';
+import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth%202/domain/usecases/register_use_case.dart';
+
+import '../../core/constants/app_color.dart';
+import '../../core/theme/app_decoration.dart';
 
 
 class RegisterScreen extends StatefulWidget {
@@ -22,8 +20,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
   final TextEditingController _confirmCtrl = TextEditingController();
+  final RegisterUseCase _registerUseCase = RegisterUseCase(
+    ApiAuthRepository(),
+  );
 
+  bool _hidePass = true;
   bool _hideConfirm = true;
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -34,15 +37,79 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  bool _isValidEmail(String v) {
+    return RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(v.trim());
+  }
+
+  bool _isStrongPassword(String v) {
+    final s = v.trim();
+    final hasMin = s.length >= 8;
+    final hasUpper = RegExp(r'[A-Z]').hasMatch(s);
+    final hasNumber = RegExp(r'\d').hasMatch(s);
+    return hasMin && hasUpper && hasNumber;
+  }
+
+  Future<void> _submit() async {
     FocusScope.of(context).unfocus();
 
-    if (_formKey.currentState!.validate()) {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final created = await _registerUseCase(
+        name: _nameCtrl.text.trim(),
+        email: _emailCtrl.text.trim(),
+        password: _passCtrl.text.trim(),
+      );
+
+      if (!mounted || !created) return;
+
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text("Compte créé ✅ (demo)")));
+      ).showSnackBar(const SnackBar(content: Text('Compte cree avec succes')));
       Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
+  }
+
+  InputDecoration _decoration({
+    required String hint,
+    required IconData icon,
+    Widget? suffix,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(
+        color: AppColors.hint,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        fontFamily: 'Inter',
+      ),
+      prefixIcon: Icon(icon, color: AppColors.hint),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: Colors.white.withOpacity(0.92),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(17)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(color: AppColors.softBorder, width: 2),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(17),
+        borderSide: const BorderSide(color: AppColors.seed, width: 2),
+      ),
+    );
   }
 
   @override
@@ -77,12 +144,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                     onPressed: () => Navigator.pop(context),
                                     icon: const Icon(
                                       Icons.arrow_back_rounded,
-                                      color: Color(0xFF0F172A),
+                                      color: AppColors.titleDark,
                                     ),
                                   ),
                                   const Expanded(
                                     child: Text(
-                                      "Créer un compte",
+                                      "Créer un compte étudiant",
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: Color(0xFF0F172A),
@@ -103,32 +170,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Image.asset(
-                                          AppSettings.logoPath,
+                                          "assets/logo.jpeg",
                                           height: 100,
                                           fit: BoxFit.contain,
                                           filterQuality: FilterQuality.high,
                                         ),
                                         const SizedBox(height: 10),
                                         const Text(
-                                          "Inscris-toi et commence à trouver ton logement étudiant.",
+                                          "Cette inscription est reservee aux etudiants. Les comptes proprietaire sont ajoutes par un administrateur.",
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 14.5,
                                             height: 1.2,
-                                            color: Color(0xFF64748B),
+                                            color: AppColors.muted,
                                             fontWeight: FontWeight.w700,
                                             fontFamily: 'Inter',
                                           ),
                                         ),
                                         const SizedBox(height: 16),
-                                        AppCard(
-                                          radius: 22,
-                                          padding: const EdgeInsets.fromLTRB(
-                                            16,
-                                            18,
-                                            16,
-                                            16,
-                                          ),
+                                        _GlassCard(
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
@@ -143,11 +203,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                                 ),
                                               ),
                                               const SizedBox(height: 10),
-                                              AppTextField(
+                                              TextFormField(
                                                 controller: _nameCtrl,
-                                                hint: "Nom complet",
-                                                prefixIcon:
-                                                    Icons.person_rounded,
                                                 validator: (value) {
                                                   final v = (value ?? "")
                                                       .trim();
@@ -157,6 +214,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                                     return "Min 3 caractères";
                                                   return null;
                                                 },
+                                                decoration: _decoration(
+                                                  hint: "Nom complet",
+                                                  icon: Icons.person_rounded,
+                                                ),
                                               ),
                                               const SizedBox(height: 14),
                                               const Text(
@@ -169,13 +230,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                                 ),
                                               ),
                                               const SizedBox(height: 10),
-                                              AppTextField(
+                                              TextFormField(
                                                 controller: _emailCtrl,
-                                                hint: "Numéro mobile ou e-mail",
-                                                prefixIcon: Icons.email_rounded,
                                                 keyboardType:
                                                     TextInputType.emailAddress,
-                                                validator: Validators.email,
+                                                validator: (value) {
+                                                  final v = (value ?? "")
+                                                      .trim();
+                                                  if (v.isEmpty)
+                                                    return "Email obligatoire";
+                                                  if (!_isValidEmail(v))
+                                                    return "Email invalide";
+                                                  return null;
+                                                },
+                                                decoration: _decoration(
+                                                  hint:
+                                                      "Numéro mobile ou e-mail",
+                                                  icon: Icons.email_rounded,
+                                                ),
                                               ),
                                               const SizedBox(height: 14),
                                               const Text(
@@ -188,11 +260,42 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                                 ),
                                               ),
                                               const SizedBox(height: 10),
-                                              AppPasswordField(
+                                              TextFormField(
                                                 controller: _passCtrl,
-                                                hint: "••••••••",
-                                                validator:
-                                                    Validators.strongPassword,
+                                                obscureText: _hidePass,
+                                                validator: (value) {
+                                                  final v = (value ?? "")
+                                                      .trim();
+                                                  if (v.isEmpty) {
+                                                    return "Mot de passe obligatoire";
+                                                  }
+                                                  if (!_isStrongPassword(v)) {
+                                                    return "Min 8, 1 Majuscule, 1 chiffre";
+                                                  }
+                                                  return null;
+                                                },
+                                                decoration: _decoration(
+                                                  hint: "••••••••",
+                                                  icon: Icons.lock_rounded,
+                                                  suffix: IconButton(
+                                                    onPressed: () {
+                                                      setState(
+                                                        () => _hidePass =
+                                                            !_hidePass,
+                                                      );
+                                                    },
+                                                    icon: Icon(
+                                                      _hidePass
+                                                          ? Icons
+                                                                .visibility_off_rounded
+                                                          : Icons
+                                                                .visibility_rounded,
+                                                      color: const Color(
+                                                        0xFF9CA3AF,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
                                               ),
                                               const SizedBox(height: 14),
                                               const Text(
@@ -205,42 +308,55 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                                 ),
                                               ),
                                               const SizedBox(height: 10),
-                                              AppTextField(
+                                              TextFormField(
                                                 controller: _confirmCtrl,
-                                                hint: "••••••••",
-                                                prefixIcon:
-                                                    Icons.lock_outline_rounded,
                                                 obscureText: _hideConfirm,
-                                                validator: (value) =>
-                                                    Validators.confirmPassword(
-                                                      value,
-                                                      _passCtrl.text.trim(),
-                                                    ),
-                                                suffixIcon: IconButton(
-                                                  onPressed: () {
-                                                    setState(
-                                                      () => _hideConfirm =
-                                                          !_hideConfirm,
-                                                    );
-                                                  },
-                                                  icon: Icon(
-                                                    _hideConfirm
-                                                        ? Icons
-                                                              .visibility_off_rounded
-                                                        : Icons
-                                                              .visibility_rounded,
-                                                    color: const Color(
-                                                      0xFF9CA3AF,
+                                                validator: (value) {
+                                                  final v = (value ?? "")
+                                                      .trim();
+                                                  if (v.isEmpty) {
+                                                    return "Confirmation obligatoire";
+                                                  }
+                                                  if (v !=
+                                                      _passCtrl.text.trim()) {
+                                                    return "Les mots de passe ne correspondent pas";
+                                                  }
+                                                  return null;
+                                                },
+                                                decoration: _decoration(
+                                                  hint: "••••••••",
+                                                  icon: Icons
+                                                      .lock_outline_rounded,
+                                                  suffix: IconButton(
+                                                    onPressed: () {
+                                                      setState(
+                                                        () => _hideConfirm =
+                                                            !_hideConfirm,
+                                                      );
+                                                    },
+                                                    icon: Icon(
+                                                      _hideConfirm
+                                                          ? Icons
+                                                                .visibility_off_rounded
+                                                          : Icons
+                                                                .visibility_rounded,
+                                                      color: const Color(
+                                                        0xFF9CA3AF,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
                                               const SizedBox(height: 16),
-                                              PrimaryButton(
-                                                text: "Créer un compte",
+                                              _PrimaryButton(
+                                                text: _isLoading
+                                                    ? "Creation..."
+                                                    : "Créer un compte étudiant",
                                                 icon: Icons
                                                     .person_add_alt_1_rounded,
-                                                onPressed: _submit,
+                                                onPressed: _isLoading
+                                                    ? null
+                                                    : _submit,
                                               ),
                                             ],
                                           ),
@@ -287,6 +403,78 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 },
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassCard extends StatelessWidget {
+  const _GlassCard({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.92),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.border, width: 1.2),
+        boxShadow: AppDecoration.cardShadow,
+      ),
+      child: child,
+    );
+  }
+}
+
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
+    required this.text,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String text;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(40),
+          gradient: AppDecoration.authButtonGradient,
+          boxShadow: AppDecoration.authButtonShadow,
+        ),
+        child: ElevatedButton(
+          onPressed: onPressed,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            shadowColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(40),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  color: Colors.white,
+                  fontFamily: 'Inter',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(icon, color: Colors.white, size: 20),
+            ],
           ),
         ),
       ),

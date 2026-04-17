@@ -3,10 +3,11 @@
 const axios = require("axios");
 
 const LOGEMENT_POPULATE = ["owner", "images", "favorites", "reviews"];
+const PUBLICATION_ENTITY = "api::publication.publication";
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   const toRad = (value) => (value * Math.PI) / 180;
-  const R = 6371;
+  const R = 6371; // km
 
   const dLat = toRad(lat2 - lat1);
   const dLon = toRad(lon2 - lon1);
@@ -97,9 +98,15 @@ const enrichLocationCoordinates = async (data) => {
     data.longitude !== "";
 
   if (hasLocation && (!hasLatitude || !hasLongitude)) {
-    const coords = await getCoordinatesFromAddress(data.location);
-    data.latitude = coords.latitude;
-    data.longitude = coords.longitude;
+    try {
+      const coords = await getCoordinatesFromAddress(data.location);
+      data.latitude = coords.latitude;
+      data.longitude = coords.longitude;
+    } catch (error) {
+      // Do not block owner publication when geocoding fails.
+      data.latitude = hasLatitude ? data.latitude : null;
+      data.longitude = hasLongitude ? data.longitude : null;
+    }
   }
 
   return data;
@@ -142,6 +149,24 @@ const uploadImagesForLogement = async (logementId, files) => {
   });
 };
 
+const uploadImagesForPublication = async (publicationId, files) => {
+  const imageInput = getImageInputFromFiles(files);
+  const imageFiles = normalizeFiles(imageInput);
+
+  if (!imageFiles.length) {
+    return [];
+  }
+
+  return await strapi.plugin("upload").service("upload").upload({
+    data: {
+      refId: publicationId,
+      ref: PUBLICATION_ENTITY,
+      field: "images",
+    },
+    files: imageFiles,
+  });
+};
+
 const getOwnerByUser = async (userId) => {
   const owner = await strapi.db.query("api::owner.owner").findOne({
     where: { user: Number(userId) },
@@ -176,6 +201,7 @@ const getLogementOwnedByUser = async (userId, logementId) => {
 module.exports = {
   async find(params = {}) {
     const {
+      search,
       location,
       details,
       minPrice,
@@ -193,52 +219,124 @@ module.exports = {
       lat,
       lng,
       radius,
+      owner,
     } = params;
 
     const where = {};
+    const andFilters = [];
 
-    if (location) {
-      where.location = { $containsi: location };
+    andFilters.push({
+      $or: [
+        { moderationStatus: "approved" },
+        { moderationStatus: { $null: true } },
+      ],
+    });
+
+    if (search && String(search).trim() !== "") {
+      andFilters.push({
+        $or: [
+          { title: { $containsi: search } },
+          { location: { $containsi: search } },
+          { address: { $containsi: search } },
+          { city: { $containsi: search } },
+          { description: { $containsi: search } },
+        ],
+      });
     }
 
-    if (details) {
-      where.details = { $containsi: details };
+    if (location && String(location).trim() !== "") {
+      andFilters.push({
+        $or: [
+          { location: { $containsi: location } },
+          { address: { $containsi: location } },
+          { city: { $containsi: location } },
+        ],
+      });
+    }
+
+    if (details && String(details).trim() !== "") {
+      const validDetails = ["studio", "colocation", "appartement"];
+
+      if (!validDetails.includes(details)) {
+        throw new Error(
+          "Type de logement invalide. Valeurs autorisées: studio, colocation, appartement."
+        );
+      }
+
+      andFilters.push({
+        details: details,
+      });
     }
 
     if (minPrice !== undefined || maxPrice !== undefined) {
-      where.price = {};
+      const priceFilter = {};
 
       if (minPrice !== undefined && minPrice !== "") {
         const parsedMinPrice = Number(minPrice);
-        if (Number.isNaN(parsedMinPrice)) {
+        if (Number.isNaN(parsedMinPrice) || parsedMinPrice < 0) {
           throw new Error("minPrice invalide.");
         }
-        where.price.$gte = parsedMinPrice;
+        priceFilter.$gte = parsedMinPrice;
       }
 
       if (maxPrice !== undefined && maxPrice !== "") {
         const parsedMaxPrice = Number(maxPrice);
-        if (Number.isNaN(parsedMaxPrice)) {
+        if (Number.isNaN(parsedMaxPrice) || parsedMaxPrice < 0) {
           throw new Error("maxPrice invalide.");
         }
-        where.price.$lte = parsedMaxPrice;
+        priceFilter.$lte = parsedMaxPrice;
       }
+
+      if (
+        priceFilter.$gte !== undefined &&
+        priceFilter.$lte !== undefined &&
+        priceFilter.$gte > priceFilter.$lte
+      ) {
+        throw new Error("minPrice ne doit pas dépasser maxPrice.");
+      }
+
+      andFilters.push({
+        price: priceFilter,
+      });
     }
 
     if (rooms !== undefined && rooms !== "") {
       const parsedRooms = Number(rooms);
 
-      if (Number.isNaN(parsedRooms)) {
+      if (Number.isNaN(parsedRooms) || parsedRooms < 0) {
         throw new Error("rooms invalide.");
       }
 
-      where.rooms = { $gte: parsedRooms };
+      andFilters.push({
+        rooms: { $gte: parsedRooms },
+      });
     }
 
     if (availableNow === "true") {
       const today = new Date().toISOString().split("T")[0];
-      where.availableFrom = { $lte: today };
-      where.availableTo = { $gte: today };
+
+      andFilters.push({
+        availableFrom: { $lte: today },
+      });
+
+      andFilters.push({
+        $or: [
+          { availableTo: { $gte: today } },
+          { availableTo: { $null: true } },
+        ],
+      });
+    }
+
+    if (owner !== undefined && owner !== "") {
+      const parsedOwner = Number(owner);
+
+      if (Number.isNaN(parsedOwner) || parsedOwner <= 0) {
+        throw new Error("owner invalide.");
+      }
+
+      andFilters.push({
+        owner: parsedOwner,
+      });
     }
 
     if (
@@ -272,15 +370,23 @@ module.exports = {
         throw new Error("Les coordonnées de zone sont invalides.");
       }
 
-      where.latitude = {
-        $gte: parsedMinLat,
-        $lte: parsedMaxLat,
-      };
+      andFilters.push({
+        latitude: {
+          $gte: parsedMinLat,
+          $lte: parsedMaxLat,
+        },
+      });
 
-      where.longitude = {
-        $gte: parsedMinLng,
-        $lte: parsedMaxLng,
-      };
+      andFilters.push({
+        longitude: {
+          $gte: parsedMinLng,
+          $lte: parsedMaxLng,
+        },
+      });
+    }
+
+    if (andFilters.length > 0) {
+      where.$and = andFilters;
     }
 
     const allowedSortFields = [
@@ -299,17 +405,17 @@ module.exports = {
       : "createdAt";
     const finalSortOrder = sortOrder === "asc" ? "asc" : "desc";
 
-    const logements = await strapi.db.query("api::logement.logement").findMany({
-      where,
-      populate: LOGEMENT_POPULATE,
-      orderBy: {
-        [finalSortBy]: finalSortOrder,
-      },
-    });
+    const safePage = Math.max(Number(page) || 1, 1);
+    const safePageSize = Math.min(Math.max(Number(pageSize) || 10, 1), 100);
+    const start = (safePage - 1) * safePageSize;
 
-    let filteredLogements = logements;
+    const radiusSearchActive =
+      lat !== undefined || lng !== undefined || radius !== undefined;
 
-    if (lat !== undefined || lng !== undefined || radius !== undefined) {
+    let resultatLogements = [];
+    let total = 0;
+
+    if (radiusSearchActive) {
       if (lat === undefined || lng === undefined || radius === undefined) {
         throw new Error(
           "Pour la recherche par rayon, il faut fournir lat, lng et radius."
@@ -328,7 +434,19 @@ module.exports = {
         throw new Error("Les paramètres lat, lng ou radius sont invalides.");
       }
 
-      filteredLogements = logements
+      if (parsedRadius <= 0) {
+        throw new Error("radius doit être supérieur à 0.");
+      }
+
+      const logements = await strapi.db.query("api::logement.logement").findMany({
+        where,
+        populate: LOGEMENT_POPULATE,
+        orderBy: {
+          [finalSortBy]: finalSortOrder,
+        },
+      });
+
+      resultatLogements = logements
         .filter((logement) => {
           if (
             logement.latitude === null ||
@@ -362,16 +480,27 @@ module.exports = {
           };
         })
         .sort((a, b) => a.distance - b.distance);
+
+      total = resultatLogements.length;
+    } else {
+      total = await strapi.db
+        .query("api::logement.logement")
+        .count({ where });
+
+      resultatLogements = await strapi.db.query("api::logement.logement").findMany({
+        where,
+        populate: LOGEMENT_POPULATE,
+        orderBy: {
+          [finalSortBy]: finalSortOrder,
+        },
+        start,
+        limit: safePageSize,
+      });
     }
 
-    const safePage = Math.max(Number(page) || 1, 1);
-    const safePageSize = Math.min(Math.max(Number(pageSize) || 10, 1), 100);
-    const total = filteredLogements.length;
-    const start = (safePage - 1) * safePageSize;
-    const paginatedLogements = filteredLogements.slice(
-      start,
-      start + safePageSize
-    );
+    const paginatedLogements = radiusSearchActive
+      ? resultatLogements.slice(start, start + safePageSize)
+      : resultatLogements;
 
     return {
       data: paginatedLogements,
@@ -404,26 +533,28 @@ module.exports = {
 
     await enrichLocationCoordinates(data);
 
-    const logement = await strapi.entityService.create(
-      "api::logement.logement",
+    const publication = await strapi.entityService.create(
+      PUBLICATION_ENTITY,
       {
         data: {
           ...data,
           owner: owner.id,
+          status: "pending",
+          adminComment: null,
         },
       }
     );
 
-    await uploadImagesForLogement(logement.id, files);
+    await uploadImagesForPublication(publication.id, files);
 
-    return await strapi.db.query("api::logement.logement").findOne({
-      where: { id: logement.id },
-      populate: LOGEMENT_POPULATE,
+    return await strapi.db.query(PUBLICATION_ENTITY).findOne({
+      where: { id: publication.id },
+      populate: ["owner", "images"],
     });
   },
 
   async update(userId, logementId, data, files = null) {
-    await getLogementOwnedByUser(userId, logementId);
+    const { logement } = await getLogementOwnedByUser(userId, logementId);
 
     await enrichLocationCoordinates(data);
 
@@ -431,11 +562,43 @@ module.exports = {
       "api::logement.logement",
       Number(logementId),
       {
-        data,
+        data: {
+          ...data,
+          moderationStatus: "pending",
+          adminComment:
+            logement.moderationStatus === "rejected"
+              ? logement.adminComment || null
+              : null,
+        },
       }
     );
 
     await uploadImagesForLogement(Number(logementId), files);
+
+    return await strapi.db.query("api::logement.logement").findOne({
+      where: { id: Number(logementId) },
+      populate: LOGEMENT_POPULATE,
+    });
+  },
+
+  async addImages(userId, logementId, files = null) {
+    await getLogementOwnedByUser(userId, logementId);
+
+    const imageInput = getImageInputFromFiles(files);
+    const imageFiles = normalizeFiles(imageInput);
+
+    if (!imageFiles.length) {
+      throw new Error("Aucune image envoyée");
+    }
+
+    await strapi.plugin("upload").service("upload").upload({
+      data: {
+        refId: Number(logementId),
+        ref: "api::logement.logement",
+        field: "images",
+      },
+      files: imageFiles,
+    });
 
     return await strapi.db.query("api::logement.logement").findOne({
       where: { id: Number(logementId) },
@@ -465,11 +628,11 @@ module.exports = {
   async deleteImage(userId, logementId, imageId) {
     const { logement } = await getLogementOwnedByUser(userId, logementId);
 
-    const imageExists = (logement.images || []).some(
+    const targetImage = (logement.images || []).find(
       (img) => Number(img.id) === Number(imageId)
     );
 
-    if (!imageExists) {
+    if (!targetImage) {
       throw new Error("Image introuvable pour ce logement");
     }
 
@@ -477,15 +640,17 @@ module.exports = {
       .filter((img) => Number(img.id) !== Number(imageId))
       .map((img) => img.id);
 
-    await strapi.entityService.update("api::logement.logement", Number(logementId), {
-      data: {
-        images: remainingImages,
-      },
-    });
+    await strapi.entityService.update(
+      "api::logement.logement",
+      Number(logementId),
+      {
+        data: {
+          images: remainingImages,
+        },
+      }
+    );
 
-    await strapi.plugin("upload").service("file").delete({
-      id: Number(imageId),
-    });
+    await strapi.plugin("upload").service("upload").remove(targetImage);
 
     return await strapi.db.query("api::logement.logement").findOne({
       where: { id: Number(logementId) },

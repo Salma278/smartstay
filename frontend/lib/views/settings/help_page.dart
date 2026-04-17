@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/core/constants/app_color.dart';
 
+import '../../core/constants/app_color.dart';
 
 class HelpPage extends StatelessWidget {
   const HelpPage({super.key});
@@ -46,7 +46,7 @@ class HelpPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    "Notre équipe est disponible 24/7",
+                    'Notre equipe est disponible 24/7',
                     style: TextStyle(color: Colors.white70),
                   ),
                   const SizedBox(height: 16),
@@ -60,7 +60,7 @@ class HelpPage extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: const Text("Nous contacter"),
+                    child: const Text('Nous contacter'),
                   ),
                 ],
               ),
@@ -77,11 +77,11 @@ class HelpPage extends StatelessWidget {
 
   Widget _faqCard() {
     final faqs = [
-      "Comment réserver un logement ?",
-      "Comment contacter un propriétaire ?",
-      "Comment annuler une réservation ?",
-      "Comment modifier mon profil ?",
-      "Comment signaler un problème ?",
+      'Comment reserver un logement ?',
+      'Comment contacter un proprietaire ?',
+      'Comment annuler une reservation ?',
+      'Comment modifier mon profil ?',
+      'Comment signaler un probleme ?',
     ];
 
     return Container(
@@ -101,7 +101,7 @@ class HelpPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Questions fréquentes',
+            'Questions frequentes',
             style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 16,
@@ -126,7 +126,7 @@ class HelpPage extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      "Consultez les détails ou contactez notre équipe pour plus d'aide.",
+                      "Consultez les details ou contactez notre equipe pour plus d'aide.",
                       style: TextStyle(color: AppColors.textSecondary),
                     ),
                   ),
@@ -153,8 +153,8 @@ class HelpPage extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
-        children: const [
+      child: const Column(
+        children: [
           _ContactLine(
             icon: Icons.mail_outline_rounded,
             title: 'Email',
@@ -163,7 +163,7 @@ class HelpPage extends StatelessWidget {
           SizedBox(height: 12),
           _ContactLine(
             icon: Icons.phone_outlined,
-            title: 'Téléphone',
+            title: 'Telephone',
             value: '+216 71 000 000',
           ),
           SizedBox(height: 12),
@@ -176,7 +176,7 @@ class HelpPage extends StatelessWidget {
           _ContactLine(
             icon: Icons.access_time_rounded,
             title: 'Horaires',
-            value: 'Lun–Ven 8h–18h',
+            value: 'Lun-Ven 8h-18h',
           ),
         ],
       ),

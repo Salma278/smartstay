@@ -5,7 +5,7 @@ module.exports = {
     {
       method: "POST",
       path: "/conversations",
-      handler: "conversation.createOrGet",
+      handler: "conversation.create",
       config: {
         auth: false,
         policies: ["global::authMiddleware"],
@@ -13,8 +13,71 @@ module.exports = {
     },
     {
       method: "GET",
-      path: "/conversations/my-conversations",
-      handler: "conversation.getMyConversations",
+      path: "/conversations",
+      handler: "conversation.list",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/conversations/:id",
+      handler: "conversation.findOne",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/conversations/:id/participants",
+      handler: "conversation.getParticipants",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "POST",
+      path: "/conversations/:id/participants",
+      handler: "conversation.addParticipant",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/conversations/:id/participants/:userId",
+      handler: "conversation.removeParticipant",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/conversations/:id/archive",
+      handler: "conversation.archive",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/conversations/:id/unarchive",
+      handler: "conversation.unarchive",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/conversations/:id",
+      handler: "conversation.delete",
       config: {
         auth: false,
         policies: ["global::authMiddleware"],
@@ -33,6 +96,24 @@ module.exports = {
       method: "POST",
       path: "/conversations/:id/messages",
       handler: "conversation.sendMessage",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/conversations/:id/messages/read-all",
+      handler: "conversation.markAllMessagesRead",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/conversations/:id/messages/unread-count",
+      handler: "conversation.unreadCount",
       config: {
         auth: false,
         policies: ["global::authMiddleware"],

@@ -28,6 +28,11 @@
       "multiple": false,
       "allowedTypes": ["images", "files"]
     },
+    "repliedTo": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::message.message"
+    },
     "isRead": {
       "type": "boolean",
       "default": false

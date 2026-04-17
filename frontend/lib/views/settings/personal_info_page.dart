@@ -1,9 +1,47 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/core/constants/app_color.dart';
+import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
+import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
 
+import '../../core/constants/app_color.dart';
 
-class PersonalInfoPage extends StatelessWidget {
-  const PersonalInfoPage({super.key});
+class PersonalInfoPage extends StatefulWidget {
+  const PersonalInfoPage({
+    super.key,
+    this.session,
+    this.profile,
+  });
+
+  final AuthSession? session;
+  final AccountProfile? profile;
+
+  @override
+  State<PersonalInfoPage> createState() => _PersonalInfoPageState();
+}
+
+class _PersonalInfoPageState extends State<PersonalInfoPage> {
+  final ApiAuthRepository _authRepository = ApiAuthRepository();
+  final ApiAccountRepository _profileRepository = ApiAccountRepository();
+
+  late Future<_PersonalInfoViewData> _viewDataFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _viewDataFuture = _loadData();
+  }
+
+  Future<_PersonalInfoViewData> _loadData() async {
+    final session = widget.session ?? await _authRepository.getSavedSession();
+    final profile = widget.profile ?? await _profileRepository.fetchMyProfile();
+
+    if (session == null) {
+      throw Exception('Session expirée, reconnecte-toi');
+    }
+
+    return _PersonalInfoViewData(session: session, profile: profile);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,70 +53,170 @@ class PersonalInfoPage extends StatelessWidget {
         backgroundColor: AppColors.background,
         elevation: 0,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.white,
-                borderRadius: BorderRadius.circular(22),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.black.withOpacity(0.04),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
+      body: FutureBuilder<_PersonalInfoViewData>(
+        future: _viewDataFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  snapshot.error.toString().replaceFirst('Exception: ', ''),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w600,
                   ),
-                ],
+                ),
               ),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 42,
-                    backgroundColor: AppColors.primary.withOpacity(0.12),
-                    child: const Icon(
-                      Icons.person,
-                      size: 40,
-                      color: AppColors.primary,
-                    ),
+            );
+          }
+
+          final data = snapshot.data;
+          if (data == null) {
+            return const SizedBox.shrink();
+          }
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.black.withOpacity(0.04),
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 18),
-                  _infoTile(
-                    icon: Icons.person_outline_rounded,
-                    label: 'Nom complet',
-                    value: 'Salma Hamdi',
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 42,
+                        backgroundColor: AppColors.primary.withOpacity(0.12),
+                        backgroundImage: data.profile.avatarUrl != null
+                            ? NetworkImage(data.profile.avatarUrl!)
+                            : null,
+                        child: data.profile.avatarUrl == null
+                            ? const Icon(
+                                Icons.person,
+                                size: 40,
+                                color: AppColors.primary,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(height: 18),
+                      _infoTile(
+                        icon: Icons.person_outline_rounded,
+                        label: 'Nom complet',
+                        value: data.profile.displayName,
+                      ),
+                      const SizedBox(height: 12),
+                      _infoTile(
+                        icon: Icons.mail_outline_rounded,
+                        label: 'Email',
+                        value: data.profile.email,
+                      ),
+                      const SizedBox(height: 12),
+                      _infoTile(
+                        icon: Icons.phone_outlined,
+                        label: 'Telephone',
+                        value: data.profile.phone?.trim().isNotEmpty == true
+                            ? data.profile.phone!
+                            : 'Non renseigné',
+                      ),
+                      const SizedBox(height: 12),
+                      _infoTile(
+                        icon: Icons.place_outlined,
+                        label: 'Adresse',
+                        value: data.profile.address?.trim().isNotEmpty == true
+                            ? data.profile.address!
+                            : 'Non renseigné',
+                      ),
+                      if (data.profile.isStudent) ...[
+                        const SizedBox(height: 12),
+                        _infoTile(
+                          icon: Icons.school_outlined,
+                          label: 'Universite',
+                          value: data.profile.university?.trim().isNotEmpty == true
+                              ? data.profile.university!
+                              : 'Non renseigné',
+                        ),
+                        const SizedBox(height: 12),
+                        _infoTile(
+                          icon: Icons.payments_outlined,
+                          label: 'Budget',
+                          value: data.profile.budget != null
+                              ? '${data.profile.budget} TND'
+                              : 'Non renseigné',
+                        ),
+                        const SizedBox(height: 12),
+                        _infoTile(
+                          icon: Icons.location_city_outlined,
+                          label: 'Localisation preferee',
+                          value:
+                              data.profile.preferredLocation?.trim().isNotEmpty ==
+                                  true
+                              ? data.profile.preferredLocation!
+                              : 'Non renseigné',
+                        ),
+                        const SizedBox(height: 12),
+                        _infoTile(
+                          icon: Icons.people_outline_rounded,
+                          label: 'Preference colocation',
+                          value:
+                              data.profile.roommatePreference?.trim().isNotEmpty ==
+                                  true
+                              ? data.profile.roommatePreference!
+                              : 'Non renseigné',
+                        ),
+                      ] else if (data.profile.isOwner) ...[
+                        const SizedBox(height: 12),
+                        _infoTile(
+                          icon: Icons.business_outlined,
+                          label: 'Agence',
+                          value: data.profile.agencyName?.trim().isNotEmpty == true
+                              ? data.profile.agencyName!
+                              : data.profile.displayName,
+                        ),
+                        const SizedBox(height: 12),
+                        _infoTile(
+                          icon: Icons.description_outlined,
+                          label: 'Description',
+                          value: data.profile.bio?.trim().isNotEmpty == true
+                              ? data.profile.bio!
+                              : 'Non renseigné',
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      _infoTile(
+                        icon: Icons.school_outlined,
+                        label: 'Role',
+                        value: data.profile.roleLabel,
+                      ),
+                      const SizedBox(height: 12),
+                      _infoTile(
+                        icon: Icons.verified_user_outlined,
+                        label: 'Statut',
+                        value: data.profile.verified ? 'Verifie' : 'En attente',
+                        successDot: data.profile.verified,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  _infoTile(
-                    icon: Icons.mail_outline_rounded,
-                    label: 'Email',
-                    value: 'salmahamdi@gmail.com',
-                  ),
-                  const SizedBox(height: 12),
-                  _infoTile(
-                    icon: Icons.phone_outlined,
-                    label: 'Téléphone',
-                    value: '25 626 998',
-                  ),
-                  const SizedBox(height: 12),
-                  _infoTile(
-                    icon: Icons.school_outlined,
-                    label: 'Rôle',
-                    value: 'Étudiant',
-                  ),
-                  const SizedBox(height: 12),
-                  _infoTile(
-                    icon: Icons.verified_user_outlined,
-                    label: 'Statut',
-                    value: 'Vérifié',
-                    successDot: true,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -145,4 +283,14 @@ class PersonalInfoPage extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PersonalInfoViewData {
+  const _PersonalInfoViewData({
+    required this.session,
+    required this.profile,
+  });
+
+  final AuthSession session;
+  final AccountProfile profile;
 }

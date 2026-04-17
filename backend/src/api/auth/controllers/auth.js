@@ -1,54 +1,117 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const authService = require("../services/auth");
 
-module.exports = {
-  async register(ctx) {
-    try {
-      const data = ctx.request.body.data || ctx.request.body;
-      const user = await authService.registerStudent(data);
-      ctx.send(user);
-    } catch (err) {
-      ctx.badRequest(err.message);
-    }
-  },
+const CONTROLLER_LOG = path.join(__dirname, "authController.log");
+function controllerDebug(message, data) {
+  try {
+    fs.appendFileSync(CONTROLLER_LOG, `${new Date().toISOString()} ${message} ${JSON.stringify(data)}\n`);
+  } catch (err) {
+    // ignore
+  }
+}
 
+const parseRequestData = (ctx) => {
+  try {
+    const body = ctx.request.body || {};
+
+    if (body?.data !== undefined) {
+      if (typeof body.data === "string") {
+        return JSON.parse(body.data);
+      }
+
+      if (typeof body.data === "object" && body.data !== null) {
+        return body.data;
+      }
+    }
+
+    return body;
+  } catch (error) {
+    throw new Error("Champ data invalide, JSON attendu");
+  }
+};
+
+module.exports = {
   async login(ctx) {
     try {
-      const data = await authService.loginUser(ctx.request.body);
-      ctx.send(data);
+      const data = parseRequestData(ctx);
+      const result = await authService.loginUser(data);
+
+      ctx.body = {
+        message: "Connexion réussie",
+        ...result,
+      };
     } catch (err) {
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur login", err);
+      ctx.badRequest(err.message || "Erreur lors de la connexion");
     }
   },
 
   async forgotPassword(ctx) {
     try {
-      const { email } = ctx.request.body;
+      const data = parseRequestData(ctx);
+      const email = data.email || data.identifier;
 
       if (!email) {
         return ctx.badRequest("Email requis");
       }
 
-      const data = await authService.forgotPassword(email);
-      ctx.send(data);
+      const result = await authService.forgotPassword(email);
+
+      ctx.body = {
+        message: result.message || "Email de réinitialisation envoyé",
+      };
     } catch (err) {
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur forgotPassword", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de l'envoi de l'email de réinitialisation"
+      );
     }
   },
 
   async resetPassword(ctx) {
     try {
-      const { token, password } = ctx.request.body;
+      const data = parseRequestData(ctx);
+      const { email, code, password } = data;
 
-      if (!token || !password) {
-        return ctx.badRequest("Token et password requis");
+      if (!email || !code || !password) {
+        return ctx.badRequest("email, code et password sont requis");
       }
 
-      const data = await authService.resetPassword(token, password);
-      ctx.send(data);
+      const result = await authService.resetPassword(email, code, password);
+
+      ctx.body = {
+        message: result.message || "Mot de passe réinitialisé",
+      };
     } catch (err) {
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur resetPassword", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de la réinitialisation du mot de passe"
+      );
+    }
+  },
+
+  async verifyResetCode(ctx) {
+    try {
+      const data = parseRequestData(ctx);
+      const { email, code } = data;
+
+      if (!email || !code) {
+        return ctx.badRequest("email et code sont requis");
+      }
+
+      const result = await authService.verifyResetCode(email, code);
+
+      ctx.body = {
+        message: result.message || "Code vérifié",
+      };
+    } catch (err) {
+      strapi.log.error("Erreur verifyResetCode", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de la vérification du code"
+      );
     }
   },
 
@@ -56,40 +119,51 @@ module.exports = {
     try {
       const user = ctx.state.user;
 
-      if (!user) {
+      if (!user || !user.id) {
         return ctx.unauthorized("Utilisateur non connecté");
       }
 
-      const { oldPassword, newPassword } = ctx.request.body;
+      const data = parseRequestData(ctx);
+      const { oldPassword, newPassword } = data;
 
       if (!oldPassword || !newPassword) {
-        return ctx.badRequest("oldPassword et newPassword requis");
+        return ctx.badRequest("oldPassword et newPassword sont requis");
       }
 
-      const data = await authService.changePassword(
+      const result = await authService.changePassword(
         user.id,
         oldPassword,
         newPassword
       );
 
-      ctx.send(data);
+      ctx.body = {
+        message: result.message || "Mot de passe modifié",
+      };
     } catch (err) {
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur changePassword", err);
+      ctx.badRequest(
+        err.message || "Erreur lors du changement de mot de passe"
+      );
     }
   },
 
-  async getMe(ctx) {
+  async me(ctx) {
+    controllerDebug('me-called', { headers: ctx.request.header, stateUser: ctx.state.user });
     try {
       const user = ctx.state.user;
 
-      if (!user) {
+      if (!user || !user.id) {
         return ctx.unauthorized("Utilisateur non connecté");
       }
 
-      const data = await authService.getMe(user.id);
-      ctx.send(data);
+      const result = await authService.getMe(user.id);
+
+      ctx.body = result;
     } catch (err) {
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur me", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de la récupération du profil"
+      );
     }
   },
 
@@ -97,14 +171,22 @@ module.exports = {
     try {
       const user = ctx.state.user;
 
-      if (!user) {
+      if (!user || !user.id) {
         return ctx.unauthorized("Utilisateur non connecté");
       }
 
-      const data = await authService.updateProfile(user.id, ctx.request.body);
-      ctx.send(data);
+      const data = parseRequestData(ctx);
+      const result = await authService.updateProfile(user.id, data);
+
+      ctx.body = {
+        message: "Profil mis à jour avec succès",
+        ...result,
+      };
     } catch (err) {
-      ctx.badRequest(err.message);
+      strapi.log.error("Erreur updateProfile", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de la mise à jour du profil"
+      );
     }
   },
 };

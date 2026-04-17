@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/cards/app_card.dart';
 
+import '../../core/constants/app_color.dart';
 
 class SectionCard extends StatelessWidget {
   final Widget child;
@@ -9,6 +9,21 @@ class SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(radius: 24, padding: const EdgeInsets.all(16), child: child);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.black.withOpacity(0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
+    );
   }
 }

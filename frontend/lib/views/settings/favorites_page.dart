@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/buttons/primary_button.dart';
-import 'package:smartstay/widgets/cards/section_card.dart';
-import 'package:smartstay/widgets/inputs/app_text_field.dart';
-import 'package:smartstay/widgets/lists/radio_option_list.dart';
 
+import '../../core/constants/app_color.dart';
+import '../../core/theme/app_decoration.dart';
+import '../navigation/navigator_screen.dart';
 
 class FavoritesPage extends StatefulWidget {
   const FavoritesPage({super.key});
@@ -13,25 +12,22 @@ class FavoritesPage extends StatefulWidget {
 }
 
 class _FavoritesPageState extends State<FavoritesPage> {
-  static const Color _bgColor = Color(0xFFF6F6F6);
-  static const Color _textDark = Color(0xFF202020);
-
   final List<String> options = [
-    "Swimming",
-    "Reading",
-    "Music",
-    "Travel",
-    "Gaming",
-    "Cooking",
-    "Photography",
-    "Sport",
-    "Movies",
-    "Shopping",
-    "Autre",
+    'Swimming',
+    'Reading',
+    'Music',
+    'Travel',
+    'Gaming',
+    'Cooking',
+    'Photography',
+    'Sport',
+    'Movies',
+    'Shopping',
+    'Autre',
   ];
 
   String? selectedOption;
-  String savedFavorite = "";
+  String savedFavorite = '';
   final TextEditingController autreController = TextEditingController();
 
   @override
@@ -42,22 +38,22 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   void saveFavorite() {
     setState(() {
-      if (selectedOption == "Autre") {
+      if (selectedOption == 'Autre') {
         savedFavorite = autreController.text.trim();
       } else {
-        savedFavorite = selectedOption ?? "";
+        savedFavorite = selectedOption ?? '';
       }
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Favorite saved successfully")),
+      const SnackBar(content: Text('Favorite saved successfully')),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -69,52 +65,93 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
-                    SectionCard(
+                    _sectionCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            "Choose your favorite",
+                            'Choose your favorite',
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
-                              color: _textDark,
+                              color: AppColors.textDark,
                             ),
                           ),
                           const SizedBox(height: 15),
-                          RadioOptionList(
-                            options: options,
-                            groupValue: selectedOption,
-                            onChanged: (value) {
-                              setState(() {
-                                selectedOption = value;
-                                if (selectedOption != "Autre") {
-                                  autreController.clear();
-                                }
-                              });
-                            },
+                          ...options.map(
+                            (option) => RadioListTile<String>(
+                              title: Text(option),
+                              value: option,
+                              groupValue: selectedOption,
+                              activeColor: AppColors.primary,
+                              onChanged: (value) {
+                                setState(() {
+                                  selectedOption = value;
+                                  if (selectedOption != 'Autre') {
+                                    autreController.clear();
+                                  }
+                                });
+                              },
+                            ),
                           ),
-                          if (selectedOption == "Autre") ...[
+                          if (selectedOption == 'Autre') ...[
                             const SizedBox(height: 10),
-                            AppTextField(
+                            TextField(
                               controller: autreController,
-                              hint: "Write your favorite",
+                              decoration: InputDecoration(
+                                hintText: 'Write your favorite',
+                                filled: true,
+                                fillColor: AppColors.card,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 20),
-                          PrimaryButton(text: "Save", onPressed: saveFavorite),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 54,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(40),
+                                gradient: AppDecoration.authButtonGradient,
+                                boxShadow: AppDecoration.authButtonShadow,
+                              ),
+                              child: ElevatedButton(
+                                onPressed: saveFavorite,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(40),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Save',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 18,
+                                    fontFamily: 'Inter',
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 20),
                     if (savedFavorite.isNotEmpty)
-                      SectionCard(
+                      _sectionCard(
                         child: Text(
-                          "Saved favorite: $savedFavorite",
+                          'Saved favorite: $savedFavorite',
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: _textDark,
+                            color: AppColors.textDark,
                           ),
                         ),
                       ),
@@ -136,11 +173,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
           _iconBox(
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                final navigatorScreen = NavigatorScreen.of(context);
+                if (navigatorScreen != null) {
+                  navigatorScreen.goToHome();
+                  return;
+                }
+                Navigator.pushReplacementNamed(context, '/NavigatorScreen');
+              },
               child: const Center(
                 child: Icon(
                   Icons.arrow_back_ios_new_rounded,
-                  color: _textDark,
+                  color: AppColors.textDark,
                   size: 20,
                 ),
               ),
@@ -148,16 +192,19 @@ class _FavoritesPageState extends State<FavoritesPage> {
           ),
           const Spacer(),
           const Text(
-            "Favorites",
+            'Favorites',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textDark,
             ),
           ),
           const Spacer(),
           _iconBox(
-            child: const Icon(Icons.favorite_border_rounded, color: _textDark),
+            child: const Icon(
+              Icons.favorite_border_rounded,
+              color: AppColors.textDark,
+            ),
           ),
         ],
       ),
@@ -169,7 +216,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
       height: 48,
       width: 48,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -180,6 +227,25 @@ class _FavoritesPageState extends State<FavoritesPage> {
         ],
       ),
       child: Center(child: child),
+    );
+  }
+
+  Widget _sectionCard({required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 }

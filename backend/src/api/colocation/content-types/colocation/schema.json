@@ -1,0 +1,72 @@
+{
+  "kind": "collectionType",
+  "collectionName": "colocations",
+  "info": {
+    "singularName": "colocation",
+    "pluralName": "colocations",
+    "displayName": "Colocation",
+    "description": "Demandes de colocation entre étudiants"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "accepted", "rejected", "cancelled"],
+      "default": "pending",
+      "required": true
+    },
+    "message": {
+      "type": "text"
+    },
+    "budgetMin": {
+      "type": "decimal"
+    },
+    "budgetMax": {
+      "type": "decimal"
+    },
+    "duration": {
+      "type": "string"
+    },
+    "preferredGender": {
+      "type": "enumeration",
+      "enum": ["male", "female", "any"],
+      "default": "any"
+    },
+    "smokingAccepted": {
+      "type": "boolean",
+      "default": false
+    },
+    "petsAccepted": {
+      "type": "boolean",
+      "default": false
+    },
+    "cleanlinessPreference": {
+      "type": "enumeration",
+      "enum": ["low", "medium", "high"]
+    },
+    "compatibilityScore": {
+      "type": "integer",
+      "default": 0
+    },
+    "requester": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::etudiant.etudiant",
+      "inversedBy": "sentColocations"
+    },
+    "receiver": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::etudiant.etudiant",
+      "inversedBy": "receivedColocations"
+    },
+    "logement": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::logement.logement"
+    }
+  }
+}

@@ -4,10 +4,11 @@
   "info": {
     "singularName": "favorite",
     "pluralName": "favorites",
-    "displayName": "favorite"
+    "displayName": "Favorite",
+    "description": "Favoris des utilisateurs"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {

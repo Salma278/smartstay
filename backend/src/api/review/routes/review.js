@@ -1,14 +1,7 @@
+"use strict";
+
 module.exports = {
   routes: [
-    {
-      method: "GET",
-      path: "/reviews/my-reviews",
-      handler: "review.getMyReviews",
-      config: {
-        auth: false,
-        policies: ["global::authMiddleware", "global::isStudent"],
-      },
-    },
     {
       method: "GET",
       path: "/reviews",
@@ -21,6 +14,31 @@ module.exports = {
       method: "GET",
       path: "/reviews/:id",
       handler: "review.findOne",
+      config: {
+        auth: false,
+      },
+    },
+    {
+      method: "GET",
+      path: "/reviews/my-reviews",
+      handler: "review.getMyReviews",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isStudent"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/reviews/logement/:logementId",
+      handler: "review.getByLogement",
+      config: {
+        auth: false,
+      },
+    },
+    {
+      method: "GET",
+      path: "/reviews/owner/:ownerId",
+      handler: "review.getByOwner",
       config: {
         auth: false,
       },
@@ -50,6 +68,15 @@ module.exports = {
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isStudent"],
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/reviews/:id/admin",
+      handler: "review.adminDelete",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
       },
     },
   ],

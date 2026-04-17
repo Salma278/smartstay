@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/widgets/buttons/primary_button.dart';
-import 'package:smartstay/widgets/cards/section_card.dart';
-import 'package:smartstay/widgets/inputs/app_password_field.dart';
+import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
 
+import '../../core/constants/app_color.dart';
+import '../../widgets/buttons/primary_button.dart';
+import '../../widgets/cards/section_card.dart';
+import '../../widgets/inputs/app_password_field.dart';
+import '../../widgets/section_title.dart';
 
 class ChangePasswordPage extends StatefulWidget {
   const ChangePasswordPage({super.key});
@@ -12,16 +15,11 @@ class ChangePasswordPage extends StatefulWidget {
 }
 
 class _ChangePasswordPageState extends State<ChangePasswordPage> {
-  static const Color _bgColor = Color(0xFFF6F6F6);
-  static const Color _textDark = Color(0xFF202020);
-
-  final TextEditingController currentPasswordController =
-      TextEditingController();
-  final TextEditingController newPasswordController = TextEditingController();
-  final TextEditingController confirmPasswordController =
-      TextEditingController();
-
-  bool _hideConfirm = true;
+  final currentPasswordController = TextEditingController();
+  final newPasswordController = TextEditingController();
+  final confirmPasswordController = TextEditingController();
+  final ApiAccountRepository _accountRepository = ApiAccountRepository();
+  bool _isSaving = false;
 
   @override
   void dispose() {
@@ -31,37 +29,79 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     super.dispose();
   }
 
-  void _savePassword() {
+  Future<void> _savePassword() async {
     if (currentPasswordController.text.isEmpty ||
         newPasswordController.text.isEmpty ||
         confirmPasswordController.text.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text("Fill all fields")));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Remplis tous les champs')),
+      );
       return;
     }
 
     if (newPasswordController.text != confirmPasswordController.text) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text("Passwords do not match")));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Les mots de passe ne correspondent pas')),
+      );
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Password changed successfully")),
-    );
+    final newPassword = newPasswordController.text.trim();
+    if (newPassword.length < 8 ||
+        !RegExp(r'[A-Z]').hasMatch(newPassword) ||
+        !RegExp(r'\d').hasMatch(newPassword)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Min 8 caracteres, 1 majuscule et 1 chiffre'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      await _accountRepository.changePassword(
+        currentPassword: currentPasswordController.text,
+        newPassword: newPassword,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mot de passe modifie avec succes')),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
             const SizedBox(height: 10),
             _buildTopBar(context),
+            const SizedBox(height: 20),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18),
+              child: SectionTitle(
+                title: 'Change your password',
+                subtitle: 'Update your account password securely.',
+              ),
+            ),
             const SizedBox(height: 20),
             Expanded(
               child: SingleChildScrollView(
@@ -71,20 +111,23 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     children: [
                       AppPasswordField(
                         controller: currentPasswordController,
-                        hint: "Current password",
+                        hint: 'Current password',
                       ),
                       const SizedBox(height: 12),
                       AppPasswordField(
                         controller: newPasswordController,
-                        hint: "New password",
+                        hint: 'New password',
                       ),
                       const SizedBox(height: 12),
                       AppPasswordField(
                         controller: confirmPasswordController,
-                        hint: "Confirm password",
+                        hint: 'Confirm password',
                       ),
                       const SizedBox(height: 20),
-                      PrimaryButton(text: "Save", onPressed: _savePassword),
+                      PrimaryButton(
+                        text: _isSaving ? 'Saving...' : 'Save',
+                        onPressed: _isSaving ? () {} : _savePassword,
+                      ),
                     ],
                   ),
                 ),
@@ -101,27 +144,14 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
-          Container(
-            height: 48,
-            width: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
+          _iconBox(
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
                   Icons.arrow_back_ios_new,
-                  color: _textDark,
+                  color: AppColors.textPrimary,
                   size: 20,
                 ),
               ),
@@ -129,34 +159,41 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           ),
           const Spacer(),
           const Text(
-            "Change Password",
+            'Change Password',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textPrimary,
             ),
           ),
           const Spacer(),
-          Container(
-            height: 48,
-            width: 48,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: const Center(
-              child: Icon(Icons.lock_outline_rounded, color: _textDark),
+          _iconBox(
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              color: AppColors.textPrimary,
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _iconBox({required Widget child}) {
+    return Container(
+      height: 48,
+      width: 48,
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.black.withOpacity(0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Center(child: child),
     );
   }
 }

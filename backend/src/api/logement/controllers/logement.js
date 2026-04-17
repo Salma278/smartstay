@@ -175,7 +175,7 @@ module.exports = {
       const result = await logementService.create(user.id, data, files);
 
       ctx.body = {
-        message: "Logement créé avec succès",
+        message: "Demande de publication envoyee avec succes",
         data: result,
       };
     } catch (err) {
@@ -262,6 +262,32 @@ module.exports = {
     }
   },
 
+  async addImages(ctx) {
+    try {
+      const user = ctx.state.user;
+
+      if (!user) {
+        return ctx.unauthorized("Non connecté");
+      }
+
+      const { id } = ctx.params;
+      const files = ctx.request.files || null;
+
+      const result = await logementService.addImages(user.id, id, files);
+
+      ctx.body = {
+        message: "Images ajoutées avec succès",
+        data: result,
+      };
+    } catch (err) {
+      return handleControllerError(
+        ctx,
+        err,
+        "Erreur lors de l'ajout des images"
+      );
+    }
+  },
+
   async deleteImage(ctx) {
     try {
       const user = ctx.state.user;
@@ -314,5 +340,5 @@ module.exports = {
         "Erreur lors du remplacement de l'image"
       );
     }
-  },
+  },  
 };

@@ -2,28 +2,119 @@
 
 const { sendEmail } = require("../../../utils/email");
 
-const ETUDIANT_POPULATE = ["user"];
+const ETUDIANT_POPULATE = ["user", "photo"];
 
 const getPhotoInputFromFiles = (files) => {
   if (!files) return null;
 
-  return (
+  const directMatch =
     files.photo ||
     files.photoProfil ||
     files.avatar ||
+    files.file ||
     files["files.photo"] ||
     files["files.photoProfil"] ||
     files["files.avatar"] ||
+    files["files.file"] ||
     files?.files?.photo ||
     files?.files?.photoProfil ||
     files?.files?.avatar ||
-    null
-  );
+    files?.files?.file;
+
+  if (directMatch) {
+    return directMatch;
+  }
+
+  const visited = new Set();
+  const queue = [files];
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object" || visited.has(current)) {
+      continue;
+    }
+
+    visited.add(current);
+
+    if (
+      typeof current.filepath === "string" ||
+      typeof current.path === "string" ||
+      typeof current.originalFilename === "string" ||
+      typeof current.name === "string"
+    ) {
+      return current;
+    }
+
+    if (Array.isArray(current)) {
+      queue.push(...current);
+      continue;
+    }
+
+    queue.push(...Object.values(current));
+  }
+
+  return null;
 };
 
 const normalizeFiles = (input) => {
   if (!input) return [];
   return Array.isArray(input) ? input : [input];
+};
+
+const extractMediaId = (media) => {
+  if (!media) return null;
+
+  if (Array.isArray(media)) {
+    return media.length ? media[0]?.id || null : null;
+  }
+
+  return media.id || null;
+};
+
+const safeDeleteUploadFile = async (fileId) => {
+  if (!fileId) return;
+
+  try {
+    await strapi.plugin("upload").service("upload").remove({ id: fileId });
+  } catch (error) {
+    strapi.log.error("Erreur suppression ancien fichier étudiant", error);
+  }
+};
+
+const slugify = (value = "") => {
+  return String(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, ".")
+    .replace(/^\.+|\.+$/g, "");
+};
+
+const buildUniqueUsername = async ({ username, email, nom, prenom }) => {
+  const baseFromInput =
+    slugify(username) ||
+    slugify([prenom, nom].filter(Boolean).join(".")) ||
+    slugify(email?.split("@")[0]) ||
+    "student";
+
+  let candidate = baseFromInput;
+  let counter = 1;
+
+  while (true) {
+    const existing = await strapi.db
+      .query("plugin::users-permissions.user")
+      .findOne({
+        where: { username: candidate },
+      });
+
+    if (!existing) {
+      return candidate;
+    }
+
+    candidate = `${baseFromInput}.${counter}`;
+    counter += 1;
+  }
 };
 
 module.exports = {
@@ -38,15 +129,23 @@ module.exports = {
       address,
       budget,
       preferences,
+      preferredLocation,
+      roommatePreference,
       duration,
+      gender,
+      smoking,
+      pets,
+      cleanliness,
+      bio,
+      university,
+      faculty,
     } = data || {};
 
-    if (!username || !email || !password) {
-      throw new Error("username, email et password sont obligatoires");
+    if (!email || !password) {
+      throw new Error("email et password sont obligatoires");
     }
 
     const normalizedEmail = email.toLowerCase().trim();
-    const normalizedUsername = username.trim();
 
     const existingUserByEmail = await strapi.db
       .query("plugin::users-permissions.user")
@@ -58,15 +157,12 @@ module.exports = {
       throw new Error("Cet email est déjà utilisé");
     }
 
-    const existingUserByUsername = await strapi.db
-      .query("plugin::users-permissions.user")
-      .findOne({
-        where: { username: normalizedUsername },
-      });
-
-    if (existingUserByUsername) {
-      throw new Error("Ce username est déjà utilisé");
-    }
+    const generatedUsername = await buildUniqueUsername({
+      username,
+      email: normalizedEmail,
+      nom,
+      prenom,
+    });
 
     const studentRole = await strapi.db
       .query("plugin::users-permissions.role")
@@ -79,7 +175,7 @@ module.exports = {
     }
 
     const newUser = await strapi.plugins["users-permissions"].services.user.add({
-      username: normalizedUsername,
+      username: generatedUsername,
       email: normalizedEmail,
       password,
       role: studentRole.id,
@@ -99,7 +195,16 @@ module.exports = {
             address: address || null,
             budget: budget ?? null,
             preferences: preferences || null,
+            preferredLocation: preferredLocation || null,
+            roommatePreference: roommatePreference || null,
             duration: duration || null,
+            gender: gender || null,
+            smoking: smoking ?? false,
+            pets: pets ?? false,
+            cleanliness: cleanliness || null,
+            bio: bio || null,
+            university: university || null,
+            faculty: faculty || null,
             user: newUser.id,
           },
           populate: ETUDIANT_POPULATE,
@@ -121,7 +226,15 @@ module.exports = {
         strapi.log.error("Erreur envoi email étudiant", emailError);
       }
 
-      return etudiant;
+      return {
+        user: {
+          id: newUser.id,
+          username: newUser.username,
+          email: newUser.email,
+          user_role: newUser.user_role,
+        },
+        etudiant,
+      };
     } catch (err) {
       strapi.log.error("Erreur création profil étudiant", err);
 
@@ -230,7 +343,17 @@ module.exports = {
       address: data?.address ?? etudiant.address,
       budget: data?.budget ?? etudiant.budget,
       preferences: data?.preferences ?? etudiant.preferences,
+      preferredLocation: data?.preferredLocation ?? etudiant.preferredLocation,
+      roommatePreference:
+        data?.roommatePreference ?? etudiant.roommatePreference,
       duration: data?.duration ?? etudiant.duration,
+      gender: data?.gender ?? etudiant.gender,
+      smoking: data?.smoking ?? etudiant.smoking,
+      pets: data?.pets ?? etudiant.pets,
+      cleanliness: data?.cleanliness ?? etudiant.cleanliness,
+      bio: data?.bio ?? etudiant.bio,
+      university: data?.university ?? etudiant.university,
+      faculty: data?.faculty ?? etudiant.faculty,
     };
 
     return await strapi.entityService.update(
@@ -255,8 +378,10 @@ module.exports = {
 
     const photoInput = getPhotoInputFromFiles(files);
     const photoFiles = normalizeFiles(photoInput);
+    const avatarFile = photoFiles[0] || null;
+    const oldFileId = extractMediaId(etudiant.photo);
 
-    if (!photoFiles.length) {
+    if (!avatarFile) {
       throw new Error("Aucune image envoyée");
     }
 
@@ -266,13 +391,20 @@ module.exports = {
         ref: "api::etudiant.etudiant",
         field: "photo",
       },
-      files: [photoFiles[0]],
+      files: [avatarFile],
     });
 
-    return await strapi.db.query("api::etudiant.etudiant").findOne({
+    const updatedEtudiant = await strapi.db.query("api::etudiant.etudiant").findOne({
       where: { id: etudiant.id },
       populate: ETUDIANT_POPULATE,
     });
+
+    const newFileId = extractMediaId(updatedEtudiant.photo);
+    if (oldFileId && newFileId && oldFileId !== newFileId) {
+      await safeDeleteUploadFile(oldFileId);
+    }
+
+    return updatedEtudiant;
   },
 
   async deleteMyPhoto(userId) {
@@ -317,6 +449,10 @@ module.exports = {
   },
 
   async createEtudiant(data) {
+    if (!data?.user) {
+      return await this.registerEtudiant(data);
+    }
+
     const payload = {
       nom: data?.nom || null,
       prenom: data?.prenom || null,
@@ -324,7 +460,16 @@ module.exports = {
       address: data?.address || null,
       budget: data?.budget ?? null,
       preferences: data?.preferences || null,
+      preferredLocation: data?.preferredLocation || null,
+      roommatePreference: data?.roommatePreference || null,
       duration: data?.duration || null,
+      gender: data?.gender || null,
+      smoking: data?.smoking ?? false,
+      pets: data?.pets ?? false,
+      cleanliness: data?.cleanliness || null,
+      bio: data?.bio || null,
+      university: data?.university || null,
+      faculty: data?.faculty || null,
       user: data?.user ?? null,
     };
 
@@ -353,7 +498,17 @@ module.exports = {
       address: data?.address ?? etudiant.address,
       budget: data?.budget ?? etudiant.budget,
       preferences: data?.preferences ?? etudiant.preferences,
+      preferredLocation: data?.preferredLocation ?? etudiant.preferredLocation,
+      roommatePreference:
+        data?.roommatePreference ?? etudiant.roommatePreference,
       duration: data?.duration ?? etudiant.duration,
+      gender: data?.gender ?? etudiant.gender,
+      smoking: data?.smoking ?? etudiant.smoking,
+      pets: data?.pets ?? etudiant.pets,
+      cleanliness: data?.cleanliness ?? etudiant.cleanliness,
+      bio: data?.bio ?? etudiant.bio,
+      university: data?.university ?? etudiant.university,
+      faculty: data?.faculty ?? etudiant.faculty,
       user: data?.user ?? etudiant.user?.id ?? etudiant.user,
     };
 
@@ -390,6 +545,6 @@ module.exports = {
       });
     }
 
-    return deletedEtudiant;
+    return deletedEtudiant; 
   },
 };

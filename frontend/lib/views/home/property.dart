@@ -1,0 +1,80 @@
+class Property {
+  Property({
+    required this.id,
+    required this.logementId,
+    required this.nom,
+    required this.type,
+    required this.lieu,
+    required this.prix,
+    required this.note,
+    required this.imageUrl,
+    required this.description,
+    required this.distance,
+    required this.facilities,
+    this.favorite = false,
+    this.favoriteId,
+    this.ownerId,
+    this.address,
+    this.availableNow = false,
+    this.rules = const [],
+  });
+
+  final String id;
+  final int logementId;
+  final String nom;
+  final String type;
+  final String lieu;
+  final int prix;
+  final double note;
+  final String imageUrl;
+  final String description;
+  final String distance;
+  final List<String> facilities;
+  final List<String> rules;
+  final int? favoriteId;
+  final int? ownerId;
+  final String? address;
+  final bool availableNow;
+  bool favorite;
+
+  Property copyWith({
+    String? id,
+    int? logementId,
+    String? nom,
+    String? type,
+    String? lieu,
+    int? prix,
+    double? note,
+    String? imageUrl,
+    String? description,
+    String? distance,
+    List<String>? facilities,
+    bool? favorite,
+    int? favoriteId,
+    bool clearFavoriteId = false,
+    int? ownerId,
+    String? address,
+    bool? availableNow,
+    List<String>? rules,
+  }) {
+    return Property(
+      id: id ?? this.id,
+      logementId: logementId ?? this.logementId,
+      nom: nom ?? this.nom,
+      type: type ?? this.type,
+      lieu: lieu ?? this.lieu,
+      prix: prix ?? this.prix,
+      note: note ?? this.note,
+      imageUrl: imageUrl ?? this.imageUrl,
+      description: description ?? this.description,
+      distance: distance ?? this.distance,
+      facilities: facilities ?? this.facilities,
+      favorite: favorite ?? this.favorite,
+      favoriteId: clearFavoriteId ? null : (favoriteId ?? this.favoriteId),
+      ownerId: ownerId ?? this.ownerId,
+      address: address ?? this.address,
+      availableNow: availableNow ?? this.availableNow,
+      rules: rules ?? this.rules,
+    );
+  }
+}

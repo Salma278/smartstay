@@ -6,12 +6,22 @@
     "develop": "strapi develop",
     "start": "strapi start",
     "build": "strapi build",
-    "test": "echo \"No backend tests specified\" && exit 0"
+    "test": "jest",
+    "integration-test": "node scripts/test-backend-routes.js --all",
+    "integration-jest": "npx jest --runInBand tests/integration"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "engines": {
+    "node": ">=18.0.0 <=22.x.x",
+    "npm": ">=8.0.0"
   },
   "dependencies": {
     "@strapi/plugin-users-permissions": "^5.42.0",
     "@strapi/provider-email-sendmail": "^5.42.0",
     "@strapi/strapi": "^5.42.0",
+    "firebase-admin": "^12.7.0",
     "mysql2": "^3.22.0",
     "nodemailer": "^8.0.5",
     "react": "^18.3.1",

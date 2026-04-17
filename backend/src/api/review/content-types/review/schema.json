@@ -4,29 +4,45 @@
   "info": {
     "singularName": "review",
     "pluralName": "reviews",
-    "displayName": "review"
+    "displayName": "Review",
+    "description": "Avis sur les logements"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
     "rating": {
-      "type": "integer"
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 5
     },
     "comment": {
-      "type": "string"
+      "type": "text"
     },
-    "users_permissions_user": {
+    "etudiant": {
       "type": "relation",
       "relation": "manyToOne",
-      "target": "plugin::users-permissions.user",
+      "target": "api::etudiant.etudiant",
       "inversedBy": "reviews"
     },
     "logement": {
       "type": "relation",
       "relation": "manyToOne",
       "target": "api::logement.logement",
+      "inversedBy": "reviews"
+    },
+    "reservation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::reservation.reservation",
+      "inversedBy": "reviews"
+    },
+    "users_permissions_user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
       "inversedBy": "reviews"
     }
   }

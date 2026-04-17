@@ -1,43 +1,64 @@
-'use strict';
+"use strict";
 
 module.exports = {
-  register(/* { strapi } */) {},
-
   async bootstrap({ strapi }) {
     try {
-      const existingUser = await strapi.db.query('plugin::users-permissions.user').findOne({
-        where: { email: 'admin@gmail.com' },
-      });
+      const adminEmail = "admin@gmail.com";
+      const adminPassword = "admin1234";
 
-      if (existingUser) {
-        console.log('User already exists');
+      const existingAdmin = await strapi.db
+        .query("plugin::users-permissions.user")
+        .findOne({
+          where: { email: adminEmail.toLowerCase() },
+        });
+
+      const authenticatedRole = await strapi.db
+        .query("plugin::users-permissions.role")
+        .findOne({
+          where: { type: "authenticated" },
+        });
+
+      if (!authenticatedRole) {
+        strapi.log.error("Rôle authenticated introuvable");
         return;
       }
 
-      const role = await strapi.db.query('plugin::users-permissions.role').findOne({
-        where: { type: 'authenticated' },
-      });
+      if (existingAdmin) {
+        await strapi.plugins["users-permissions"].services.user.edit(
+          existingAdmin.id,
+          {
+            username: "admin",
+            email: adminEmail.toLowerCase(),
+            password: adminPassword,
+            confirmed: true,
+            blocked: false,
+            user_role: "admin",
+            role: authenticatedRole.id,
+          }
+        );
 
-      if (!role) {
-        console.log('Authenticated role not found');
+        strapi.log.info(
+          "Compte admin API déjà existant, mis à jour avec mot de passe réinitialisé"
+        );
         return;
       }
 
-      await strapi.plugin('users-permissions').service('user').add({
-        username: 'admin',
-        email: 'admin@gmail.com',
-        password: 'admin1234',
-        role: role.id,
-        confirmed: true,
-        blocked: false,
-        user_role: 'admin',
-      });
+      const adminUser =
+        await strapi.plugins["users-permissions"].services.user.add({
+          username: "admin",
+          email: adminEmail.toLowerCase(),
+          password: adminPassword,
+          role: authenticatedRole.id,
+          confirmed: true,
+          blocked: false,
+          user_role: "admin",
+        });
 
-      console.log('Admin user created');
+      strapi.log.info(
+        `Compte admin API créé avec succès (id: ${adminUser.id})`
+      );
     } catch (error) {
-      console.error('Bootstrap error:', error);
+      strapi.log.error("Erreur bootstrap admin API", error);
     }
   },
-
-  destroy(/* { strapi } */) {},
 };

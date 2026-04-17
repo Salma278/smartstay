@@ -1,0 +1,68 @@
+{
+  "kind": "collectionType",
+  "collectionName": "reports",
+  "info": {
+    "singularName": "report",
+    "pluralName": "reports",
+    "displayName": "Report",
+    "description": "Signalement d'un logement, d'un utilisateur, d'une conversation ou d'un message"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "title": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "text",
+      "required": true
+    },
+    "type": {
+      "type": "enumeration",
+      "enum": [
+        "FAKE_LOGEMENT",
+        "INAPPROPRIATE_CONTENT",
+        "SCAM_SUSPECTED",
+        "ABUSIVE_BEHAVIOR",
+        "SPAM",
+        "FAKE_PROFILE",
+        "OTHER"
+      ],
+      "default": "OTHER"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "in_review", "resolved", "rejected"],
+      "default": "pending"
+    },
+    "logement": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::logement.logement"
+    },
+    "reported_user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "conversation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::conversation.conversation"
+    },
+    "message": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::message.message"
+    },
+    "reported_by": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "admin_comment": {
+      "type": "text"
+    }
+  }
+}

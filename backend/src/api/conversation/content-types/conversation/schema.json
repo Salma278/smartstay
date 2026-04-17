@@ -25,6 +25,27 @@
       "relation": "manyToOne",
       "target": "plugin::users-permissions.user"
     },
+    "participants": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "plugin::users-permissions.user",
+      "mappedBy": "conversations"
+    },
+    "archivedBy": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "plugin::users-permissions.user",
+      "mappedBy": "archivedConversations"
+    },
+    "deletedBy": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "plugin::users-permissions.user",
+      "mappedBy": "deletedConversations"
+    },
+    "participantKeys": {
+      "type": "string"
+    },
     "lastMessage": {
       "type": "text"
     },

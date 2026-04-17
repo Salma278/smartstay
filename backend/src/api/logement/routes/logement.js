@@ -2,9 +2,7 @@
 
 module.exports = {
   routes: [
-    // IMPORTANT:
-    // les routes spécifiques doivent être AVANT /logements/:id
-
+    // OWNER
     {
       method: "GET",
       path: "/logements/my-logements",
@@ -42,9 +40,9 @@ module.exports = {
       },
     },
     {
-      method: "DELETE",
-      path: "/logements/:id/images/:imageId",
-      handler: "logement.deleteImage",
+      method: "POST",
+      path: "/logements/:id/images",
+      handler: "logement.addImages",
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isOwner"],
@@ -59,8 +57,17 @@ module.exports = {
         policies: ["global::authMiddleware", "global::isOwner"],
       },
     },
+    {
+      method: "DELETE",
+      path: "/logements/:id/images/:imageId",
+      handler: "logement.deleteImage",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isOwner"],
+      },
+    },
 
-    // routes publiques générales
+    // PUBLIC
     {
       method: "GET",
       path: "/logements",

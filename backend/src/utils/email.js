@@ -12,15 +12,21 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-transporter.verify((error) => {
-  if (error) {
-    console.log("SMTP ERROR:", error);
-  } else {
-    console.log("SMTP is ready to send emails");
-  }
-});
+if (process.env.NODE_ENV !== "test") {
+  transporter.verify((error) => {
+    if (error) {
+      console.log("SMTP ERROR:", error);
+    } else {
+      console.log("SMTP is ready to send emails");
+    }
+  });
+}
 
 async function sendEmail(to, subject, text, html = null) {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    throw new Error("SMTP configuration manquante");
+  }
+
   try {
     const info = await transporter.sendMail({
       from: process.env.EMAIL_FROM || process.env.SMTP_USER,

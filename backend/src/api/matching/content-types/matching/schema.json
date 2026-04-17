@@ -1,0 +1,45 @@
+{
+  "kind": "collectionType",
+  "collectionName": "matchings",
+  "info": {
+    "singularName": "matching",
+    "pluralName": "matchings",
+    "displayName": "Matching",
+    "description": "Correspondances entre étudiants et logements ou entre étudiants"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "matchType": {
+      "type": "enumeration",
+      "enum": ["student", "logement"],
+      "required": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["suggested", "accepted", "rejected", "expired"],
+      "default": "suggested",
+      "required": true
+    },
+    "score": {
+      "type": "integer"
+    },
+    "student": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::etudiant.etudiant"
+    },
+    "matchedStudent": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::etudiant.etudiant"
+    },
+    "logement": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::logement.logement"
+    }
+  }
+}

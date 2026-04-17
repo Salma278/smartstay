@@ -1,0 +1,66 @@
+{
+  "kind": "collectionType",
+  "collectionName": "reservations",
+  "info": {
+    "singularName": "reservation",
+    "pluralName": "reservations",
+    "displayName": "Reservation",
+    "description": "Demandes de visite et de réservation de logement"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "type": {
+      "type": "enumeration",
+      "enum": ["visit", "booking"],
+      "required": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "accepted", "rejected", "cancelled", "completed"],
+      "default": "pending",
+      "required": true
+    },
+    "message": {
+      "type": "text"
+    },
+    "requestedDate": {
+      "type": "datetime"
+    },
+    "visitDate": {
+      "type": "datetime"
+    },
+    "startDate": {
+      "type": "date"
+    },
+    "endDate": {
+      "type": "date"
+    },
+    "numberOfMonths": {
+      "type": "integer"
+    },
+    "ownerResponseMessage": {
+      "type": "text"
+    },
+    "student": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::etudiant.etudiant",
+      "inversedBy": "reservations"
+    },
+    "logement": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::logement.logement",
+      "inversedBy": "reservations"
+    },
+    "reviews": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::review.review",
+      "mappedBy": "reservation"
+    }
+  }
+}

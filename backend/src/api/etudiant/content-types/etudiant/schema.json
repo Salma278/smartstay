@@ -4,27 +4,88 @@
   "info": {
     "singularName": "etudiant",
     "pluralName": "etudiants",
-    "displayName": "etudiant"
+    "displayName": "Etudiant",
+    "description": "Profil étudiant"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
+    "nom": {
+      "type": "string"
+    },
+    "prenom": {
+      "type": "string"
+    },
     "phone": {
       "type": "string"
     },
     "address": {
-      "type": "string"
+      "type": "text"
     },
     "budget": {
-      "type": "integer"
+      "type": "decimal"
     },
     "preferences": {
+      "type": "text"
+    },
+    "preferredLocation": {
       "type": "string"
+    },
+    "roommatePreference": {
+      "type": "text"
     },
     "duration": {
       "type": "string"
+    },
+    "gender": {
+      "type": "enumeration",
+      "enum": ["male", "female", "other"]
+    },
+    "smoking": {
+      "type": "boolean",
+      "default": false
+    },
+    "pets": {
+      "type": "boolean",
+      "default": false
+    },
+    "cleanliness": {
+      "type": "enumeration",
+      "enum": ["low", "medium", "high"]
+    },
+    "photo": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"]
+    },
+    "bio": {
+      "type": "text"
+    },
+    "university": {
+      "type": "string"
+    },
+    "faculty": {
+      "type": "string"
+    },
+    "sentColocations": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::colocation.colocation",
+      "mappedBy": "requester"
+    },
+    "receivedColocations": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::colocation.colocation",
+      "mappedBy": "receiver"
+    },
+    "reservations": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::reservation.reservation",
+      "mappedBy": "student"
     },
     "user": {
       "type": "relation",
@@ -32,26 +93,17 @@
       "target": "plugin::users-permissions.user",
       "inversedBy": "etudiant"
     },
-    "gender": {
-      "type": "enumeration",
-      "enum": [
-        "male",
-        "female"
-      ]
+    "favorites": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::favorite.favorite",
+      "mappedBy": "user"
     },
-    "smoking": {
-      "type": "boolean"
-    },
-    "pets": {
-      "type": "boolean"
-    },
-    "cleanliness": {
-      "type": "enumeration",
-      "enum": [
-        "low ",
-        "medium ",
-        "high"
-      ]
+    "reviews": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::review.review",
+      "mappedBy": "etudiant"
     }
   }
 }

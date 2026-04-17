@@ -53,7 +53,6 @@ module.exports = {
       handler: "owner.login",
       config: {
         auth: false,
-        policies: [],
       },
     },
     {
@@ -71,7 +70,11 @@ module.exports = {
       handler: "owner.updateMyProfile",
       config: {
         auth: false,
-        policies: ["global::authMiddleware", "global::isOwner"],
+        policies: [
+          "global::authMiddleware",
+          "global::userProtection",
+          "global::isOwner",
+        ],
       },
     },
     {

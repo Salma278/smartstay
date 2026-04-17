@@ -467,6 +467,56 @@ export interface AdminUser extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiColocationColocation extends Struct.CollectionTypeSchema {
+  collectionName: 'colocations';
+  info: {
+    description: 'Demandes de colocation entre \u00E9tudiants';
+    displayName: 'Colocation';
+    pluralName: 'colocations';
+    singularName: 'colocation';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    budgetMax: Schema.Attribute.Decimal;
+    budgetMin: Schema.Attribute.Decimal;
+    cleanlinessPreference: Schema.Attribute.Enumeration<
+      ['low', 'medium', 'high']
+    >;
+    compatibilityScore: Schema.Attribute.Integer &
+      Schema.Attribute.DefaultTo<0>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    duration: Schema.Attribute.String;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::colocation.colocation'
+    > &
+      Schema.Attribute.Private;
+    logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
+    message: Schema.Attribute.Text;
+    petsAccepted: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    preferredGender: Schema.Attribute.Enumeration<['male', 'female', 'any']> &
+      Schema.Attribute.DefaultTo<'any'>;
+    publishedAt: Schema.Attribute.DateTime;
+    receiver: Schema.Attribute.Relation<'manyToOne', 'api::etudiant.etudiant'>;
+    requester: Schema.Attribute.Relation<'manyToOne', 'api::etudiant.etudiant'>;
+    smokingAccepted: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    status: Schema.Attribute.Enumeration<
+      ['pending', 'accepted', 'rejected', 'cancelled']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'pending'>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
 export interface ApiConversationConversation
   extends Struct.CollectionTypeSchema {
   collectionName: 'conversations';
@@ -479,9 +529,17 @@ export interface ApiConversationConversation
     draftAndPublish: false;
   };
   attributes: {
+    archivedBy: Schema.Attribute.Relation<
+      'manyToMany',
+      'plugin::users-permissions.user'
+    >;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    deletedBy: Schema.Attribute.Relation<
+      'manyToMany',
+      'plugin::users-permissions.user'
+    >;
     lastMessage: Schema.Attribute.Text;
     lastMessageAt: Schema.Attribute.DateTime;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
@@ -493,6 +551,11 @@ export interface ApiConversationConversation
     logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
     owner: Schema.Attribute.Relation<
       'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    participantKeys: Schema.Attribute.String;
+    participants: Schema.Attribute.Relation<
+      'manyToMany',
       'plugin::users-permissions.user'
     >;
     publishedAt: Schema.Attribute.DateTime;
@@ -509,33 +572,56 @@ export interface ApiConversationConversation
 export interface ApiEtudiantEtudiant extends Struct.CollectionTypeSchema {
   collectionName: 'etudiants';
   info: {
-    displayName: 'etudiant';
+    description: 'Profil \u00E9tudiant';
+    displayName: 'Etudiant';
     pluralName: 'etudiants';
     singularName: 'etudiant';
   };
   options: {
-    draftAndPublish: true;
+    draftAndPublish: false;
   };
   attributes: {
-    address: Schema.Attribute.String;
-    budget: Schema.Attribute.Integer;
-    cleanliness: Schema.Attribute.Enumeration<['low ', 'medium ', 'high']>;
+    address: Schema.Attribute.Text;
+    bio: Schema.Attribute.Text;
+    budget: Schema.Attribute.Decimal;
+    cleanliness: Schema.Attribute.Enumeration<['low', 'medium', 'high']>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     duration: Schema.Attribute.String;
-    gender: Schema.Attribute.Enumeration<['male', 'female']>;
+    faculty: Schema.Attribute.String;
+    favorites: Schema.Attribute.Relation<'oneToMany', 'api::favorite.favorite'>;
+    gender: Schema.Attribute.Enumeration<['male', 'female', 'other']>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
       'api::etudiant.etudiant'
     > &
       Schema.Attribute.Private;
-    pets: Schema.Attribute.Boolean;
+    nom: Schema.Attribute.String;
+    pets: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     phone: Schema.Attribute.String;
-    preferences: Schema.Attribute.String;
+    photo: Schema.Attribute.Media<'images'>;
+    preferences: Schema.Attribute.Text;
+    preferredLocation: Schema.Attribute.String;
+    prenom: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
-    smoking: Schema.Attribute.Boolean;
+    receivedColocations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::colocation.colocation'
+    >;
+    reservations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::reservation.reservation'
+    >;
+    reviews: Schema.Attribute.Relation<'oneToMany', 'api::review.review'>;
+    roommatePreference: Schema.Attribute.Text;
+    sentColocations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::colocation.colocation'
+    >;
+    smoking: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    university: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -549,12 +635,13 @@ export interface ApiEtudiantEtudiant extends Struct.CollectionTypeSchema {
 export interface ApiFavoriteFavorite extends Struct.CollectionTypeSchema {
   collectionName: 'favorites';
   info: {
-    displayName: 'favorite';
+    description: 'Favoris des utilisateurs';
+    displayName: 'Favorite';
     pluralName: 'favorites';
     singularName: 'favorite';
   };
   options: {
-    draftAndPublish: true;
+    draftAndPublish: false;
   };
   attributes: {
     createdAt: Schema.Attribute.DateTime;
@@ -581,30 +668,32 @@ export interface ApiFavoriteFavorite extends Struct.CollectionTypeSchema {
 export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
   collectionName: 'logements';
   info: {
-    displayName: 'logement';
+    description: 'Logements propos\u00E9s par les propri\u00E9taires';
+    displayName: 'Logement';
     pluralName: 'logements';
     singularName: 'logement';
   };
   options: {
-    draftAndPublish: true;
+    draftAndPublish: false;
   };
   attributes: {
+    address: Schema.Attribute.Text;
+    adminComment: Schema.Attribute.Text;
     availableFrom: Schema.Attribute.Date;
-    availableNow: Schema.Attribute.Boolean;
+    availableNow: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<true>;
     availableTo: Schema.Attribute.Date;
+    city: Schema.Attribute.String;
+    cleanlinessLevel: Schema.Attribute.Enumeration<['low', 'medium', 'high']>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    description: Schema.Attribute.Blocks;
+    description: Schema.Attribute.Text;
     details: Schema.Attribute.Enumeration<
       ['studio', 'colocation', 'appartement']
     >;
-    equipments: Schema.Attribute.String;
+    durationPreference: Schema.Attribute.String;
     favorites: Schema.Attribute.Relation<'oneToMany', 'api::favorite.favorite'>;
-    images: Schema.Attribute.Media<
-      'images' | 'files' | 'videos' | 'audios',
-      true
-    >;
+    images: Schema.Attribute.Media<'images', true>;
     latitude: Schema.Attribute.Decimal;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
@@ -614,13 +703,67 @@ export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     location: Schema.Attribute.String;
     longitude: Schema.Attribute.Decimal;
+    moderationStatus: Schema.Attribute.Enumeration<
+      ['pending', 'approved', 'rejected']
+    > &
+      Schema.Attribute.DefaultTo<'pending'>;
     owner: Schema.Attribute.Relation<'manyToOne', 'api::owner.owner'>;
-    price: Schema.Attribute.Decimal;
+    petsAllowed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    preferredGender: Schema.Attribute.Enumeration<['male', 'female', 'any']> &
+      Schema.Attribute.DefaultTo<'any'>;
+    price: Schema.Attribute.Decimal & Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
+    reservations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::reservation.reservation'
+    >;
     reviews: Schema.Attribute.Relation<'oneToMany', 'api::review.review'>;
     rooms: Schema.Attribute.Integer;
-    rules: Schema.Attribute.String;
-    title: Schema.Attribute.String;
+    smokingAllowed: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    title: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiMatchingMatching extends Struct.CollectionTypeSchema {
+  collectionName: 'matchings';
+  info: {
+    description: 'Correspondances entre \u00E9tudiants et logements ou entre \u00E9tudiants';
+    displayName: 'Matching';
+    pluralName: 'matchings';
+    singularName: 'matching';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::matching.matching'
+    > &
+      Schema.Attribute.Private;
+    logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
+    matchedStudent: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::etudiant.etudiant'
+    >;
+    matchType: Schema.Attribute.Enumeration<['student', 'logement']> &
+      Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    score: Schema.Attribute.Integer;
+    status: Schema.Attribute.Enumeration<
+      ['suggested', 'accepted', 'rejected', 'expired']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'suggested'>;
+    student: Schema.Attribute.Relation<'manyToOne', 'api::etudiant.etudiant'>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -654,6 +797,7 @@ export interface ApiMessageMessage extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.Private;
     publishedAt: Schema.Attribute.DateTime;
+    repliedTo: Schema.Attribute.Relation<'manyToOne', 'api::message.message'>;
     sender: Schema.Attribute.Relation<
       'manyToOne',
       'plugin::users-permissions.user'
@@ -662,6 +806,66 @@ export interface ApiMessageMessage extends Struct.CollectionTypeSchema {
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+  };
+}
+
+export interface ApiNotificationNotification
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'notifications';
+  info: {
+    description: 'Notifications des utilisateurs';
+    displayName: 'Notification';
+    pluralName: 'notifications';
+    singularName: 'notification';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    dataRefId: Schema.Attribute.Integer;
+    dataRefType: Schema.Attribute.String;
+    isRead: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::notification.notification'
+    > &
+      Schema.Attribute.Private;
+    message: Schema.Attribute.Text & Schema.Attribute.Required;
+    priority: Schema.Attribute.Enumeration<['low', 'medium', 'high']> &
+      Schema.Attribute.DefaultTo<'medium'>;
+    publishedAt: Schema.Attribute.DateTime;
+    title: Schema.Attribute.String & Schema.Attribute.Required;
+    type: Schema.Attribute.Enumeration<
+      [
+        'colocation_request',
+        'colocation_response',
+        'reservation_request',
+        'reservation_response',
+        'message',
+        'system',
+        'NEW_MESSAGE',
+        'NEW_COLOCATION_REQUEST',
+        'COLOCATION_REQUEST_ACCEPTED',
+        'COLOCATION_REQUEST_REJECTED',
+        'LOGEMENT_APPROVED',
+        'LOGEMENT_REJECTED',
+        'LOGEMENT_AVAILABLE',
+        'NEW_AVIS',
+        'SYSTEM_ALERT',
+      ]
+    > &
+      Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    user: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
   };
 }
 
@@ -690,6 +894,10 @@ export interface ApiOwnerOwner extends Struct.CollectionTypeSchema {
       'images' | 'files' | 'videos' | 'audios'
     >;
     phone: Schema.Attribute.String;
+    publicationRequests: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::publication.publication'
+    >;
     publishedAt: Schema.Attribute.DateTime;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
@@ -702,21 +910,184 @@ export interface ApiOwnerOwner extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiPublicationPublication extends Struct.CollectionTypeSchema {
+  collectionName: 'publications';
+  info: {
+    description: 'Demandes de publication de logements par les proprietaires';
+    displayName: 'Publication';
+    pluralName: 'publications';
+    singularName: 'publication';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    address: Schema.Attribute.Text;
+    adminComment: Schema.Attribute.Text;
+    availableFrom: Schema.Attribute.Date;
+    availableNow: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<true>;
+    availableTo: Schema.Attribute.Date;
+    city: Schema.Attribute.String;
+    cleanlinessLevel: Schema.Attribute.Enumeration<['low', 'medium', 'high']>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    description: Schema.Attribute.Text;
+    details: Schema.Attribute.Enumeration<
+      ['studio', 'colocation', 'appartement']
+    >;
+    durationPreference: Schema.Attribute.String;
+    images: Schema.Attribute.Media<'images', true>;
+    latitude: Schema.Attribute.Decimal;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::publication.publication'
+    > &
+      Schema.Attribute.Private;
+    location: Schema.Attribute.String;
+    longitude: Schema.Attribute.Decimal;
+    owner: Schema.Attribute.Relation<'manyToOne', 'api::owner.owner'>;
+    petsAllowed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    preferredGender: Schema.Attribute.Enumeration<['male', 'female', 'any']> &
+      Schema.Attribute.DefaultTo<'any'>;
+    price: Schema.Attribute.Decimal & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    rooms: Schema.Attribute.Integer;
+    smokingAllowed: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    status: Schema.Attribute.Enumeration<['pending', 'approved', 'rejected']> &
+      Schema.Attribute.DefaultTo<'pending'>;
+    title: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiReportReport extends Struct.CollectionTypeSchema {
+  collectionName: 'reports';
+  info: {
+    description: "Signalement d'un logement, d'un utilisateur, d'une conversation ou d'un message";
+    displayName: 'Report';
+    pluralName: 'reports';
+    singularName: 'report';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    admin_comment: Schema.Attribute.Text;
+    conversation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::conversation.conversation'
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::report.report'
+    > &
+      Schema.Attribute.Private;
+    logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
+    message: Schema.Attribute.Relation<'manyToOne', 'api::message.message'>;
+    publishedAt: Schema.Attribute.DateTime;
+    reason: Schema.Attribute.Text & Schema.Attribute.Required;
+    reported_by: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    reported_user: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    status: Schema.Attribute.Enumeration<
+      ['pending', 'in_review', 'resolved', 'rejected']
+    > &
+      Schema.Attribute.DefaultTo<'pending'>;
+    title: Schema.Attribute.String;
+    type: Schema.Attribute.Enumeration<
+      [
+        'FAKE_LOGEMENT',
+        'INAPPROPRIATE_CONTENT',
+        'SCAM_SUSPECTED',
+        'ABUSIVE_BEHAVIOR',
+        'SPAM',
+        'FAKE_PROFILE',
+        'OTHER',
+      ]
+    > &
+      Schema.Attribute.DefaultTo<'OTHER'>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiReservationReservation extends Struct.CollectionTypeSchema {
+  collectionName: 'reservations';
+  info: {
+    description: 'Demandes de visite et de r\u00E9servation de logement';
+    displayName: 'Reservation';
+    pluralName: 'reservations';
+    singularName: 'reservation';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    endDate: Schema.Attribute.Date;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::reservation.reservation'
+    > &
+      Schema.Attribute.Private;
+    logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
+    message: Schema.Attribute.Text;
+    numberOfMonths: Schema.Attribute.Integer;
+    ownerResponseMessage: Schema.Attribute.Text;
+    publishedAt: Schema.Attribute.DateTime;
+    requestedDate: Schema.Attribute.DateTime;
+    reviews: Schema.Attribute.Relation<'oneToMany', 'api::review.review'>;
+    startDate: Schema.Attribute.Date;
+    status: Schema.Attribute.Enumeration<
+      ['pending', 'accepted', 'rejected', 'cancelled', 'completed']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'pending'>;
+    student: Schema.Attribute.Relation<'manyToOne', 'api::etudiant.etudiant'>;
+    type: Schema.Attribute.Enumeration<['visit', 'booking']> &
+      Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    visitDate: Schema.Attribute.DateTime;
+  };
+}
+
 export interface ApiReviewReview extends Struct.CollectionTypeSchema {
   collectionName: 'reviews';
   info: {
-    displayName: 'review';
+    description: 'Avis sur les logements';
+    displayName: 'Review';
     pluralName: 'reviews';
     singularName: 'review';
   };
   options: {
-    draftAndPublish: true;
+    draftAndPublish: false;
   };
   attributes: {
-    comment: Schema.Attribute.String;
+    comment: Schema.Attribute.Text;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    etudiant: Schema.Attribute.Relation<'manyToOne', 'api::etudiant.etudiant'>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -725,7 +1096,19 @@ export interface ApiReviewReview extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
     publishedAt: Schema.Attribute.DateTime;
-    rating: Schema.Attribute.Integer;
+    rating: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 5;
+          min: 1;
+        },
+        number
+      >;
+    reservation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::reservation.reservation'
+    >;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1184,9 +1567,7 @@ export interface PluginUsersPermissionsUser
   extends Struct.CollectionTypeSchema {
   collectionName: 'up_users';
   info: {
-    description: '';
     displayName: 'User';
-    name: 'user';
     pluralName: 'users';
     singularName: 'user';
   };
@@ -1194,14 +1575,31 @@ export interface PluginUsersPermissionsUser
     draftAndPublish: false;
   };
   attributes: {
+    aiConversations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::ai-conversation.ai-conversation'
+    >;
+    archivedConversations: Schema.Attribute.Relation<
+      'manyToMany',
+      'api::conversation.conversation'
+    >;
     blocked: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     confirmationToken: Schema.Attribute.String & Schema.Attribute.Private;
     confirmed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    conversations: Schema.Attribute.Relation<
+      'manyToMany',
+      'api::conversation.conversation'
+    >;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    deletedConversations: Schema.Attribute.Relation<
+      'manyToMany',
+      'api::conversation.conversation'
+    >;
     email: Schema.Attribute.Email &
       Schema.Attribute.Required &
+      Schema.Attribute.Unique &
       Schema.Attribute.SetMinMaxLength<{
         minLength: 6;
       }>;
@@ -1213,6 +1611,11 @@ export interface PluginUsersPermissionsUser
       'plugin::users-permissions.user'
     > &
       Schema.Attribute.Private;
+    notificationPreferences: Schema.Attribute.JSON;
+    notifications: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::notification.notification'
+    >;
     owner: Schema.Attribute.Relation<'oneToOne', 'api::owner.owner'>;
     password: Schema.Attribute.Password &
       Schema.Attribute.Private &
@@ -1230,7 +1633,8 @@ export interface PluginUsersPermissionsUser
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    user_role: Schema.Attribute.Enumeration<['admin', 'student', 'owner']>;
+    user_role: Schema.Attribute.Enumeration<['student', 'owner', 'admin']> &
+      Schema.Attribute.DefaultTo<'student'>;
     username: Schema.Attribute.String &
       Schema.Attribute.Required &
       Schema.Attribute.Unique &
@@ -1252,12 +1656,18 @@ declare module '@strapi/strapi' {
       'admin::transfer-token': AdminTransferToken;
       'admin::transfer-token-permission': AdminTransferTokenPermission;
       'admin::user': AdminUser;
+      'api::colocation.colocation': ApiColocationColocation;
       'api::conversation.conversation': ApiConversationConversation;
       'api::etudiant.etudiant': ApiEtudiantEtudiant;
       'api::favorite.favorite': ApiFavoriteFavorite;
       'api::logement.logement': ApiLogementLogement;
+      'api::matching.matching': ApiMatchingMatching;
       'api::message.message': ApiMessageMessage;
+      'api::notification.notification': ApiNotificationNotification;
       'api::owner.owner': ApiOwnerOwner;
+      'api::publication.publication': ApiPublicationPublication;
+      'api::report.report': ApiReportReport;
+      'api::reservation.reservation': ApiReservationReservation;
       'api::review.review': ApiReviewReview;
       'plugin::content-releases.release': PluginContentReleasesRelease;
       'plugin::content-releases.release-action': PluginContentReleasesReleaseAction;

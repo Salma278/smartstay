@@ -1,50 +1,32 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/core/constants/app_color.dart';
-import 'package:smartstay/core/model/property.dart';
-import 'package:smartstay/widgets/buttons/primary_button.dart';
-import 'package:smartstay/widgets/cards/info_card.dart';
-import 'package:smartstay/widgets/cards/section_card.dart';
-import 'package:smartstay/widgets/inputs/app_date_field.dart';
-import 'package:smartstay/widgets/inputs/app_dropdown_field.dart';
-import 'package:smartstay/widgets/inputs/app_text_field.dart';
+import 'package:smartstay/views/navigation/navigator_screen.dart';
+import 'package:smartstay/views/home/api_owner_listing_repository.dart';
 
+import '../../core/constants/app_color.dart';
 
 class AddListingPage extends StatefulWidget {
-  final Property? property;
-  const AddListingPage({super.key, this.property});
+  const AddListingPage({super.key});
 
   @override
   State<AddListingPage> createState() => _AddListingPageState();
 }
 
 class _AddListingPageState extends State<AddListingPage> {
-  static const Color _textDark = Color(0xFF202020);
-  static const Color _textGrey = Color(0xFF7B7B7B);
-  static const Color _cardBorder = Color(0xFFEAEAEA);
-
-  int _mode = 0;
+  final ApiOwnerListingRepository _listingRepository = ApiOwnerListingRepository();
   bool _loading = false;
-
   final _formOwnerKey = GlobalKey<FormState>();
-  final _formStudentKey = GlobalKey<FormState>();
 
   final _titleCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _distanceCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
-  String _type = "Studio";
+  String _type = 'Studio';
 
-  final List<String> _equip = ["WiFi", "Clim"];
-  final List<String> _rules = ["Non fumeur"];
+  final List<String> _equip = ['WiFi', 'Clim'];
+  final List<String> _rules = ['Non fumeur'];
   final _equipCtrl = TextEditingController();
   final _ruleCtrl = TextEditingController();
-
-  final _needCityCtrl = TextEditingController();
-  final _budgetCtrl = TextEditingController();
-  String _needType = "Studio";
-  final _moveInCtrl = TextEditingController();
-  final _needDescCtrl = TextEditingController();
 
   @override
   void dispose() {
@@ -55,21 +37,17 @@ class _AddListingPageState extends State<AddListingPage> {
     _descCtrl.dispose();
     _equipCtrl.dispose();
     _ruleCtrl.dispose();
-    _needCityCtrl.dispose();
-    _budgetCtrl.dispose();
-    _moveInCtrl.dispose();
-    _needDescCtrl.dispose();
     super.dispose();
   }
 
   void _snack(String msg) {
-    final m = ScaffoldMessenger.of(context);
-    m.clearSnackBars();
-    m.showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
       SnackBar(
         content: Text(msg),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
   }
@@ -81,23 +59,23 @@ class _AddListingPageState extends State<AddListingPage> {
         color: Colors.grey.shade400,
         fontWeight: FontWeight.w500,
       ),
-      prefixIcon: Icon(icon, color: Colors.grey.shade500, size: 21),
+      prefixIcon: Icon(icon, color: Colors.grey.shade500),
       suffixIcon: suffix,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: AppColors.card,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(18),
-        borderSide: const BorderSide(color: _cardBorder, width: 1),
+        borderSide: const BorderSide(color: AppColors.softBorder, width: 1),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(18),
         borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     );
   }
 
@@ -106,81 +84,61 @@ class _AddListingPageState extends State<AddListingPage> {
     required List<String> list,
     required String label,
   }) {
-    final v = ctrl.text.trim();
-    if (v.isEmpty) return;
+    final value = ctrl.text.trim();
+    if (value.isEmpty) return;
 
-    if (list.any((e) => e.toLowerCase() == v.toLowerCase())) {
-      _snack("$label déjà ajouté");
+    if (list.any((e) => e.toLowerCase() == value.toLowerCase())) {
+      _snack('$label deja ajoute');
       return;
     }
 
     setState(() {
-      list.add(v);
+      list.add(value);
       ctrl.clear();
     });
-  }
-
-  Future<void> _pickMoveInDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now().add(const Duration(days: 7)),
-      firstDate: DateTime.now(),
-      lastDate: DateTime(2030),
-    );
-
-    if (picked != null) {
-      final day = picked.day.toString().padLeft(2, '0');
-      final month = picked.month.toString().padLeft(2, '0');
-      final year = picked.year.toString();
-      _moveInCtrl.text = "$day/$month/$year";
-      setState(() {});
-    }
   }
 
   Future<void> _publish() async {
     FocusScope.of(context).unfocus();
 
-    final ok = _mode == 0
-        ? (_formOwnerKey.currentState?.validate() ?? false)
-        : (_formStudentKey.currentState?.validate() ?? false);
-
+    final ok = _formOwnerKey.currentState?.validate() ?? false;
     if (!ok) return;
 
-    if (_mode == 0 && _equip.isEmpty) {
-      _snack("Ajoute au moins 1 équipement");
+    if (_equip.isEmpty) {
+      _snack('Ajoute au moins 1 equipement');
       return;
     }
 
     setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    setState(() => _loading = false);
+    try {
+      final city = _cityCtrl.text.trim();
+      final distance = _distanceCtrl.text.trim();
+      final locationQuery = [
+        city,
+        if (distance.isNotEmpty) distance,
+        'Tunisie',
+      ].join(', ');
 
-    if (_mode == 0) {
-      final result = {
-        "kind": "owner_offer",
-        "title": _titleCtrl.text.trim(),
-        "city": _cityCtrl.text.trim(),
-        "type": _type,
-        "price": int.tryParse(_priceCtrl.text.trim()) ?? 0,
-        "distance": _distanceCtrl.text.trim(),
-        "description": _descCtrl.text.trim(),
-        "equip": _equip,
-        "rules": _rules,
-      };
-      _snack("Annonce propriétaire publiée ✅");
+      final result = await _listingRepository.createListing(
+        title: _titleCtrl.text.trim(),
+        city: city,
+        type: _type,
+        price: int.parse(_priceCtrl.text.trim()),
+        description: _descCtrl.text.trim(),
+        location: locationQuery,
+        address: city,
+      );
+
+      if (!mounted) return;
+      _snack('Annonce envoyee pour validation admin');
       Navigator.pop(context, result);
-    } else {
-      final result = {
-        "kind": "student_request",
-        "city": _needCityCtrl.text.trim(),
-        "type": _needType,
-        "budget": int.tryParse(_budgetCtrl.text.trim()) ?? 0,
-        "moveIn": _moveInCtrl.text.trim(),
-        "description": _needDescCtrl.text.trim(),
-      };
-      _snack("Demande publiée ✅");
-      Navigator.pop(context, result);
+    } catch (error) {
+      if (!mounted) return;
+      _snack(error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -191,43 +149,26 @@ class _AddListingPageState extends State<AddListingPage> {
       body: SafeArea(
         child: Column(
           children: [
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             _buildTopBar(),
+            const SizedBox(height: 20),
+            _buildHeader(),
             const SizedBox(height: 18),
             Expanded(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 120),
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildHeroHeader(),
-                    const SizedBox(height: 16),
-                    const InfoCard(
-                      icon: Icons.lightbulb_rounded,
-                      title:
-                          "Conseil : ajoute un titre clair, un prix précis et une bonne description pour recevoir plus de réponses.",
-                    ),
-                    const SizedBox(height: 16),
-                    _buildModeSelector(),
-                    const SizedBox(height: 16),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 240),
-                      switchInCurve: Curves.easeOut,
-                      switchOutCurve: Curves.easeIn,
-                      child: _mode == 0 ? _ownerForm() : _studentForm(),
-                    ),
+                    _ownerForm(),
+                    const SizedBox(height: 18),
+                    _buildPublishButton(),
                   ],
                 ),
               ),
             ),
           ],
         ),
-      ),
-      bottomSheet: Container(
-        color: AppColors.background,
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
-        child: SafeArea(top: false, child: _buildPublishButton()),
       ),
     );
   }
@@ -240,11 +181,19 @@ class _AddListingPageState extends State<AddListingPage> {
           _iconBox(
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: _loading ? null : () => Navigator.pop(context),
+              onTap: _loading
+                  ? null
+                  : () {
+                      final navigatorScreen = NavigatorScreen.of(context);
+                      Navigator.pop(context);
+                      if (navigatorScreen != null) {
+                        navigatorScreen.goToHome();
+                      }
+                    },
               child: const Center(
                 child: Icon(
                   Icons.arrow_back_ios_new_rounded,
-                  color: _textDark,
+                  color: AppColors.textDark,
                   size: 20,
                 ),
               ),
@@ -252,19 +201,19 @@ class _AddListingPageState extends State<AddListingPage> {
           ),
           const Spacer(),
           const Text(
-            "Ajouter une pub",
+            'Ajouter une annonce',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textDark,
             ),
           ),
           const Spacer(),
           _iconBox(
             child: const Center(
               child: Icon(
-                Icons.auto_awesome_rounded,
-                color: _textDark,
+                Icons.campaign_rounded,
+                color: AppColors.textDark,
                 size: 22,
               ),
             ),
@@ -274,108 +223,49 @@ class _AddListingPageState extends State<AddListingPage> {
     );
   }
 
-  Widget _buildHeroHeader() {
+  Widget _iconBox({required Widget child}) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      height: 48,
+      width: 48,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primary.withOpacity(0.10), Colors.white],
-        ),
-        borderRadius: BorderRadius.circular(28),
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.035),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          Container(
-            height: 62,
-            width: 62,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Icon(
-              Icons.campaign_rounded,
-              color: AppColors.primary,
-              size: 30,
-            ),
-          ),
-          const SizedBox(width: 14),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Publiez votre annonce",
-                  style: TextStyle(
-                    fontSize: 27,
-                    fontWeight: FontWeight.w800,
-                    color: _textDark,
-                    height: 1.1,
-                  ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  "Choisissez votre profil et remplissez les informations pour publier rapidement.",
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: _textGrey,
-                    height: 1.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      child: child,
     );
   }
 
-  Widget _buildModeSelector() {
-    return SectionCard(
+  Widget _buildHeader() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            "Choisir le type de publication",
+          Text(
+            'Publiez votre annonce',
             style: TextStyle(
-              fontSize: 16,
+              fontSize: 30,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textDark,
+              height: 1.15,
             ),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _modeTile(
-                  selected: _mode == 0,
-                  title: "Propriétaire",
-                  subtitle: "Publier une offre",
-                  icon: Icons.home_work_rounded,
-                  onTap: () => setState(() => _mode = 0),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _modeTile(
-                  selected: _mode == 1,
-                  title: "Étudiant",
-                  subtitle: "Chercher un logement",
-                  icon: Icons.school_rounded,
-                  onTap: () => setState(() => _mode = 1),
-                ),
-              ),
-            ],
+          SizedBox(height: 8),
+          Text(
+            'Remplissez les informations pour publier une annonce proprietaire de logement.',
+            style: TextStyle(
+              fontSize: 14,
+              color: AppColors.textGrey,
+              height: 1.6,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -383,180 +273,101 @@ class _AddListingPageState extends State<AddListingPage> {
   }
 
   Widget _ownerForm() {
-    return SectionCard(
-      key: const ValueKey("owner_form"),
+    return _sectionCard(
+      key: const ValueKey('owner_form'),
       child: Form(
         key: _formOwnerKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _sectionHeader(
-              title: "Pub Propriétaire",
-              subtitle: "Ajoutez les détails de votre logement",
-              icon: Icons.apartment_rounded,
-            ),
-            const SizedBox(height: 16),
-            AppTextField(
+            _sectionTitle('Pub Proprietaire'),
+            const SizedBox(height: 14),
+            TextFormField(
               controller: _titleCtrl,
-              hint: "Titre de l’annonce",
-              prefixIcon: Icons.home_rounded,
+              decoration: _dec(
+                'Titre (ex: Studio meuble - Manar)',
+                Icons.home_rounded,
+              ),
               validator: (v) {
-                final t = (v ?? "").trim();
-                if (t.isEmpty) return "Titre obligatoire";
-                if (t.length < 6) return "Titre trop court";
+                final t = (v ?? '').trim();
+                if (t.isEmpty) return 'Titre obligatoire';
+                if (t.length < 6) return 'Titre trop court';
                 return null;
               },
             ),
             const SizedBox(height: 12),
-            AppTextField(
+            TextFormField(
               controller: _cityCtrl,
-              hint: "Ville",
-              prefixIcon: Icons.location_city_rounded,
+              decoration: _dec('Ville', Icons.location_city_rounded),
               validator: (v) =>
-                  (v ?? "").trim().isEmpty ? "Ville obligatoire" : null,
+                  (v ?? '').trim().isEmpty ? 'Ville obligatoire' : null,
             ),
             const SizedBox(height: 12),
-            AppDropdownField<String>(
+            DropdownButtonFormField<String>(
               value: _type,
-              hint: "Type",
-              prefixIcon: Icons.apartment_rounded,
+              decoration: _dec('Type', Icons.apartment_rounded),
               items: const [
-                DropdownMenuItem(value: "Studio", child: Text("Studio")),
+                DropdownMenuItem(value: 'Studio', child: Text('Studio')),
                 DropdownMenuItem(
-                  value: "Colocation",
-                  child: Text("Colocation"),
+                  value: 'Colocation',
+                  child: Text('Colocation'),
                 ),
-                DropdownMenuItem(value: "Chambre", child: Text("Chambre")),
+                DropdownMenuItem(value: 'Chambre', child: Text('Chambre')),
               ],
-              onChanged: (v) => setState(() => _type = v ?? "Studio"),
+              onChanged: (v) => setState(() => _type = v ?? 'Studio'),
             ),
             const SizedBox(height: 12),
-            AppTextField(
+            TextFormField(
               controller: _priceCtrl,
-              hint: "Prix (DT / mois)",
-              prefixIcon: Icons.payments_rounded,
               keyboardType: TextInputType.number,
+              decoration: _dec('Prix (DT / mois)', Icons.payments_rounded),
               validator: (v) {
-                final t = (v ?? "").trim();
-                if (t.isEmpty) return "Prix obligatoire";
+                final t = (v ?? '').trim();
+                if (t.isEmpty) return 'Prix obligatoire';
                 final n = int.tryParse(t);
-                if (n == null || n <= 0) return "Prix invalide";
+                if (n == null || n <= 0) return 'Prix invalide';
                 return null;
               },
             ),
             const SizedBox(height: 12),
-            AppTextField(
+            TextFormField(
               controller: _distanceCtrl,
-              hint: "Distance (optionnel)",
-              prefixIcon: Icons.route_rounded,
+              decoration: _dec(
+                'Distance du campus (optionnel)',
+                Icons.route_rounded,
+              ),
             ),
             const SizedBox(height: 12),
-            AppTextField(
+            TextFormField(
               controller: _descCtrl,
-              hint: "Description",
-              prefixIcon: Icons.description_rounded,
               maxLines: 4,
+              decoration: _dec('Description', Icons.description_rounded),
               validator: (v) {
-                final t = (v ?? "").trim();
-                if (t.isEmpty) return "Description obligatoire";
-                if (t.length < 20) return "Description trop courte";
+                final t = (v ?? '').trim();
+                if (t.isEmpty) return 'Description obligatoire';
+                if (t.length < 20) return 'Description trop courte';
                 return null;
               },
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
             _chipSection(
-              title: "Équipements",
+              title: 'Equipements',
               items: _equip,
               controller: _equipCtrl,
-              hint: "Ajouter un équipement",
+              hint: 'Ajouter equipement',
               onAdd: () =>
-                  _addChip(ctrl: _equipCtrl, list: _equip, label: "Équipement"),
+                  _addChip(ctrl: _equipCtrl, list: _equip, label: 'Equipement'),
               onDelete: (value) => setState(() => _equip.remove(value)),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
             _chipSection(
-              title: "Règles",
+              title: 'Regles',
               items: _rules,
               controller: _ruleCtrl,
-              hint: "Ajouter une règle",
+              hint: 'Ajouter regle',
               onAdd: () =>
-                  _addChip(ctrl: _ruleCtrl, list: _rules, label: "Règle"),
+                  _addChip(ctrl: _ruleCtrl, list: _rules, label: 'Regle'),
               onDelete: (value) => setState(() => _rules.remove(value)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _studentForm() {
-    return SectionCard(
-      key: const ValueKey("student_form"),
-      child: Form(
-        key: _formStudentKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionHeader(
-              title: "Pub Étudiant",
-              subtitle: "Décrivez le logement recherché",
-              icon: Icons.school_rounded,
-            ),
-            const SizedBox(height: 16),
-            AppTextField(
-              controller: _needCityCtrl,
-              hint: "Ville souhaitée",
-              prefixIcon: Icons.location_on_rounded,
-              validator: (v) =>
-                  (v ?? "").trim().isEmpty ? "Ville obligatoire" : null,
-            ),
-            const SizedBox(height: 12),
-            AppDropdownField<String>(
-              value: _needType,
-              hint: "Type recherché",
-              prefixIcon: Icons.apartment_rounded,
-              items: const [
-                DropdownMenuItem(value: "Studio", child: Text("Studio")),
-                DropdownMenuItem(
-                  value: "Colocation",
-                  child: Text("Colocation"),
-                ),
-                DropdownMenuItem(value: "Chambre", child: Text("Chambre")),
-              ],
-              onChanged: (v) => setState(() => _needType = v ?? "Studio"),
-            ),
-            const SizedBox(height: 12),
-            AppTextField(
-              controller: _budgetCtrl,
-              hint: "Budget max (DT / mois)",
-              prefixIcon: Icons.payments_rounded,
-              keyboardType: TextInputType.number,
-              validator: (v) {
-                final t = (v ?? "").trim();
-                if (t.isEmpty) return "Budget obligatoire";
-                final n = int.tryParse(t);
-                if (n == null || n <= 0) return "Budget invalide";
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            AppDateField(
-              controller: _moveInCtrl,
-              hint: "Date d’entrée (optionnel)",
-              onTap: _pickMoveInDate,
-            ),
-            const SizedBox(height: 12),
-            AppTextField(
-              controller: _needDescCtrl,
-              hint: "Décris ce que tu cherches",
-              prefixIcon: Icons.description_rounded,
-              maxLines: 4,
-              validator: (v) {
-                final t = (v ?? "").trim();
-                if (t.isEmpty) return "Description obligatoire";
-                if (t.length < 20) return "Description trop courte";
-                return null;
-              },
             ),
           ],
         ),
@@ -575,61 +386,53 @@ class _AddListingPageState extends State<AddListingPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15.5,
-            fontWeight: FontWeight.w800,
-            color: _textDark,
-          ),
+        _sectionTitle(title),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: items.map((e) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceAlt,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Chip(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                label: Text(
+                  e,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+                deleteIconColor: AppColors.primary,
+                onDeleted: _loading ? null : () => onDelete(e),
+              ),
+            );
+          }).toList(),
         ),
         const SizedBox(height: 10),
-        if (items.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: items.map((e) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F4FF),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Chip(
-                  backgroundColor: Colors.transparent,
-                  shadowColor: Colors.transparent,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  label: Text(
-                    e,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  deleteIconColor: AppColors.primary,
-                  onDeleted: _loading ? null : () => onDelete(e),
-                ),
-              );
-            }).toList(),
-          ),
-        if (items.isNotEmpty) const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: controller,
                 decoration: _dec(hint, Icons.add_rounded),
+                onSubmitted: (_) => onAdd(),
               ),
             ),
             const SizedBox(width: 10),
             GestureDetector(
               onTap: _loading ? null : onAdd,
               child: Container(
-                height: 54,
-                width: 54,
+                height: 52,
+                width: 52,
                 decoration: BoxDecoration(
                   color: AppColors.primary,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(16),
                   boxShadow: [
                     BoxShadow(
                       color: AppColors.primary.withOpacity(0.22),
@@ -648,75 +451,34 @@ class _AddListingPageState extends State<AddListingPage> {
   }
 
   Widget _buildPublishButton() {
-    return PrimaryButton(
-      text: _loading ? "Publication..." : "Publier maintenant",
-      icon: _loading ? null : Icons.cloud_upload_rounded,
-      isLoading: _loading,
-      onPressed: _loading ? null : _publish,
-    );
-  }
-
-  Widget _modeTile({
-    required bool selected,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: _loading ? null : onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xFFF5F8FF) : Colors.white,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: selected ? AppColors.primary.withOpacity(0.28) : _cardBorder,
-            width: selected ? 1.4 : 1,
+    return SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: ElevatedButton(
+        onPressed: _loading ? null : _publish,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: selected
-                  ? AppColors.primary.withOpacity(0.07)
-                  : Colors.black.withOpacity(0.025),
-              blurRadius: 12,
-              offset: const Offset(0, 5),
-            ),
-          ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              height: 46,
-              width: 46,
-              decoration: BoxDecoration(
-                color: selected
-                    ? AppColors.primary.withOpacity(0.14)
-                    : const Color(0xFFF7F8FC),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: Icon(icon, color: AppColors.primary),
-            ),
-            const SizedBox(height: 12),
             Text(
-              title,
+              _loading ? 'Publication...' : 'Publier',
               style: const TextStyle(
+                fontSize: 15.5,
                 fontWeight: FontWeight.w800,
-                color: _textDark,
-                fontSize: 14.5,
+                color: Colors.white,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                fontWeight: FontWeight.w500,
-                color: _textGrey,
-                fontSize: 12.5,
-                height: 1.35,
-              ),
+            const SizedBox(width: 10),
+            const Icon(
+              Icons.cloud_upload_rounded,
+              color: Colors.white,
+              size: 20,
             ),
           ],
         ),
@@ -724,67 +486,34 @@ class _AddListingPageState extends State<AddListingPage> {
     );
   }
 
-  Widget _sectionHeader({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-  }) {
-    return Row(
-      children: [
-        Container(
-          height: 44,
-          width: 44,
-          decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.10),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Icon(icon, color: AppColors.primary, size: 22),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: _textDark,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: _textGrey,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _iconBox({required Widget child}) {
+  Widget _sectionCard({required Widget child, Key? key}) {
     return Container(
-      height: 48,
-      width: 48,
+      key: key,
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       child: child,
+    );
+  }
+
+  Widget _sectionTitle(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 15.5,
+        fontWeight: FontWeight.w800,
+        color: AppColors.textDark,
+      ),
     );
   }
 }

@@ -1,0 +1,66 @@
+{
+  "kind": "collectionType",
+  "collectionName": "notifications",
+  "info": {
+    "singularName": "notification",
+    "pluralName": "notifications",
+    "displayName": "Notification",
+    "description": "Notifications des utilisateurs"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "string",
+      "required": true
+    },
+    "message": {
+      "type": "text",
+      "required": true
+    },
+    "type": {
+      "type": "enumeration",
+      "enum": [
+        "colocation_request",
+        "colocation_response",
+        "reservation_request",
+        "reservation_response",
+        "message",
+        "system",
+        "NEW_MESSAGE",
+        "NEW_COLOCATION_REQUEST",
+        "COLOCATION_REQUEST_ACCEPTED",
+        "COLOCATION_REQUEST_REJECTED",
+        "LOGEMENT_APPROVED",
+        "LOGEMENT_REJECTED",
+        "LOGEMENT_AVAILABLE",
+        "NEW_AVIS",
+        "SYSTEM_ALERT"
+      ],
+      "required": true
+    },
+    "priority": {
+      "type": "enumeration",
+      "enum": ["low", "medium", "high"],
+      "default": "medium"
+    },
+    "isRead": {
+      "type": "boolean",
+      "default": false
+    },
+    "dataRefId": {
+      "type": "integer"
+    },
+    "dataRefType": {
+      "type": "string"
+    },
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "inversedBy": "notifications"
+    }
+  }
+}

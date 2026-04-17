@@ -1,25 +1,62 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/core/constants/app_color.dart';
-import 'package:smartstay/views/profile/edit_profile_page.dart';
-import 'package:smartstay/views/settings/favorites_page.dart';
-import 'package:smartstay/views/settings/location_page.dart';
-import 'package:smartstay/views/settings/settings_page.dart';
-import 'package:smartstay/widgets/cards/menu_card.dart';
-import 'package:smartstay/widgets/cards/profile_card.dart';
-import 'package:smartstay/widgets/section_title.dart';
-import 'package:smartstay/widgets/sections/setting_section.dart';
+import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
+import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
 
+import '../../core/constants/app_color.dart';
+import '../../widgets/cards/menu_card.dart';
+import '../../widgets/cards/profile_card.dart';
+import '../../widgets/section_title.dart';
+import '../../widgets/sections/setting_section.dart';
+import '../navigation/navigator_screen.dart';
+import '../settings/favorites_page.dart';
+import '../settings/help_page.dart';
+import '../settings/location_page.dart';
+import '../settings/notifications_page.dart';
+import '../settings/personal_info_page.dart';
+import '../settings/settings_page.dart';
+import 'edit_profile_page.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
-  static const Color _bgColor = Color(0xFFF6F6F6);
-  static const Color _textDark = Color(0xFF202020);
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final ApiAuthRepository _authRepository = ApiAuthRepository();
+  final ApiAccountRepository _profileRepository = ApiAccountRepository();
+
+  late Future<_ProfileViewData> _profileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _profileFuture = _loadProfile();
+  }
+
+  Future<_ProfileViewData> _loadProfile() async {
+    final session = await _authRepository.getSavedSession();
+    if (session == null) {
+      throw Exception('Session expirée, reconnecte-toi');
+    }
+
+    final profile = await _profileRepository.fetchMyProfile();
+    return _ProfileViewData(session: session, profile: profile);
+  }
+
+  Future<void> _refreshProfile() async {
+    setState(() {
+      _profileFuture = _loadProfile();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
@@ -29,61 +66,162 @@ class ProfilePage extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 18),
               child: SectionTitle(
-                title: "Manage your profile",
+                title: 'Manage your profile',
                 subtitle:
-                    "Update your personal information, preferences and account settings.",
+                    'Update your personal information, preferences and account settings.',
               ),
             ),
             const SizedBox(height: 20),
             Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-                child: Column(
-                  children: [
-                    ProfileCard(
-                      name: "Salma Hamdi",
-                      username: "salmahamdi@gmail.com",
-                      role: "Étudiant • SmartStay User",
-                      imagePath: "assets/profil.png",
-                      onImageTap: () {},
-                    ),
-                    const SizedBox(height: 18),
-                    _buildMainActions(context),
-                    const SizedBox(height: 18),
-                    const SettingsSection(),
-                    const SizedBox(height: 18),
-                    MenuCard(
-                      icon: Icons.favorite_border_rounded,
-                      title: "Favorites",
-                      subtitle: "Select your interests",
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const FavoritesPage(),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    MenuCard(
-                      icon: Icons.location_on_outlined,
-                      title: "Location",
-                      subtitle: "Set your current city",
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const LocationPage(),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
+              child: FutureBuilder<_ProfileViewData>(
+                future: _profileFuture,
+                builder: (context, snapshot) => _buildBody(context, snapshot),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    AsyncSnapshot<_ProfileViewData> snapshot,
+  ) {
+    if (snapshot.connectionState == ConnectionState.waiting) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (snapshot.hasError) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                color: AppColors.primary,
+                size: 42,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                snapshot.error.toString().replaceFirst('Exception: ', ''),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.textDark,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: _refreshProfile,
+                child: const Text('Réessayer'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final data = snapshot.data;
+    if (data == null) {
+      return const SizedBox.shrink();
+    }
+
+    final profile = data.profile;
+    final session = data.session;
+
+    return RefreshIndicator(
+      onRefresh: _refreshProfile,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+        child: Column(
+          children: [
+            ProfileCard(
+              name: profile.displayName,
+              username: profile.email,
+              role: session.isStudent
+                  ? 'Etudiant - SmartStay User'
+                  : session.isOwner
+                  ? 'Proprietaire - SmartStay User'
+                  : 'Utilisateur SmartStay',
+              imageUrl: profile.avatarUrl,
+            ),
+            const SizedBox(height: 18),
+            _buildMainActions(context, profile),
+            const SizedBox(height: 18),
+            if (profile.isStudent) ...[
+              _buildStudentHighlights(profile),
+              const SizedBox(height: 18),
+            ] else if (profile.isOwner) ...[
+              _buildOwnerHighlights(profile),
+              const SizedBox(height: 18),
+            ],
+            SettingsSection(
+              showChangePassword: false,
+              onPersonalInfoTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PersonalInfoPage(
+                      session: session,
+                      profile: profile,
+                    ),
+                  ),
+                );
+              },
+              onNotificationsTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const NotificationsPage(),
+                  ),
+                );
+              },
+              onHelpTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HelpPage()),
+                );
+              },
+            ),
+            const SizedBox(height: 18),
+            MenuCard(
+              icon: Icons.favorite_border_rounded,
+              title: 'Favorites',
+              subtitle: 'Select your interests',
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const FavoritesPage(),
+                  ),
+                );
+              },
+            ),
+            if (profile.isStudent) ...[
+              const SizedBox(height: 12),
+              MenuCard(
+                icon: Icons.location_on_outlined,
+                title: 'Location',
+                subtitle: 'Set your preferred search area',
+                onTap: () async {
+                  final updated = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const LocationPage(),
+                    ),
+                  );
+                  if (updated == true) {
+                    _refreshProfile();
+                  }
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -98,11 +236,18 @@ class ProfilePage extends StatelessWidget {
           _iconBox(
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                final navigatorScreen = NavigatorScreen.of(context);
+                if (navigatorScreen != null) {
+                  navigatorScreen.goToHome();
+                  return;
+                }
+                Navigator.pushReplacementNamed(context, '/NavigatorScreen');
+              },
               child: const Center(
                 child: Icon(
                   Icons.arrow_back_ios_new_rounded,
-                  color: _textDark,
+                  color: AppColors.textDark,
                   size: 20,
                 ),
               ),
@@ -110,11 +255,11 @@ class ProfilePage extends StatelessWidget {
           ),
           const Spacer(),
           const Text(
-            "My Profile",
+            'My Profile',
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
-              color: _textDark,
+              color: AppColors.textDark,
             ),
           ),
           const Spacer(),
@@ -130,7 +275,7 @@ class ProfilePage extends StatelessWidget {
               child: const Center(
                 child: Icon(
                   Icons.settings_outlined,
-                  color: _textDark,
+                  color: AppColors.textDark,
                   size: 22,
                 ),
               ),
@@ -146,7 +291,7 @@ class ProfilePage extends StatelessWidget {
       height: 48,
       width: 48,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -160,22 +305,28 @@ class ProfilePage extends StatelessWidget {
     );
   }
 
-  Widget _buildMainActions(BuildContext context) {
+  Widget _buildMainActions(BuildContext context, AccountProfile profile) {
     return Row(
       children: [
         Expanded(
           child: SizedBox(
             height: 54,
             child: ElevatedButton(
-              onPressed: () {
-                Navigator.push(
+              onPressed: () async {
+                final updated = await Navigator.push<bool>(
                   context,
-                  MaterialPageRoute(builder: (_) => const EditProfilePage()),
+                  MaterialPageRoute(
+                    builder: (_) => EditProfilePage(profile: profile),
+                  ),
                 );
+
+                if (updated == true) {
+                  _refreshProfile();
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.card,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
@@ -184,12 +335,12 @@ class ProfilePage extends StatelessWidget {
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                  Icon(Icons.edit_rounded, color: AppColors.card, size: 18),
                   SizedBox(width: 8),
                   Text(
-                    "Edit Profile",
+                    'Edit Profile',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppColors.card,
                       fontWeight: FontWeight.w800,
                       fontSize: 14.5,
                     ),
@@ -211,7 +362,7 @@ class ProfilePage extends StatelessWidget {
                 );
               },
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFE5E7EB)),
+                side: const BorderSide(color: AppColors.border),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
                 ),
@@ -219,12 +370,12 @@ class ProfilePage extends StatelessWidget {
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.tune_rounded, color: _textDark, size: 18),
+                  Icon(Icons.tune_rounded, color: AppColors.textDark, size: 18),
                   SizedBox(width: 8),
                   Text(
-                    "Settings",
+                    'Settings',
                     style: TextStyle(
-                      color: _textDark,
+                      color: AppColors.textDark,
                       fontWeight: FontWeight.w800,
                       fontSize: 14.5,
                     ),
@@ -237,4 +388,206 @@ class ProfilePage extends StatelessWidget {
       ],
     );
   }
+
+  Widget _buildStudentHighlights(AccountProfile profile) {
+    final items = <Map<String, String>>[
+      {
+        'label': 'Universite',
+        'value': profile.university?.trim().isNotEmpty == true
+            ? profile.university!
+            : 'A renseigner',
+      },
+      {
+        'label': 'Budget',
+        'value': profile.budget != null
+            ? '${profile.budget} TND'
+            : 'A renseigner',
+      },
+      {
+        'label': 'Zone preferee',
+        'value': profile.preferredLocation?.trim().isNotEmpty == true
+            ? profile.preferredLocation!
+            : 'A renseigner',
+      },
+      {
+        'label': 'Colocation',
+        'value': profile.roommatePreference?.trim().isNotEmpty == true
+            ? profile.roommatePreference!
+            : 'A renseigner',
+      },
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Profil logement',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: Text(
+                      item['label']!,
+                      style: const TextStyle(
+                        color: AppColors.textGrey,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      item['value']!,
+                      style: const TextStyle(
+                        color: AppColors.textDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOwnerHighlights(AccountProfile profile) {
+    final items = <Map<String, String>>[
+      {
+        'label': 'Agence',
+        'value': profile.agencyName?.trim().isNotEmpty == true
+            ? profile.agencyName!
+            : profile.displayName,
+      },
+      {
+        'label': 'Telephone',
+        'value': profile.phone?.trim().isNotEmpty == true
+            ? profile.phone!
+            : 'A renseigner',
+      },
+      {
+        'label': 'Adresse',
+        'value': profile.address?.trim().isNotEmpty == true
+            ? profile.address!
+            : 'A renseigner',
+      },
+      {
+        'label': 'Verification',
+        'value': profile.verified ? 'Compte verifie' : 'Verification en attente',
+      },
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Profil proprietaire',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: Text(
+                      item['label']!,
+                      style: const TextStyle(
+                        color: AppColors.textGrey,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      item['value']!,
+                      style: const TextStyle(
+                        color: AppColors.textDark,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (profile.bio?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Description',
+              style: TextStyle(
+                color: AppColors.textGrey,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              profile.bio!,
+              style: const TextStyle(
+                color: AppColors.textDark,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileViewData {
+  const _ProfileViewData({
+    required this.session,
+    required this.profile,
+  });
+
+  final AuthSession session;
+  final AccountProfile profile;
 }

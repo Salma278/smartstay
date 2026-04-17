@@ -1,0 +1,147 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smartstay/admin/domain/pages/admin_dashbord.dart';
+import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+
+import '../../core/constants/app_color.dart';
+
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
+
+  @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen>
+    with TickerProviderStateMixin {
+  Timer? _timer;
+  final ApiAuthRepository _authRepository = ApiAuthRepository();
+
+  late final AnimationController _logoCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  late final AnimationController _floatCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  )..repeat(reverse: true);
+
+  late final AnimationController _glowCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  )..repeat(reverse: true);
+
+  @override
+  void initState() {
+    super.initState();
+
+    Future.delayed(const Duration(milliseconds: 120), () {
+      if (!mounted) return;
+      _logoCtrl.forward();
+    });
+
+    _timer = Timer(const Duration(seconds: 2), _bootstrap);
+  }
+
+  Future<void> _bootstrap() async {
+    if (!mounted) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
+    final session = await _authRepository.restoreSession();
+
+    if (!mounted) return;
+
+    if (session == null) {
+      Navigator.pushReplacementNamed(
+        context,
+        hasSeenOnboarding ? '/login' : '/onboarding',
+      );
+      return;
+    }
+
+    if (session.isAdmin) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const AdminDashboardPage()),
+      );
+      return;
+    }
+
+    Navigator.pushReplacementNamed(context, '/NavigatorScreen');
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _logoCtrl.dispose();
+    _floatCtrl.dispose();
+    _glowCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+
+    final pop = CurvedAnimation(
+      parent: _logoCtrl,
+      curve: Curves.elasticOut,
+    );
+
+    final fadeIn = CurvedAnimation(
+      parent: _logoCtrl,
+      curve: Curves.easeOutCubic,
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SizedBox.expand(
+        child: ColoredBox(
+          color: AppColors.background,
+          child: SafeArea(
+            child: Center(
+              child: AnimatedBuilder(
+                animation: Listenable.merge([_logoCtrl, _floatCtrl, _glowCtrl]),
+                builder: (_, __) {
+                  final floatY = (1 - _floatCtrl.value) * 10;
+                  final tiltX = 0.10 * math.sin(_floatCtrl.value * math.pi * 2);
+                  final tiltY = 0.10 * math.cos(_floatCtrl.value * math.pi * 2);
+
+                  return Opacity(
+                    opacity: fadeIn.value,
+                    child: Transform.translate(
+                      offset: Offset(0, -floatY),
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.0016)
+                          ..rotateX(tiltX)
+                          ..rotateY(tiltY)
+                          ..scale(0.90 + (0.10 * pop.value)),
+                        child: Semantics(
+                          label: 'Logo SmartStay',
+                          image: true,
+                          child: SizedBox(
+                            width: size.width * 0.58,
+                            child: Image.asset(
+                              'assets/logo.jpeg',
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

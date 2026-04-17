@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "102439260832",
+    "project_id": "smartstay-43b81",
+    "storage_bucket": "smartstay-43b81.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:102439260832:android:44b53a261ec37b30e4afc5",
+        "android_client_info": {
+          "package_name": "com.example.frontend"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAuqysv72mPMdstuWGCdeRYajFB5cPCcFo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:102439260832:android:b1761f81766228f1e4afc5",
+        "android_client_info": {
+          "package_name": "com.example.smartstay"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAuqysv72mPMdstuWGCdeRYajFB5cPCcFo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
