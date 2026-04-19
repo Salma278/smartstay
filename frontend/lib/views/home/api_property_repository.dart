@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
 import 'package:smartstay/views/home/property.dart';
 
 class ApiPropertyRepository {
@@ -33,6 +34,106 @@ class ApiPropertyRepository {
     return logements
         .map((item) => _mapLogementToProperty(item, favoritesByLogementId))
         .toList();
+  }
+
+  Future<Property> fetchPropertyById(int logementId) async {
+    final session = await _authRepository.getSavedSession();
+    final token = session?.token;
+
+    final response = await http.get(
+      Uri.parse(AppSetting.apiUrl('/logements/$logementId')),
+      headers: _headers(token: token),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+
+    final item = body['data'] as Map<String, dynamic>? ?? body;
+    final favoritesByLogementId = token == null || session?.isOwner == true
+        ? <int, int>{}
+        : await _fetchFavoriteMap(token);
+
+    return _mapLogementToProperty(item, favoritesByLogementId);
+  }
+
+  Future<PropertyReviewCollection> fetchPropertyReviews(int logementId) async {
+    final response = await http.get(
+      Uri.parse(AppSetting.apiUrl('/reviews/logement/$logementId')),
+      headers: _headers(),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    final items = (data['reviews'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+
+    return PropertyReviewCollection(
+      totalReviews: _parseInt(data['totalReviews']),
+      averageRating: _parseDouble(data['averageRating']),
+      reviews: items.map(_mapPropertyReview).toList(),
+    );
+  }
+
+  Future<PropertyReview?> fetchMyPropertyReview(int logementId) async {
+    final session = await _requireSession();
+    final response = await http.get(
+      Uri.parse(AppSetting.apiUrl('/reviews/my-reviews')),
+      headers: _headers(token: session.token),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    final items = (data['reviews'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>();
+
+    for (final item in items) {
+      final review = _mapPropertyReview(item);
+      if (review.logementId == logementId) {
+        return review;
+      }
+    }
+
+    return null;
+  }
+
+  Future<void> createPropertyReview({
+    required int logementId,
+    required int rating,
+    String? comment,
+  }) async {
+    final session = await _requireSession();
+    final response = await http.post(
+      Uri.parse(AppSetting.apiUrl('/reviews')),
+      headers: _headers(token: session.token),
+      body: jsonEncode({
+        'reviewType': 'logement',
+        'logementId': logementId,
+        'rating': rating,
+        'comment': comment?.trim(),
+      }),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> updateReview({
+    required int reviewId,
+    required int rating,
+    String? comment,
+  }) async {
+    final session = await _requireSession();
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/reviews/$reviewId')),
+      headers: _headers(token: session.token),
+      body: jsonEncode({
+        'rating': rating,
+        'comment': comment?.trim(),
+      }),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
   }
 
   Future<Property> toggleFavorite(Property property) async {
@@ -145,6 +246,14 @@ class ApiPropertyRepository {
     return headers;
   }
 
+  Future<AuthSession> _requireSession() async {
+    final session = await _authRepository.getSavedSession();
+    if (session == null) {
+      throw Exception('Session introuvable');
+    }
+    return session;
+  }
+
   Map<String, dynamic> _decodeBody(http.Response response) {
     if (response.body.trim().isEmpty) {
       return const {};
@@ -178,6 +287,16 @@ class ApiPropertyRepository {
       return value.toInt();
     }
     return int.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  double? _parseDouble(dynamic value) {
+    if (value is double) {
+      return value;
+    }
+    if (value is num) {
+      return value.toDouble();
+    }
+    return double.tryParse(value?.toString() ?? '');
   }
 
   double _averageRating(List<Map<String, dynamic>> reviews) {
@@ -288,5 +407,20 @@ class ApiPropertyRepository {
     }
 
     return rules;
+  }
+
+  PropertyReview _mapPropertyReview(Map<String, dynamic> item) {
+    final author = item['users_permissions_user'] as Map<String, dynamic>? ?? const {};
+    final logement = item['logement'] as Map<String, dynamic>? ?? const {};
+    return PropertyReview(
+      id: _parseInt(item['id']),
+      rating: _parseInt(item['rating']),
+      authorName:
+          author['username']?.toString() ??
+          author['email']?.toString() ??
+          'Utilisateur',
+      logementId: _parseInt(logement['id']),
+      comment: item['comment']?.toString(),
+    );
   }
 }

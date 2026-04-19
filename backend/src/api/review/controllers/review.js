@@ -96,6 +96,20 @@ module.exports = {
     }
   },
 
+  async getForUser(ctx) {
+    try {
+      const { userId } = ctx.params;
+      const result = await reviewService.getForUser(userId);
+      ctx.body = {
+        message: "Avis utilisateur récupérés avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur review.getForUser", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération des avis utilisateur");
+    }
+  },
+
   async create(ctx) {
     try {
       const user = ctx.state.user;

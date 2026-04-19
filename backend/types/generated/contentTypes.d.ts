@@ -533,6 +533,17 @@ export interface ApiConversationConversation
       'manyToMany',
       'plugin::users-permissions.user'
     >;
+    contactRequestedBy: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    contactRequestMessage: Schema.Attribute.Text;
+    contactRespondedAt: Schema.Attribute.DateTime;
+    contactResponseMessage: Schema.Attribute.Text;
+    contactStatus: Schema.Attribute.Enumeration<
+      ['pending', 'accepted', 'rejected']
+    > &
+      Schema.Attribute.DefaultTo<'pending'>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1084,6 +1095,10 @@ export interface ApiReviewReview extends Struct.CollectionTypeSchema {
   };
   attributes: {
     comment: Schema.Attribute.Text;
+    conversation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::conversation.conversation'
+    >;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1109,6 +1124,12 @@ export interface ApiReviewReview extends Struct.CollectionTypeSchema {
       'manyToOne',
       'api::reservation.reservation'
     >;
+    reviewedUser: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    reviewType: Schema.Attribute.Enumeration<['logement', 'user']> &
+      Schema.Attribute.DefaultTo<'logement'>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1624,6 +1645,10 @@ export interface PluginUsersPermissionsUser
       }>;
     provider: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
+    receivedReviews: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::review.review'
+    >;
     resetPasswordToken: Schema.Attribute.String & Schema.Attribute.Private;
     reviews: Schema.Attribute.Relation<'oneToMany', 'api::review.review'>;
     role: Schema.Attribute.Relation<

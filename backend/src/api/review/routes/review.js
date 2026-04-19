@@ -12,19 +12,19 @@ module.exports = {
     },
     {
       method: "GET",
-      path: "/reviews/:id",
-      handler: "review.findOne",
-      config: {
-        auth: false,
-      },
-    },
-    {
-      method: "GET",
       path: "/reviews/my-reviews",
       handler: "review.getMyReviews",
       config: {
         auth: false,
-        policies: ["global::authMiddleware", "global::isStudent"],
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/reviews/user/:userId",
+      handler: "review.getForUser",
+      config: {
+        auth: false,
       },
     },
     {
@@ -44,12 +44,20 @@ module.exports = {
       },
     },
     {
+      method: "GET",
+      path: "/reviews/:id",
+      handler: "review.findOne",
+      config: {
+        auth: false,
+      },
+    },
+    {
       method: "POST",
       path: "/reviews",
       handler: "review.create",
       config: {
         auth: false,
-        policies: ["global::authMiddleware", "global::isStudent"],
+        policies: ["global::authMiddleware"],
       },
     },
     {
@@ -58,7 +66,7 @@ module.exports = {
       handler: "review.update",
       config: {
         auth: false,
-        policies: ["global::authMiddleware", "global::isStudent"],
+        policies: ["global::authMiddleware"],
       },
     },
     {
@@ -67,7 +75,7 @@ module.exports = {
       handler: "review.delete",
       config: {
         auth: false,
-        policies: ["global::authMiddleware", "global::isStudent"],
+        policies: ["global::authMiddleware"],
       },
     },
     {

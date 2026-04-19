@@ -143,6 +143,7 @@ const createPublicProfile = (profile, user, profileType) => {
       id: user.id,
       username: user.username,
       user_role: user.user_role,
+      email: normalizeString(user.email),
     },
     firstName: normalizeString(profile.nom),
     lastName: normalizeString(profile.prenom),
@@ -170,6 +171,8 @@ const createPublicProfile = (profile, user, profileType) => {
     university: normalizeString(profile.university),
     faculty: normalizeString(profile.faculty),
     agencyName: normalizeString(profile.agencyName),
+    phone: normalizeString(profile.phone),
+    address: normalizeString(profile.address),
     verified:
       profile.verified === true || profile.verified === false
         ? profile.verified
@@ -776,9 +779,40 @@ module.exports = {
     return { preferences: parsePreferencesValue(updated.preferences) || {} };
   },
 
-  async getPublicProfile(profileId) {
-    const student = await fetchStudentProfileById(profileId);
-    const owner = !student ? await fetchOwnerProfileById(profileId) : null;
+  async getPublicProfile(profileId, requestedType = null) {
+    const normalizedType = normalizeString(requestedType)?.toLowerCase() || null;
+    const student = normalizedType === "owner" ? null : await fetchStudentProfileById(profileId);
+    const owner =
+      normalizedType === "student"
+        ? null
+        : !student
+          ? await fetchOwnerProfileById(profileId)
+          : null;
+    const profileType = student ? "student" : owner ? "owner" : null;
+    const profile = student || owner;
+
+    if (!profile) {
+      throw new Error("Profil public introuvable");
+    }
+
+    const user = await fetchUserById(profile.user?.id || profile.user);
+    if (!user) {
+      throw new Error("Utilisateur lié au profil introuvable");
+    }
+
+    return createPublicProfile(profile, user, profileType);
+  },
+
+  async getPublicProfileByUserId(userId, requestedType = null) {
+    const normalizedType = normalizeString(requestedType)?.toLowerCase() || null;
+    const student =
+      normalizedType === "owner" ? null : await fetchStudentProfileByUserId(userId);
+    const owner =
+      normalizedType === "student"
+        ? null
+        : !student
+          ? await fetchOwnerProfileByUserId(userId)
+          : null;
     const profileType = student ? "student" : owner ? "owner" : null;
     const profile = student || owner;
 

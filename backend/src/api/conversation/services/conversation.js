@@ -1,5 +1,11 @@
 "use strict";
 
+const CONVERSATION_ENTITY = "api::conversation.conversation";
+const MESSAGE_ENTITY = "api::message.message";
+const CONTACT_PENDING = "pending";
+const CONTACT_ACCEPTED = "accepted";
+const CONTACT_REJECTED = "rejected";
+
 const CONVERSATION_POPULATE = {
   logement: {
     populate: {
@@ -14,6 +20,7 @@ const CONVERSATION_POPULATE = {
   participants: true,
   archivedBy: true,
   deletedBy: true,
+  contactRequestedBy: true,
 };
 
 const MESSAGE_POPULATE = {
@@ -21,35 +28,21 @@ const MESSAGE_POPULATE = {
   attachment: true,
   repliedTo: true,
   conversation: {
-    populate: {
-      logement: {
-        populate: {
-          images: true,
-          owner: {
-            populate: ["user"],
-          },
-        },
-      },
-      student: true,
-      owner: true,
-      participants: true,
-      archivedBy: true,
-      deletedBy: true,
-    },
+    populate: CONVERSATION_POPULATE,
   },
 };
 
 const getOwnerProfileByUserId = async (userId) => {
   return await strapi.db.query("api::owner.owner").findOne({
     where: { user: Number(userId) },
-    populate: ["user"],
+    populate: ["user", "main_image"],
   });
 };
 
 const getStudentProfileByUserId = async (userId) => {
   return await strapi.db.query("api::etudiant.etudiant").findOne({
     where: { user: Number(userId) },
-    populate: ["user"],
+    populate: ["user", "photo"],
   });
 };
 
@@ -109,12 +102,10 @@ const buildParticipantKey = (participantIds, logementId = null) => {
 };
 
 const getConversation = async (conversationId) => {
-  const conversation = await strapi.db
-    .query("api::conversation.conversation")
-    .findOne({
-      where: { id: Number(conversationId) },
-      populate: CONVERSATION_POPULATE,
-    });
+  const conversation = await strapi.db.query(CONVERSATION_ENTITY).findOne({
+    where: { id: Number(conversationId) },
+    populate: CONVERSATION_POPULATE,
+  });
 
   if (!conversation) {
     throw new Error("Conversation introuvable");
@@ -138,6 +129,17 @@ const ensureConversationAccess = async (user, conversationId) => {
   return conversation;
 };
 
+const ensureOwnerCanRespond = (conversation, userId) => {
+  const ownerUserId = conversation.owner?.id || conversation.owner;
+  if (Number(ownerUserId) !== Number(userId)) {
+    throw new Error("Seul le propriétaire peut répondre à cette demande");
+  }
+
+  if (conversation.contactStatus !== CONTACT_PENDING) {
+    throw new Error("Cette demande a déjà été traitée");
+  }
+};
+
 const normalizeParticipants = (conversation) => {
   const participants = new Set();
 
@@ -156,10 +158,105 @@ const normalizeParticipants = (conversation) => {
   return Array.from(participants).filter(Boolean);
 };
 
+const createMessageRecord = async ({ conversationId, senderId, text, files = null }) => {
+  const message = await strapi.entityService.create(MESSAGE_ENTITY, {
+    data: {
+      conversation: Number(conversationId),
+      sender: Number(senderId),
+      text: text || null,
+      isRead: false,
+    },
+    populate: MESSAGE_POPULATE,
+  });
+
+  const fileInput =
+    files?.attachment ||
+    files?.file ||
+    files?.["files.attachment"] ||
+    files?.["files.file"] ||
+    files?.files?.attachment ||
+    files?.files?.file ||
+    null;
+
+  if (fileInput) {
+    const fileArray = Array.isArray(fileInput) ? fileInput : [fileInput];
+
+    await strapi.plugin("upload").service("upload").upload({
+      data: {
+        refId: message.id,
+        ref: "api::message.message",
+        field: "attachment",
+      },
+      files: [fileArray[0]],
+    });
+  }
+
+  await strapi.db.query(CONVERSATION_ENTITY).update({
+    where: { id: Number(conversationId) },
+    data: {
+      lastMessage: text || "Pièce jointe",
+      lastMessageAt: new Date().toISOString(),
+    },
+  });
+
+  return await strapi.db.query(MESSAGE_ENTITY).findOne({
+    where: { id: message.id },
+    populate: MESSAGE_POPULATE,
+  });
+};
+
+const formatConversation = async (conversation) => {
+  const studentUserId = conversation.student?.id || conversation.student || null;
+  const ownerUserId = conversation.owner?.id || conversation.owner || null;
+  const studentProfile = studentUserId
+    ? await getStudentProfileByUserId(studentUserId)
+    : null;
+  const ownerProfile = ownerUserId
+    ? await getOwnerProfileByUserId(ownerUserId)
+    : null;
+
+  const studentDisplayName = [
+    studentProfile?.prenom,
+    studentProfile?.nom,
+  ]
+    .filter((value) => String(value || "").trim().isNotEmpty)
+    .join(" ")
+    .trim();
+  const ownerDisplayName = String(ownerProfile?.agencyName || "").trim();
+
+  return {
+    ...conversation,
+    studentUserId,
+    ownerUserId,
+    studentProfileId: studentProfile?.id || null,
+    ownerProfileId: ownerProfile?.id || conversation.logement?.owner?.id || null,
+    requestedByUserId:
+      conversation.contactRequestedBy?.id || conversation.contactRequestedBy || null,
+    studentDisplayName:
+      studentDisplayName ||
+      conversation.student?.username ||
+      conversation.student?.email ||
+      null,
+    ownerDisplayName:
+      ownerDisplayName ||
+      conversation.owner?.username ||
+      conversation.owner?.email ||
+      null,
+    studentAvatarUrl: studentProfile?.photo?.url || null,
+    ownerAvatarUrl:
+      ownerProfile?.main_image?.url ||
+      conversation.logement?.owner?.main_image?.url ||
+      null,
+  };
+};
+
 module.exports = {
   async createConversation(user, data) {
     const userId = Number(user.id);
     const logementId = Number(data.logementId || data.logement || 0);
+    const initialMessage = String(
+      data.initialMessage || data.message || data.contactMessage || ""
+    ).trim();
 
     const providedParticipantIds = Array.isArray(data.participantIds)
       ? data.participantIds.map(normalizeUserId).filter(Boolean)
@@ -194,6 +291,8 @@ module.exports = {
 
       let studentUserId = null;
       let ownerUserId = null;
+      let contactStatus = CONTACT_PENDING;
+      let contactRequestedBy = userId;
 
       if (studentProfile) {
         studentUserId = userId;
@@ -210,9 +309,7 @@ module.exports = {
         if (data.studentUserId) {
           resolvedStudentUserId = Number(data.studentUserId);
         } else if (data.studentId) {
-          const studentProfileById = await getStudentProfileByProfileId(
-            data.studentId
-          );
+          const studentProfileById = await getStudentProfileByProfileId(data.studentId);
 
           if (!studentProfileById?.user?.id) {
             throw new Error("Étudiant introuvable");
@@ -222,87 +319,82 @@ module.exports = {
         }
 
         if (!resolvedStudentUserId) {
-          throw new Error(
-            "studentId ou studentUserId requis pour le propriétaire"
-          );
-        }
-
-        const studentUser = await strapi.db
-          .query("plugin::users-permissions.user")
-          .findOne({
-            where: { id: resolvedStudentUserId },
-          });
-
-        if (!studentUser) {
-          throw new Error("Utilisateur étudiant introuvable");
+          throw new Error("studentId ou studentUserId requis pour le propriétaire");
         }
 
         studentUserId = resolvedStudentUserId;
+        contactStatus = CONTACT_ACCEPTED;
       } else {
         throw new Error("Profil utilisateur invalide pour ce logement");
       }
 
-      const existingConversation = await strapi.db
-        .query("api::conversation.conversation")
-        .findOne({
-          where: {
-            logement: logementId,
-            student: studentUserId,
-            owner: ownerUserId,
-          },
-          populate: CONVERSATION_POPULATE,
-        });
+      const existingConversation = await strapi.db.query(CONVERSATION_ENTITY).findOne({
+        where: {
+          logement: logementId,
+          student: studentUserId,
+          owner: ownerUserId,
+        },
+        populate: CONVERSATION_POPULATE,
+      });
 
       if (existingConversation) {
-        return existingConversation;
+        return await formatConversation(existingConversation);
       }
 
-      const participantKey = buildParticipantKey(
-        [studentUserId, ownerUserId],
-        logementId
-      );
+      const participantKey = buildParticipantKey([studentUserId, ownerUserId], logementId);
+      const createdConversation = await strapi.entityService.create(CONVERSATION_ENTITY, {
+        data: {
+          logement: logementId,
+          student: studentUserId,
+          owner: ownerUserId,
+          participantKeys: participantKey,
+          lastMessage: initialMessage || "Nouvelle demande de contact",
+          lastMessageAt: new Date().toISOString(),
+          contactStatus,
+          contactRequestedBy,
+          contactRequestMessage: initialMessage || null,
+        },
+        populate: CONVERSATION_POPULATE,
+      });
 
-      return await strapi.entityService.create(
-        "api::conversation.conversation",
-        {
-          data: {
-            logement: logementId,
-            student: studentUserId,
-            owner: ownerUserId,
-            participantKeys: participantKey,
-            lastMessage: null,
-            lastMessageAt: new Date().toISOString(),
-          },
-          populate: CONVERSATION_POPULATE,
-        }
-      );
+      if (contactStatus === CONTACT_ACCEPTED && initialMessage) {
+        await createMessageRecord({
+          conversationId: createdConversation.id,
+          senderId: userId,
+          text: initialMessage,
+        });
+      }
+
+      return await formatConversation(await getConversation(createdConversation.id));
     }
 
     const cleanParticipantIds = Array.from(new Set(participantIds));
     const participantKey = buildParticipantKey(cleanParticipantIds);
 
-    const existingConversation = await strapi.db
-      .query("api::conversation.conversation")
-      .findOne({
-        where: {
-          participantKeys: participantKey,
-        },
-        populate: CONVERSATION_POPULATE,
-      });
+    const existingConversation = await strapi.db.query(CONVERSATION_ENTITY).findOne({
+      where: {
+        participantKeys: participantKey,
+      },
+      populate: CONVERSATION_POPULATE,
+    });
 
     if (existingConversation) {
-      return existingConversation;
+      return await formatConversation(existingConversation);
     }
 
-    return await strapi.entityService.create("api::conversation.conversation", {
+    const conversation = await strapi.entityService.create(CONVERSATION_ENTITY, {
       data: {
         participantKeys: participantKey,
         participants: cleanParticipantIds.map((id) => ({ id })),
         lastMessage: null,
         lastMessageAt: new Date().toISOString(),
+        contactStatus: CONTACT_ACCEPTED,
+        contactRequestedBy: userId,
       },
       populate: CONVERSATION_POPULATE,
     });
+
+    return await formatConversation(conversation);
   },
 
   async createOrGet(user, data) {
@@ -326,65 +418,15 @@ module.exports = {
       $or: [{ student: userId }, { owner: userId }, { participants: userId }],
     };
 
-    if (query.participantId) {
-      const participantId = Number(query.participantId);
-
-      if (!Number.isNaN(participantId)) {
-        const role = query.participantRole;
-
-        if (role === "student") {
-          where.student = participantId;
-        } else if (role === "owner") {
-          where.owner = participantId;
-        } else if (role === "participant") {
-          where.participants = participantId;
-        } else {
-          where.$or = [
-            { student: participantId },
-            { owner: participantId },
-            { participants: participantId },
-          ];
-        }
-      }
-    } else if (query.participantRole) {
-      const role = query.participantRole;
-
-      if (role === "student") {
-        where.student = userId;
-      } else if (role === "owner") {
-        where.owner = userId;
-      } else if (role === "participant") {
-        where.participants = userId;
-      }
-    }
-
     if (query.logementId) {
       where.logement = Number(query.logementId);
     }
 
-    if (query.createdAtFrom || query.createdAtTo) {
-      const createdAt = {};
-
-      if (query.createdAtFrom) {
-        createdAt.$gte = new Date(query.createdAtFrom).toISOString();
-      }
-
-      if (query.createdAtTo) {
-        createdAt.$lte = new Date(query.createdAtTo).toISOString();
-      }
-
-      if (Object.keys(createdAt).length > 0) {
-        where.createdAt = createdAt;
-      }
-    }
-
-    let conversations = await strapi.db
-      .query("api::conversation.conversation")
-      .findMany({
-        where,
-        populate: CONVERSATION_POPULATE,
-        orderBy: { [sortBy]: sortOrder },
-      });
+    let conversations = await strapi.db.query(CONVERSATION_ENTITY).findMany({
+      where,
+      populate: CONVERSATION_POPULATE,
+      orderBy: { [sortBy]: sortOrder },
+    });
 
     conversations = conversations.filter((conversation) => {
       if (!userInConversation(conversation, userId)) {
@@ -403,14 +445,22 @@ module.exports = {
         return !isArchivedByUser(conversation, userId);
       }
 
+      if (query.contactStatus) {
+        return conversation.contactStatus === query.contactStatus;
+      }
+
       return true;
     });
 
     const total = conversations.length;
     const paginated = conversations.slice(start, start + pageSize);
+    const formatted = [];
+    for (const conversation of paginated) {
+      formatted.push(await formatConversation(conversation));
+    }
 
     return {
-      data: paginated,
+      data: formatted,
       meta: {
         pagination: {
           page,
@@ -434,7 +484,7 @@ module.exports = {
       throw new Error("Conversation introuvable");
     }
 
-    return conversation;
+    return await formatConversation(conversation);
   },
 
   async getParticipants(user, conversationId) {
@@ -444,11 +494,13 @@ module.exports = {
       student: conversation.student,
       owner: conversation.owner,
       participants: conversation.participants,
+      studentProfileId: conversation.studentProfileId,
+      ownerProfileId: conversation.ownerProfileId,
     };
   },
 
   async addParticipant(user, conversationId, userIdToAdd) {
-    const conversation = await this.getConversationById(user, conversationId);
+    const conversation = await ensureConversationAccess(user, conversationId);
     const addUserId = normalizeUserId(userIdToAdd);
 
     if (!addUserId) {
@@ -458,7 +510,7 @@ module.exports = {
     const existingIds = normalizeParticipants(conversation);
 
     if (existingIds.includes(addUserId)) {
-      return conversation;
+      return await formatConversation(conversation);
     }
 
     const allParticipantIds = [...existingIds, addUserId];
@@ -467,22 +519,18 @@ module.exports = {
       conversation.logement?.id || conversation.logement
     );
 
-    await strapi.entityService.update(
-      "api::conversation.conversation",
-      conversation.id,
-      {
-        data: {
-          participants: { connect: [{ id: addUserId }] },
-          participantKeys: participantKey,
-        },
-      }
-    );
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        participants: { connect: [{ id: addUserId }] },
+        participantKeys: participantKey,
+      },
+    });
 
-    return await getConversation(conversationId);
+    return await formatConversation(await getConversation(conversationId));
   },
 
   async removeParticipant(user, conversationId, userIdToRemove) {
-    const conversation = await this.getConversationById(user, conversationId);
+    const conversation = await ensureConversationAccess(user, conversationId);
     const removeUserId = normalizeUserId(userIdToRemove);
 
     if (!removeUserId) {
@@ -493,9 +541,7 @@ module.exports = {
     const ownerId = conversation.owner?.id || conversation.owner;
 
     if (removeUserId === studentId || removeUserId === ownerId) {
-      throw new Error(
-        "Impossible de supprimer l'étudiant ou le propriétaire principal"
-      );
+      throw new Error("Impossible de supprimer l'étudiant ou le propriétaire principal");
     }
 
     const participantIds = Array.isArray(conversation.participants)
@@ -513,81 +559,99 @@ module.exports = {
       conversation.logement?.id || conversation.logement
     );
 
-    await strapi.entityService.update(
-      "api::conversation.conversation",
-      conversation.id,
-      {
-        data: {
-          participants: { disconnect: [{ id: removeUserId }] },
-          participantKeys: participantKey,
-        },
-      }
-    );
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        participants: { disconnect: [{ id: removeUserId }] },
+        participantKeys: participantKey,
+      },
+    });
 
-    return await getConversation(conversationId);
+    return await formatConversation(await getConversation(conversationId));
+  },
+
+  async acceptRequest(user, conversationId, data = {}) {
+    const conversation = await ensureConversationAccess(user, conversationId);
+    ensureOwnerCanRespond(conversation, user.id);
+
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        contactStatus: CONTACT_ACCEPTED,
+        contactResponseMessage: String(data.message || "").trim() || null,
+        contactRespondedAt: new Date().toISOString(),
+        lastMessage: "Demande de contact acceptée",
+        lastMessageAt: new Date().toISOString(),
+      },
+    });
+
+    return await formatConversation(await getConversation(conversationId));
+  },
+
+  async rejectRequest(user, conversationId, data = {}) {
+    const conversation = await ensureConversationAccess(user, conversationId);
+    ensureOwnerCanRespond(conversation, user.id);
+
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        contactStatus: CONTACT_REJECTED,
+        contactResponseMessage: String(data.message || "").trim() || null,
+        contactRespondedAt: new Date().toISOString(),
+        lastMessage: "Demande de contact refusée",
+        lastMessageAt: new Date().toISOString(),
+      },
+    });
+
+    return await formatConversation(await getConversation(conversationId));
   },
 
   async archiveConversation(user, conversationId) {
-    const conversation = await this.getConversationById(user, conversationId);
+    const conversation = await ensureConversationAccess(user, conversationId);
     const userId = Number(user.id);
 
     if (isArchivedByUser(conversation, userId)) {
-      return conversation;
+      return await formatConversation(conversation);
     }
 
-    await strapi.entityService.update(
-      "api::conversation.conversation",
-      conversation.id,
-      {
-        data: {
-          archivedBy: { connect: [{ id: userId }] },
-        },
-      }
-    );
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        archivedBy: { connect: [{ id: userId }] },
+      },
+    });
 
-    return await getConversation(conversationId);
+    return await formatConversation(await getConversation(conversationId));
   },
 
   async unarchiveConversation(user, conversationId) {
-    const conversation = await this.getConversationById(user, conversationId);
+    const conversation = await ensureConversationAccess(user, conversationId);
     const userId = Number(user.id);
 
     if (!isArchivedByUser(conversation, userId)) {
-      return conversation;
+      return await formatConversation(conversation);
     }
 
-    await strapi.entityService.update(
-      "api::conversation.conversation",
-      conversation.id,
-      {
-        data: {
-          archivedBy: { disconnect: [{ id: userId }] },
-        },
-      }
-    );
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        archivedBy: { disconnect: [{ id: userId }] },
+      },
+    });
 
-    return await getConversation(conversationId);
+    return await formatConversation(await getConversation(conversationId));
   },
 
   async deleteConversation(user, conversationId) {
-    const conversation = await this.getConversationById(user, conversationId);
+    const conversation = await ensureConversationAccess(user, conversationId);
     const userId = Number(user.id);
 
     if (isDeletedByUser(conversation, userId)) {
-      return conversation;
+      return await formatConversation(conversation);
     }
 
-    await strapi.entityService.update(
-      "api::conversation.conversation",
-      conversation.id,
-      {
-        data: {
-          deletedBy: { connect: [{ id: userId }] },
-        },
-      }
-    );
+    await strapi.entityService.update(CONVERSATION_ENTITY, conversation.id, {
+      data: {
+        deletedBy: { connect: [{ id: userId }] },
+      },
+    });
 
-    return await getConversation(conversationId);
+    return await formatConversation(await getConversation(conversationId));
   },
 
   async getMessages(user, conversationId, query = {}) {
@@ -609,27 +673,13 @@ module.exports = {
       where.isRead = String(query.isRead) === "true";
     }
 
-    if (query.dateFrom || query.dateTo) {
-      where.createdAt = {};
-
-      if (query.dateFrom) {
-        where.createdAt.$gte = new Date(query.dateFrom).toISOString();
-      }
-
-      if (query.dateTo) {
-        where.createdAt.$lte = new Date(query.dateTo).toISOString();
-      }
-    }
-
     const page = Math.max(Number(query.page) || 1, 1);
     const pageSize = Math.min(Math.max(Number(query.pageSize) || 20, 1), 100);
     const start = (page - 1) * pageSize;
-    const sortBy = ["createdAt"].includes(query.sortBy)
-      ? query.sortBy
-      : "createdAt";
+    const sortBy = ["createdAt"].includes(query.sortBy) ? query.sortBy : "createdAt";
     const sortOrder = query.sortOrder === "asc" ? "asc" : "desc";
 
-    const data = await strapi.db.query("api::message.message").findMany({
+    const data = await strapi.db.query(MESSAGE_ENTITY).findMany({
       where,
       populate: MESSAGE_POPULATE,
       orderBy: { [sortBy]: sortOrder },
@@ -637,9 +687,7 @@ module.exports = {
       limit: pageSize,
     });
 
-    const total = await strapi.db.query("api::message.message").count({
-      where,
-    });
+    const total = await strapi.db.query(MESSAGE_ENTITY).count({ where });
 
     return {
       data,
@@ -662,49 +710,15 @@ module.exports = {
       throw new Error("Message vide");
     }
 
-    const message = await strapi.entityService.create("api::message.message", {
-      data: {
-        conversation: Number(conversationId),
-        sender: Number(user.id),
-        text: text || null,
-        isRead: false,
-      },
-      populate: MESSAGE_POPULATE,
-    });
-
-    const fileInput =
-      files?.attachment ||
-      files?.file ||
-      files?.["files.attachment"] ||
-      files?.["files.file"] ||
-      files?.files?.attachment ||
-      files?.files?.file ||
-      null;
-
-    if (fileInput) {
-      const fileArray = Array.isArray(fileInput) ? fileInput : [fileInput];
-
-      await strapi.plugin("upload").service("upload").upload({
-        data: {
-          refId: message.id,
-          ref: "api::message.message",
-          field: "attachment",
-        },
-        files: [fileArray[0]],
-      });
+    if (conversation.contactStatus !== CONTACT_ACCEPTED) {
+      throw new Error("La demande de contact doit être acceptée avant de discuter");
     }
 
-    await strapi.db.query("api::conversation.conversation").update({
-      where: { id: Number(conversationId) },
-      data: {
-        lastMessage: text || "Pièce jointe",
-        lastMessageAt: new Date().toISOString(),
-      },
-    });
-
-    return await strapi.db.query("api::message.message").findOne({
-      where: { id: message.id },
-      populate: MESSAGE_POPULATE,
+    return await createMessageRecord({
+      conversationId,
+      senderId: user.id,
+      text,
+      files,
     });
   },
 
@@ -712,7 +726,7 @@ module.exports = {
     const conversation = await ensureConversationAccess(user, conversationId);
     const userId = Number(user.id);
 
-    const unreadMessages = await strapi.db.query("api::message.message").findMany({
+    const unreadMessages = await strapi.db.query(MESSAGE_ENTITY).findMany({
       where: {
         conversation: conversation.id,
         isRead: false,
@@ -727,16 +741,8 @@ module.exports = {
       })
       .map((message) => message.id);
 
-    if (!messageIdsToUpdate.length) {
-      return {
-        conversationId: conversation.id,
-        updatedBy: userId,
-        updatedCount: 0,
-      };
-    }
-
     for (const messageId of messageIdsToUpdate) {
-      await strapi.db.query("api::message.message").update({
+      await strapi.db.query(MESSAGE_ENTITY).update({
         where: { id: messageId },
         data: { isRead: true },
       });
@@ -753,7 +759,7 @@ module.exports = {
     await ensureConversationAccess(user, conversationId);
     const userId = Number(user.id);
 
-    const messages = await strapi.db.query("api::message.message").findMany({
+    const messages = await strapi.db.query(MESSAGE_ENTITY).findMany({
       where: {
         conversation: Number(conversationId),
         isRead: false,

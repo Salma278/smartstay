@@ -44,6 +44,22 @@
       "relation": "manyToOne",
       "target": "plugin::users-permissions.user",
       "inversedBy": "reviews"
+    },
+    "reviewType": {
+      "type": "enumeration",
+      "enum": ["logement", "user"],
+      "default": "logement"
+    },
+    "reviewedUser": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "inversedBy": "receivedReviews"
+    },
+    "conversation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::conversation.conversation"
     }
   }
 }

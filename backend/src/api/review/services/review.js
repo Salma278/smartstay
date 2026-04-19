@@ -3,7 +3,16 @@
 const REVIEW_ENTITY = "api::review.review";
 const RESERVATION_ENTITY = "api::reservation.reservation";
 const STUDENT_ENTITY = "api::etudiant.etudiant";
-const REVIEW_POPULATE = ["users_permissions_user", "etudiant", "logement", "logement.owner"];
+const CONVERSATION_ENTITY = "api::conversation.conversation";
+const REVIEW_POPULATE = [
+  "users_permissions_user",
+  "reviewedUser",
+  "etudiant",
+  "logement",
+  "logement.owner",
+  "reservation",
+  "conversation",
+];
 
 const toNumber = (value) => {
   const number = Number(value);
@@ -52,11 +61,44 @@ const getCompletedReservationForStudentAndLogement = async (studentId, logementI
   });
 };
 
+const getAcceptedConversationForUserAndLogement = async (userId, logementId) => {
+  return await strapi.db.query(CONVERSATION_ENTITY).findOne({
+    where: {
+      logement: Number(logementId),
+      student: Number(userId),
+      contactStatus: "accepted",
+    },
+    populate: ["student", "owner", "logement", "contactRequestedBy"],
+  });
+};
+
 const getReviewById = async (reviewId) => {
   return await strapi.db.query(REVIEW_ENTITY).findOne({
     where: { id: Number(reviewId) },
     populate: REVIEW_POPULATE,
   });
+};
+
+const getConversationById = async (conversationId) => {
+  return await strapi.db.query(CONVERSATION_ENTITY).findOne({
+    where: { id: Number(conversationId) },
+    populate: ["student", "owner", "logement", "contactRequestedBy"],
+  });
+};
+
+const isConversationParticipant = (conversation, userId) => {
+  const studentId = conversation.student?.id || conversation.student;
+  const ownerId = conversation.owner?.id || conversation.owner;
+  return Number(studentId) === Number(userId) || Number(ownerId) === Number(userId);
+};
+
+const createStatsPayload = (reviews, extra = {}) => {
+  return {
+    ...extra,
+    totalReviews: reviews.length,
+    averageRating: calculateAverageRating(reviews),
+    reviews,
+  };
 };
 
 module.exports = {
@@ -65,11 +107,7 @@ module.exports = {
       populate: REVIEW_POPULATE,
     });
 
-    return {
-      totalReviews: reviews.length,
-      averageRating: calculateAverageRating(reviews),
-      reviews,
-    };
+    return createStatsPayload(reviews);
   },
 
   async findOne(id) {
@@ -82,21 +120,29 @@ module.exports = {
   },
 
   async getMyReviews(userId) {
-    const student = await getStudentProfileByUserId(userId);
-    if (!student) {
-      throw new Error("Profil étudiant introuvable");
-    }
-
     const reviews = await strapi.db.query(REVIEW_ENTITY).findMany({
-      where: { etudiant: student.id },
+      where: { users_permissions_user: Number(userId) },
       populate: REVIEW_POPULATE,
     });
 
-    return {
-      totalReviews: reviews.length,
-      averageRating: calculateAverageRating(reviews),
-      reviews,
-    };
+    return createStatsPayload(reviews, { userId: Number(userId) });
+  },
+
+  async getForUser(userId) {
+    const targetUserId = toNumber(userId);
+    if (!targetUserId) {
+      throw new Error("Identifiant utilisateur invalide");
+    }
+
+    const reviews = await strapi.db.query(REVIEW_ENTITY).findMany({
+      where: {
+        reviewType: "user",
+        reviewedUser: targetUserId,
+      },
+      populate: REVIEW_POPULATE,
+    });
+
+    return createStatsPayload(reviews, { reviewedUserId: targetUserId });
   },
 
   async getByLogement(logementId) {
@@ -106,16 +152,16 @@ module.exports = {
     }
 
     const reviews = await strapi.db.query(REVIEW_ENTITY).findMany({
-      where: { logement: logementNumber },
+      where: { reviewType: "logement" },
       populate: REVIEW_POPULATE,
     });
 
-    return {
-      logementId: logementNumber,
-      totalReviews: reviews.length,
-      averageRating: calculateAverageRating(reviews),
-      reviews,
-    };
+    const filteredReviews = reviews.filter((review) => {
+      const reviewLogementId = review.logement?.id || review.logement;
+      return Number(reviewLogementId) === logementNumber;
+    });
+
+    return createStatsPayload(filteredReviews, { logementId: logementNumber });
   },
 
   async getByOwner(ownerId) {
@@ -125,73 +171,143 @@ module.exports = {
     }
 
     const reviews = await strapi.db.query(REVIEW_ENTITY).findMany({
-      where: { logement: { owner: ownerNumber } },
+      where: { logement: { owner: ownerNumber }, reviewType: "logement" },
       populate: REVIEW_POPULATE,
     });
 
-    return {
-      ownerId: ownerNumber,
-      totalReviews: reviews.length,
-      averageRating: calculateAverageRating(reviews),
-      reviews,
-    };
+    return createStatsPayload(reviews, { ownerId: ownerNumber });
   },
 
   async create(userId, data) {
-    const reservationId = toNumber(data.reservation || data.reservationId || data.reservation_id);
-    const logementId = toNumber(data.logement || data.logementId || data.logement_id);
     const rating = toNumber(data.rating);
     const comment = normalizeString(data.comment);
+    const reviewType =
+      String(data.reviewType || (data.reviewedUserId ? "user" : "logement")).trim().toLowerCase();
 
     if (!rating || rating < 1 || rating > 5) {
       throw new Error("La note doit être comprise entre 1 et 5");
     }
 
+    if (reviewType === "user") {
+      const reviewedUserId = toNumber(data.reviewedUser || data.reviewedUserId);
+      const conversationId = toNumber(data.conversation || data.conversationId);
+
+      if (!reviewedUserId || !conversationId) {
+        throw new Error("reviewedUserId et conversationId sont requis");
+      }
+
+      if (Number(reviewedUserId) === Number(userId)) {
+        throw new Error("Vous ne pouvez pas vous noter vous-même");
+      }
+
+      const conversation = await getConversationById(conversationId);
+      if (!conversation) {
+        throw new Error("Conversation introuvable");
+      }
+
+      if (conversation.contactStatus !== "accepted") {
+        throw new Error("La demande de contact doit être acceptée avant de laisser un avis");
+      }
+
+      if (!isConversationParticipant(conversation, userId)) {
+        throw new Error("Vous ne pouvez noter qu'un utilisateur avec qui vous avez discuté");
+      }
+
+      if (!isConversationParticipant(conversation, reviewedUserId)) {
+        throw new Error("Utilisateur ciblé invalide pour cette conversation");
+      }
+
+      const existingReview = await strapi.db.query(REVIEW_ENTITY).findOne({
+        where: {
+          reviewType: "user",
+          users_permissions_user: Number(userId),
+          reviewedUser: Number(reviewedUserId),
+          conversation: Number(conversationId),
+        },
+      });
+
+      if (existingReview) {
+        throw new Error("Vous avez déjà laissé un avis pour cet utilisateur dans cette conversation");
+      }
+
+      return await strapi.entityService.create(REVIEW_ENTITY, {
+        data: {
+          rating,
+          comment,
+          reviewType: "user",
+          users_permissions_user: Number(userId),
+          reviewedUser: Number(reviewedUserId),
+          conversation: Number(conversationId),
+          logement: conversation.logement?.id || conversation.logement || null,
+        },
+        populate: REVIEW_POPULATE,
+      });
+    }
+
+    const reservationId = toNumber(data.reservation || data.reservationId || data.reservation_id);
+    const logementId = toNumber(data.logement || data.logementId || data.logement_id);
+
     const student = await getStudentProfileByUserId(userId);
     if (!student) {
-      throw new Error("Profil étudiant introuvable");
+      throw new Error("Seul un étudiant peut noter et commenter un logement");
     }
 
     let reservation = null;
+    let acceptedConversation = null;
     if (reservationId) {
       reservation = await getReservationById(reservationId);
     } else if (logementId) {
-      reservation = await getCompletedReservationForStudentAndLogement(student.id, logementId);
+      reservation = await getCompletedReservationForStudentAndLogement(
+        student.id,
+        logementId
+      );
+      acceptedConversation = await getAcceptedConversationForUserAndLogement(userId, logementId);
     }
 
-    if (!reservation) {
-      throw new Error("Réservation terminée introuvable pour laisser un avis");
+    if (!reservation && !acceptedConversation) {
+      throw new Error(
+        "Une réservation terminée ou une conversation acceptée est requise pour laisser un avis"
+      );
     }
 
-    if (!reservation.student || reservation.student.id !== student.id) {
-      throw new Error("Vous ne pouvez laisser un avis que sur votre propre réservation");
+    if (reservation) {
+      if (!reservation.student || reservation.student.id !== student.id) {
+        throw new Error("Vous ne pouvez laisser un avis que sur votre propre réservation");
+      }
+
+      if (reservation.status !== "completed") {
+        throw new Error("Vous ne pouvez laisser un avis que pour une réservation terminée");
+      }
     }
 
-    if (reservation.status !== "completed") {
-      throw new Error("Vous ne pouvez laisser un avis que pour une réservation terminée");
-    }
+    const targetLogementId =
+      reservation?.logement?.id || reservation?.logement || logementId;
 
     const existingReview = await strapi.db.query(REVIEW_ENTITY).findOne({
-      where: { reservation: reservation.id },
+      where: {
+        reviewType: "logement",
+        users_permissions_user: Number(userId),
+        logement: Number(targetLogementId),
+      },
     });
 
     if (existingReview) {
-      throw new Error("Un avis existe déjà pour cette réservation");
+      throw new Error("Vous avez déjà laissé un avis pour ce logement");
     }
 
-    const review = await strapi.entityService.create(REVIEW_ENTITY, {
+    return await strapi.entityService.create(REVIEW_ENTITY, {
       data: {
         rating,
         comment,
+        reviewType: "logement",
         users_permissions_user: Number(userId),
         etudiant: student.id,
-        logement: reservation.logement.id,
-        reservation: reservation.id,
+        logement: Number(targetLogementId),
+        reservation: reservation?.id || null,
+        conversation: acceptedConversation?.id || null,
       },
       populate: REVIEW_POPULATE,
     });
-
-    return review;
   },
 
   async update(userId, reviewId, data) {
@@ -200,10 +316,7 @@ module.exports = {
       throw new Error("Avis introuvable");
     }
 
-    if (
-      !review.users_permissions_user ||
-      review.users_permissions_user.id !== Number(userId)
-    ) {
+    if (!review.users_permissions_user || review.users_permissions_user.id !== Number(userId)) {
       throw new Error("Vous ne pouvez modifier que votre propre avis");
     }
 
@@ -224,12 +337,10 @@ module.exports = {
       throw new Error("Aucune donnée modifiable fournie");
     }
 
-    const updatedReview = await strapi.entityService.update(REVIEW_ENTITY, review.id, {
+    return await strapi.entityService.update(REVIEW_ENTITY, review.id, {
       data: updatedData,
       populate: REVIEW_POPULATE,
     });
-
-    return updatedReview;
   },
 
   async delete(userId, reviewId) {
@@ -238,10 +349,7 @@ module.exports = {
       throw new Error("Avis introuvable");
     }
 
-    if (
-      !review.users_permissions_user ||
-      review.users_permissions_user.id !== Number(userId)
-    ) {
+    if (!review.users_permissions_user || review.users_permissions_user.id !== Number(userId)) {
       throw new Error("Vous ne pouvez supprimer que votre propre avis");
     }
 

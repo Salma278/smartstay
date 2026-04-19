@@ -112,6 +112,34 @@ module.exports = {
     }
   },
 
+  async acceptRequest(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      const result = await conversationService.acceptRequest(user, ctx.params.id, data);
+      ctx.body = { message: "Demande acceptée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur acceptRequest conversation", err);
+      ctx.badRequest(err.message || "Erreur acceptation demande");
+    }
+  },
+
+  async rejectRequest(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      const result = await conversationService.rejectRequest(user, ctx.params.id, data);
+      ctx.body = { message: "Demande refusée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur rejectRequest conversation", err);
+      ctx.badRequest(err.message || "Erreur refus demande");
+    }
+  },
+
   async unarchive(ctx) {
     try {
       const user = ctx.state.user;

@@ -94,6 +94,14 @@ module.exports = {
     },
     {
       method: "GET",
+      path: "/profile/user/:userId",
+      handler: "profile.publicProfileByUser",
+      config: {
+        auth: false,
+      },
+    },
+    {
+      method: "GET",
       path: "/profile/:id",
       handler: "profile.publicProfile",
       config: {

@@ -82,3 +82,31 @@ class Property {
     );
   }
 }
+
+class PropertyReview {
+  const PropertyReview({
+    required this.id,
+    required this.rating,
+    required this.authorName,
+    this.logementId,
+    this.comment,
+  });
+
+  final int id;
+  final int rating;
+  final String authorName;
+  final int? logementId;
+  final String? comment;
+}
+
+class PropertyReviewCollection {
+  const PropertyReviewCollection({
+    required this.totalReviews,
+    required this.averageRating,
+    required this.reviews,
+  });
+
+  final int totalReviews;
+  final double? averageRating;
+  final List<PropertyReview> reviews;
+}

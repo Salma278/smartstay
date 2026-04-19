@@ -51,6 +51,25 @@
     },
     "lastMessageAt": {
       "type": "datetime"
+    },
+    "contactStatus": {
+      "type": "enumeration",
+      "enum": ["pending", "accepted", "rejected"],
+      "default": "pending"
+    },
+    "contactRequestedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "contactRequestMessage": {
+      "type": "text"
+    },
+    "contactResponseMessage": {
+      "type": "text"
+    },
+    "contactRespondedAt": {
+      "type": "datetime"
     }
   }
 }

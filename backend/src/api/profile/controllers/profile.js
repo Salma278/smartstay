@@ -232,7 +232,8 @@ module.exports = {
   async publicProfile(ctx) {
     try {
       const profileId = ctx.params.id;
-      const result = await profileService.getPublicProfile(profileId);
+      const profileType = ctx.query.type;
+      const result = await profileService.getPublicProfile(profileId, profileType);
 
       ctx.body = {
         message: "Profil public récupéré avec succès",
@@ -240,6 +241,22 @@ module.exports = {
       };
     } catch (err) {
       strapi.log.error("Erreur profile.publicProfile", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération du profil public");
+    }
+  },
+
+  async publicProfileByUser(ctx) {
+    try {
+      const userId = ctx.params.userId;
+      const profileType = ctx.query.type;
+      const result = await profileService.getPublicProfileByUserId(userId, profileType);
+
+      ctx.body = {
+        message: "Profil public récupéré avec succès",
+        data: result,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur profile.publicProfileByUser", err);
       ctx.badRequest(err.message || "Erreur lors de la récupération du profil public");
     }
   },

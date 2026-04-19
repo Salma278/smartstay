@@ -58,6 +58,24 @@ module.exports = {
     },
     {
       method: "PUT",
+      path: "/conversations/:id/accept",
+      handler: "conversation.acceptRequest",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/conversations/:id/reject",
+      handler: "conversation.rejectRequest",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "PUT",
       path: "/conversations/:id/archive",
       handler: "conversation.archive",
       config: {
