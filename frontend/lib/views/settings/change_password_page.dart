@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
 
 import '../../core/constants/app_color.dart';
@@ -72,6 +73,13 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       );
       Navigator.pop(context);
     } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée, reconnecte-toi',
+        );
+        return;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

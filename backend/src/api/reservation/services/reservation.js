@@ -58,6 +58,17 @@ const getCancelNotificationText = (type) => {
   };
 };
 
+const getOwnerCancelNotificationText = (type) => {
+  const label = getReservationTypeLabel(type);
+  return {
+    title: "Réservation annulée par le propriétaire",
+    message:
+      type === "booking"
+        ? "Le propriétaire a annulé votre réservation."
+        : `Le propriétaire a annulé votre demande de ${label}.`,
+  };
+};
+
 const getEtudiantByUserId = async (userId) => {
   const etudiant = await strapi.db.query("api::etudiant.etudiant").findOne({
     where: { user: Number(userId) },
@@ -431,7 +442,7 @@ module.exports = {
       userId: ownerUserId,
       title: notificationText.title,
       message: notificationText.message,
-      type: "reservation",
+      type: "reservation_request",
       dataRefId: reservation.id,
       dataRefType: "reservation",
     });
@@ -651,7 +662,7 @@ module.exports = {
         userId: ownerUserId,
         title: notificationText.title,
         message: notificationText.message,
-        type: "reservation",
+        type: "reservation_response",
         dataRefId: updatedReservation.id,
         dataRefType: "reservation",
       });
@@ -666,6 +677,78 @@ module.exports = {
       strapi.log.error(
         "Impossible d'actualiser la réservation annulée dans Firestore",
         error
+      );
+    }
+
+    return updatedReservation;
+  },
+
+  async ownerCancel(userId, reservationId, data = {}) {
+    const owner = await getOwnerByUserId(userId);
+    const reservation = await getReservationById(reservationId);
+    const logement = await getLogementById(reservation.logement.id);
+    const ownerUserId = logement.owner?.user?.id;
+
+    if (Number(ownerUserId) !== Number(owner.user.id)) {
+      throw new Error("Vous ne pouvez pas annuler cette réservation");
+    }
+
+    if (reservation.status === "completed") {
+      throw new Error("Une réservation complétée ne peut pas être annulée");
+    }
+
+    if (reservation.status === "cancelled") {
+      throw new Error("Cette réservation est déjà annulée");
+    }
+
+    const updatedReservation = await strapi.entityService.update(
+      "api::reservation.reservation",
+      Number(reservationId),
+      {
+        data: {
+          status: "cancelled",
+          ownerResponseMessage: data.ownerResponseMessage || null,
+        },
+        populate: RESERVATION_POPULATE,
+      }
+    );
+
+    const studentUserId = updatedReservation.student?.user?.id;
+    if (studentUserId) {
+      const notificationText = getOwnerCancelNotificationText(
+        updatedReservation.type
+      );
+      await notificationService.createNotification({
+        userId: studentUserId,
+        title: notificationText.title,
+        message: notificationText.message,
+        type: "reservation_response",
+        dataRefId: updatedReservation.id,
+        dataRefType: "reservation",
+      });
+    }
+
+    try {
+      await firebaseAdmin.writeReservation(
+        updatedReservation.id,
+        buildReservationFirestorePayload(updatedReservation)
+      );
+    } catch (error) {
+      strapi.log.error(
+        "Impossible d'actualiser la réservation annulée par le propriétaire dans Firestore",
+        error
+      );
+    }
+
+    const conversation = await conversationService.createConversation(
+      { id: studentUserId },
+      { logementId: updatedReservation.logement.id }
+    );
+    if (conversation && ownerUserId && studentUserId) {
+      await disableConversationForBoth(
+        conversation,
+        studentUserId,
+        ownerUserId
       );
     }
 
@@ -745,7 +828,7 @@ module.exports = {
         userId: studentUserId,
         title: notificationText.title,
         message: notificationText.message,
-        type: "reservation",
+        type: "reservation_response",
         dataRefId: updatedReservation.id,
         dataRefType: "reservation",
       });
@@ -810,7 +893,7 @@ module.exports = {
         userId: studentUserId,
         title: notificationText.title,
         message: notificationText.message,
-        type: "reservation",
+        type: "reservation_response",
         dataRefId: updatedReservation.id,
         dataRefType: "reservation",
       });
@@ -878,7 +961,7 @@ module.exports = {
         userId: studentUserId,
         title: notificationText.title,
         message: notificationText.message,
-        type: "reservation",
+        type: "reservation_response",
         dataRefId: updatedReservation.id,
         dataRefType: "reservation",
       });

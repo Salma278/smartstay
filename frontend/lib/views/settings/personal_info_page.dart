@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
 import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
@@ -61,6 +62,18 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
           }
 
           if (snapshot.hasError) {
+            if (AuthFlow.isSessionExpiredError(snapshot.error)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                AuthFlow.logoutAndRedirectToLogin(
+                  context,
+                  authRepository: _authRepository,
+                  message: 'Session expirée, reconnecte-toi',
+                );
+              });
+              return const Center(child: CircularProgressIndicator());
+            }
+
             return Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),

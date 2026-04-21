@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/utils/error_formatter.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
 import 'api_chat_repository.dart';
@@ -64,7 +65,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+        _errorMessage = ErrorFormatter.message(error);
       });
     } finally {
       if (mounted) {
@@ -195,7 +196,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     } finally {
       commentController.dispose();

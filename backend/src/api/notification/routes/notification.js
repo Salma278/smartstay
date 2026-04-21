@@ -71,6 +71,24 @@ module.exports = {
       handler: "notification.create",
       config: {
         auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "POST",
+      path: "/notifications/device-token",
+      handler: "notification.registerDeviceToken",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/notifications/device-token",
+      handler: "notification.unregisterDeviceToken",
+      config: {
+        auth: false,
         policies: ["global::authMiddleware"],
       },
     },

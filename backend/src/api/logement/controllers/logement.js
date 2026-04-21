@@ -81,6 +81,38 @@ const validateLogementData = (data, isUpdate = false) => {
     }
     data.rooms = rooms;
   }
+
+  if (
+    data.roommateCount !== undefined &&
+    data.roommateCount !== null &&
+    data.roommateCount !== ""
+  ) {
+    const roommateCount = Number(data.roommateCount);
+    if (Number.isNaN(roommateCount) || roommateCount < 0) {
+      throw new Error("Le nombre de colocataires doit être un nombre positif.");
+    }
+    data.roommateCount = roommateCount;
+  }
+
+  if (
+    data.campusDistanceKm !== undefined &&
+    data.campusDistanceKm !== null &&
+    data.campusDistanceKm !== ""
+  ) {
+    const campusDistanceKm = Number(data.campusDistanceKm);
+    if (Number.isNaN(campusDistanceKm) || campusDistanceKm < 0) {
+      throw new Error("La distance universite doit être un nombre positif.");
+    }
+    data.campusDistanceKm = campusDistanceKm;
+  }
+
+  if (data.amenities !== undefined && !Array.isArray(data.amenities)) {
+    throw new Error("Les equipements doivent être envoyés sous forme de liste.");
+  }
+
+  if (data.houseRules !== undefined && !Array.isArray(data.houseRules)) {
+    throw new Error("Les règles doivent être envoyées sous forme de liste.");
+  }
 };
 
 const parseRequestData = (ctx) => {

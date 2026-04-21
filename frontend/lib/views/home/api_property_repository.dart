@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
+import 'package:smartstay/views/home/property_filter.dart';
 import 'package:smartstay/views/home/property.dart';
 
 class ApiPropertyRepository {
@@ -12,12 +13,77 @@ class ApiPropertyRepository {
 
   final ApiAuthRepository _authRepository;
 
-  Future<List<Property>> fetchProperties() async {
+  Future<List<Property>> fetchProperties({PropertyFilter? filter}) async {
     final session = await _authRepository.getSavedSession();
     final token = session?.token;
+    final queryParameters = <String, String>{
+      'pageSize': '100',
+    };
+
+    final activeFilter = filter;
+    if (activeFilter != null) {
+      if (activeFilter.searchText.trim().isNotEmpty) {
+        queryParameters['search'] = activeFilter.searchText.trim();
+      }
+      if (activeFilter.selectedCity?.trim().isNotEmpty == true) {
+        queryParameters['location'] = activeFilter.selectedCity!.trim();
+      }
+      if (activeFilter.selectedFilterType?.trim().isNotEmpty == true) {
+        queryParameters['details'] =
+            _mapTypeToApi(activeFilter.selectedFilterType!);
+      }
+      if (activeFilter.maxPrice < 1000) {
+        queryParameters['maxPrice'] = activeFilter.maxPrice.toInt().toString();
+      }
+      if (activeFilter.minPrice > 0) {
+        queryParameters['minPrice'] = activeFilter.minPrice.toInt().toString();
+      }
+      if (activeFilter.minRooms > 0) {
+        queryParameters['rooms'] = activeFilter.minRooms.toString();
+      }
+      if (activeFilter.availableNowOnly) {
+        queryParameters['availableNow'] = 'true';
+      }
+      if (activeFilter.startDate != null) {
+        queryParameters['startDate'] = _formatDate(activeFilter.startDate!);
+      }
+      if (activeFilter.endDate != null) {
+        queryParameters['endDate'] = _formatDate(activeFilter.endDate!);
+      }
+      if (activeFilter.minLat != null) {
+        queryParameters['minLat'] = activeFilter.minLat!.toString();
+      }
+      if (activeFilter.maxLat != null) {
+        queryParameters['maxLat'] = activeFilter.maxLat!.toString();
+      }
+      if (activeFilter.minLng != null) {
+        queryParameters['minLng'] = activeFilter.minLng!.toString();
+      }
+      if (activeFilter.maxLng != null) {
+        queryParameters['maxLng'] = activeFilter.maxLng!.toString();
+      }
+      if (activeFilter.maxCampusDistanceKm != null) {
+        queryParameters['maxDistance'] =
+            activeFilter.maxCampusDistanceKm!.toString();
+      }
+      if (activeFilter.roommateCount != null) {
+        queryParameters['roommateCount'] = activeFilter.roommateCount!.toString();
+      }
+      if (activeFilter.preferredGender != 'any') {
+        queryParameters['preferredGender'] = activeFilter.preferredGender;
+      }
+      if (activeFilter.nonSmokingOnly) {
+        queryParameters['smokingAllowed'] = 'false';
+      }
+      if (activeFilter.requiredAmenities.isNotEmpty) {
+        queryParameters['amenities'] = activeFilter.requiredAmenities.join(',');
+      }
+    }
 
     final logementsResponse = await http.get(
-      Uri.parse(AppSetting.apiUrl('/logements?pageSize=100')),
+      Uri.parse(
+        AppSetting.apiUrl('/logements'),
+      ).replace(queryParameters: queryParameters),
       headers: _headers(token: token),
     );
     final logementsBody = _decodeBody(logementsResponse);
@@ -230,7 +296,42 @@ class ApiPropertyRepository {
       rules: _rules(item),
       address: item['address']?.toString(),
       availableNow: item['availableNow'] == true,
+      availableFrom: item['availableFrom']?.toString(),
+      availableTo: item['availableTo']?.toString(),
+      latitude: _parseDouble(item['latitude']),
+      longitude: _parseDouble(item['longitude']),
+      rooms: _parseInt(item['rooms']) == 0 ? null : _parseInt(item['rooms']),
+      campusDistanceKm: _parseDouble(item['campusDistanceKm']),
+      roommateCount: _parseInt(item['roommateCount']) == 0
+          ? null
+          : _parseInt(item['roommateCount']),
+      preferredGender: item['preferredGender']?.toString() ?? 'any',
+      smokingAllowed: item['smokingAllowed'] == true,
+      petsAllowed: item['petsAllowed'] == true,
+      amenities: _amenities(item),
+      reviewCount: reviews.length,
     );
+  }
+
+  String _mapTypeToApi(String value) {
+    switch (value.toLowerCase()) {
+      case 'studio':
+        return 'studio';
+      case 'colocation':
+        return 'colocation';
+      case 'appartement':
+      case 'apartment':
+        return 'appartement';
+      default:
+        return value.toLowerCase();
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    final month = normalized.month.toString().padLeft(2, '0');
+    final day = normalized.day.toString().padLeft(2, '0');
+    return '${normalized.year}-$month-$day';
   }
 
   Map<String, String> _headers({String? token}) {
@@ -370,6 +471,7 @@ class ApiPropertyRepository {
 
   List<String> _facilities(Map<String, dynamic> item) {
     final facilities = <String>[];
+    facilities.addAll(_amenities(item));
 
     if (item['rooms'] != null) {
       facilities.add('${_parseInt(item['rooms'])} chambres');
@@ -392,8 +494,19 @@ class ApiPropertyRepository {
     return facilities;
   }
 
+  List<String> _amenities(Map<String, dynamic> item) {
+    final amenities = (item['amenities'] as List<dynamic>? ?? const [])
+        .map((entry) => entry?.toString().trim() ?? '')
+        .where((entry) => entry.isNotEmpty)
+        .toList();
+    return amenities;
+  }
+
   List<String> _rules(Map<String, dynamic> item) {
-    final rules = <String>[];
+    final rules = (item['houseRules'] as List<dynamic>? ?? const [])
+        .map((entry) => entry?.toString().trim() ?? '')
+        .where((entry) => entry.isNotEmpty)
+        .toList();
 
     if (item['smokingAllowed'] == false) {
       rules.add('Non fumeur');

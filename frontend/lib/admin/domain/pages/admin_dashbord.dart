@@ -2,8 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:smartstay/admin/data/api_admin_dashboard_repository.dart';
 import 'package:smartstay/admin/data/local_admin_dashboard_respositories.dart';
 import 'package:smartstay/admin/domain/enteties/admin_dashboard_data.dart';
+import 'package:smartstay/admin/pages/users_management_page.dart';
+import 'package:smartstay/admin/pages/logements_management_page.dart';
+import 'package:smartstay/admin/pages/reviews_management_page.dart';
+import 'package:smartstay/admin/pages/colocation_requests_page.dart';
+import 'package:smartstay/admin/pages/conversations_management_page.dart';
+import 'package:smartstay/admin/pages/audit_logs_page.dart';
 import 'package:smartstay/core/constants/app_color.dart';
+import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/views/auth/login_screen.dart';
+import 'package:smartstay/views/chat/firebase_push_service.dart';
 import 'package:smartstay/views/home/add_listing_page.dart';
 import 'package:smartstay/views/home/property.dart';
 
@@ -33,6 +41,8 @@ class AdminDashboardPage extends StatefulWidget {
 class _AdminDashboardPageState extends State<AdminDashboardPage> {
   final ApiAdminDashboardRepository _adminRepository =
       ApiAdminDashboardRepository();
+  final ApiAuthRepository _authRepository = ApiAuthRepository();
+  final FirebasePushService _pushService = FirebasePushService();
   final LocalAdminDashboardRepository _localRepository =
       const LocalAdminDashboardRepository();
 
@@ -47,6 +57,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     super.initState();
     _dashboardData = _buildFallbackDashboardData();
     _loadDashboard();
+    _pushService.initialize();
   }
 
   AdminDashboardData get dashboardData =>
@@ -90,8 +101,11 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
 
     if (!mounted || result == null) return;
 
+    await _loadDashboard(showLoader: false);
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Formulaire logement ouvert avec succes')),
+      const SnackBar(content: Text('Logement cree avec succes')),
     );
   }
 
@@ -218,6 +232,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     if (dashboardData.userManagementItems.isEmpty) {
       return const [
         _UserManagementItem(
+          userId: 0,
           name: 'Aucun utilisateur',
           email: 'Aucune donnee disponible',
           role: 'Etudiant',
@@ -231,6 +246,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       final isActive = user.status.toLowerCase() == 'actif';
       final isBlocked = user.status.toLowerCase() == 'bloque';
       return _UserManagementItem(
+        userId: user.userId,
         name: user.name,
         email: user.email,
         role: user.role,
@@ -330,10 +346,14 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                 setState(() => _selectedSidebarIndex = index);
               },
               onBack: () {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                );
+                _authRepository.clearSession().whenComplete(() {
+                  if (!mounted) return;
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    (route) => false,
+                  );
+                });
               },
             ),
             Expanded(
@@ -683,6 +703,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         _DashboardPanel(
           title: 'Activite recente',
           actionLabel: 'Voir tout',
+          onActionTap: () => setState(() => _selectedSidebarIndex = 2),
           child: Column(
             children: recentActivities
                 .map(
@@ -698,6 +719,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         _DashboardPanel(
           title: 'Notifications d\'approbation',
           actionLabel: 'Voir tout',
+          onActionTap: () => setState(() => _selectedSidebarIndex = 2),
           child: Column(
             children: approvalNotifications
                 .map(
@@ -717,6 +739,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         _DashboardPanel(
           title: 'Resume',
           actionLabel: 'Voir tout',
+          onActionTap: () => _showActionMessage('Resume'),
           child: Column(
             children: [
               _SummaryRow(color: _primaryColor, label: 'Admin', value: '1'),
@@ -742,6 +765,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         _DashboardPanel(
           title: 'Dernieres annonces',
           actionLabel: 'Voir tout',
+          onActionTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const LogementsManagementPage()),
+          ),
           child: latestProperties.isEmpty
               ? const _EmptyBlock(text: 'Aucune annonce disponible')
               : Column(
@@ -795,6 +822,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     final latestPanel = _DashboardPanel(
       title: 'Derniers logements',
       actionLabel: 'Voir tout',
+      onActionTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LogementsManagementPage()),
+      ),
       child: latestProperties.isEmpty
           ? const _EmptyBlock(text: 'Aucun logement disponible')
           : Column(
@@ -812,6 +843,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     final ownersPanel = _DashboardPanel(
       title: 'Suivi proprietaires',
       actionLabel: 'Voir tout',
+      onActionTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LogementsManagementPage()),
+      ),
       child: Column(
         children: [
           const _ManagementHeaderRow(
@@ -824,6 +859,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               child: _OwnerManagementTile(
                 item: item,
                 onViewDetails: () => _openModerationSheet(item),
+                onEdit: () => _editDashboardLogement(item),
                 onApprove: () => _openModerationSheet(
                   item,
                   initialIntent: _ModerationIntent.approve,
@@ -832,6 +868,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   item,
                   initialIntent: _ModerationIntent.reject,
                 ),
+                onDelete: () => _deleteDashboardLogement(item),
               ),
             ),
           ),
@@ -896,6 +933,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     final activityPanel = _DashboardPanel(
       title: 'Activite recente',
       actionLabel: 'Voir tout',
+      onActionTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ConversationsManagementPage()),
+      ),
       child: Column(
         children: recentActivities
             .map(
@@ -911,6 +952,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     final notificationPanel = _DashboardPanel(
       title: 'Notifications d\'approbation',
       actionLabel: 'Voir tout',
+      onActionTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ConversationsManagementPage()),
+      ),
       child: Column(
         children: approvalNotifications
             .map(
@@ -961,6 +1006,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     final usersPanel = _DashboardPanel(
       title: 'Gestion des utilisateurs',
       actionLabel: 'Voir tout',
+      onActionTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const UsersManagementPage()),
+      ),
       child: Column(
         children: [
           const _ManagementHeaderRow(
@@ -970,7 +1019,11 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
           ...userManagementItems.map(
             (item) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _UserManagementTile(item: item),
+              child: _UserManagementTile(
+                item: item,
+                onEdit: () => _editDashboardUser(item),
+                onDelete: () => _deleteDashboardUser(item),
+              ),
             ),
           ),
         ],
@@ -980,6 +1033,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     final ownersPanel = _DashboardPanel(
       title: 'Gestion des proprietaires',
       actionLabel: 'Voir tout',
+      onActionTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LogementsManagementPage()),
+      ),
       child: Column(
         children: [
           const _ManagementHeaderRow(
@@ -992,6 +1049,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               child: _OwnerManagementTile(
                 item: item,
                 onViewDetails: () => _openModerationSheet(item),
+                onEdit: () => _editDashboardLogement(item),
                 onApprove: () => _openModerationSheet(
                   item,
                   initialIntent: _ModerationIntent.approve,
@@ -1000,6 +1058,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   item,
                   initialIntent: _ModerationIntent.reject,
                 ),
+                onDelete: () => _deleteDashboardLogement(item),
               ),
             ),
           ),
@@ -1072,6 +1131,57 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             ],
           );
 
+    final managementButtons = [
+      _ManagementQuickButton(
+        icon: Icons.people_rounded,
+        label: 'Utilisateurs',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const UsersManagementPage()),
+        ),
+      ),
+      _ManagementQuickButton(
+        icon: Icons.home_rounded,
+        label: 'Logements',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const LogementsManagementPage()),
+        ),
+      ),
+      _ManagementQuickButton(
+        icon: Icons.star_rounded,
+        label: 'Avis',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ReviewsManagementPage()),
+        ),
+      ),
+      _ManagementQuickButton(
+        icon: Icons.group_rounded,
+        label: 'Colocations',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ColocationRequestsPage()),
+        ),
+      ),
+      _ManagementQuickButton(
+        icon: Icons.chat_rounded,
+        label: 'Conversations',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ConversationsManagementPage()),
+        ),
+      ),
+      _ManagementQuickButton(
+        icon: Icons.policy_rounded,
+        label: 'Audit Logs',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const AuditLogsPage()),
+        ),
+      ),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1098,6 +1208,24 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         ),
         const SizedBox(height: 22),
         actionCards,
+        const SizedBox(height: 22),
+        _DashboardPanel(
+          title: 'Acces rapide - Gestion',
+          actionLabel: 'Voir tous',
+          onActionTap: () => setState(() => _selectedSidebarIndex = 3),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: isDesktop ? 3 : (MediaQuery.of(context).size.width > 600 ? 2 : 1),
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 1.3,
+            ),
+            itemCount: managementButtons.length,
+            itemBuilder: (ctx, idx) => managementButtons[idx],
+          ),
+        ),
         const SizedBox(height: 22),
         _buildManagementGrid(isDesktop: isDesktop),
       ],
@@ -1307,7 +1435,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
 
                             await _loadDashboard(showLoader: false);
                             if (!mounted) return;
-                            final createdEmail = emailCtrl.text.trim();
                             setState(() {
                               _successMessage = 'Compte cree avec succes.';
                             });
@@ -1354,10 +1481,269 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
 
   }
 
+  Future<void> _editDashboardUser(_UserManagementItem item) async {
+    if (item.userId <= 0) {
+      return;
+    }
+
+    final usernameCtrl = TextEditingController(text: item.name);
+    final emailCtrl = TextEditingController(text: item.email);
+    final formKey = GlobalKey<FormState>();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Modifier utilisateur'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: usernameCtrl,
+                decoration: const InputDecoration(labelText: 'Nom'),
+                validator: (value) =>
+                    (value ?? '').trim().isEmpty ? 'Nom requis' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: emailCtrl,
+                decoration: const InputDecoration(labelText: 'Email'),
+                validator: (value) =>
+                    (value ?? '').trim().isEmpty ? 'Email requis' : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () {
+              if (!(formKey.currentState?.validate() ?? false)) return;
+              Navigator.pop(dialogCtx, true);
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _adminRepository.updateUser(item.userId, {
+        'username': usernameCtrl.text.trim(),
+        'email': emailCtrl.text.trim(),
+      });
+      await _loadDashboard(showLoader: false);
+      if (!mounted) return;
+      setState(() => _successMessage = 'Utilisateur modifie avec succes');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _deleteDashboardUser(_UserManagementItem item) async {
+    if (item.userId <= 0) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Supprimer utilisateur'),
+        content: Text('Supprimer ${item.name} ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _adminRepository.deleteUser(item.userId);
+      await _loadDashboard(showLoader: false);
+      if (!mounted) return;
+      setState(() => _successMessage = 'Utilisateur supprime avec succes');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _deleteDashboardLogement(_OwnerManagementItem item) async {
+    if (item.logementId <= 0) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Supprimer logement'),
+        content: Text('Supprimer "${item.propertyTitle}" ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _adminRepository.deleteLogement(item.logementId);
+      await _loadDashboard(showLoader: false);
+      if (!mounted) return;
+      setState(() => _successMessage = 'Logement supprime avec succes');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _editDashboardLogement(_OwnerManagementItem item) async {
+    if (item.logementId <= 0) return;
+
+    final property = item.property;
+    final formKey = GlobalKey<FormState>();
+    final titleCtrl = TextEditingController(text: item.propertyTitle);
+    final cityCtrl = TextEditingController(text: item.city);
+    final priceCtrl = TextEditingController(
+      text: (property?.prix ?? 0).toStringAsFixed(0),
+    );
+    final descCtrl = TextEditingController(text: property?.description ?? '');
+    String type = (property?.type ?? 'appartement').trim().toLowerCase();
+    if (!['studio', 'appartement', 'colocation'].contains(type)) {
+      type = 'appartement';
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Modifier logement'),
+          content: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: 'Titre'),
+                    validator: (value) =>
+                        (value ?? '').trim().isEmpty ? 'Titre requis' : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: cityCtrl,
+                    decoration: const InputDecoration(labelText: 'Ville'),
+                    validator: (value) =>
+                        (value ?? '').trim().isEmpty ? 'Ville requise' : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: priceCtrl,
+                    decoration: const InputDecoration(labelText: 'Prix'),
+                    keyboardType: TextInputType.number,
+                    validator: (value) {
+                      final text = (value ?? '').trim();
+                      if (text.isEmpty) return 'Prix requis';
+                      if (double.tryParse(text) == null) return 'Prix invalide';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: type,
+                    decoration: const InputDecoration(labelText: 'Type'),
+                    items: const [
+                      DropdownMenuItem(value: 'studio', child: Text('Studio')),
+                      DropdownMenuItem(value: 'appartement', child: Text('Appartement')),
+                      DropdownMenuItem(value: 'colocation', child: Text('Colocation')),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setDialogState(() => type = value);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: descCtrl,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: const Text('Annuler'),
+            ),
+            TextButton(
+              onPressed: () {
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                Navigator.pop(dialogCtx, true);
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _adminRepository.updateLogement(item.logementId, {
+        'title': titleCtrl.text.trim(),
+        'city': cityCtrl.text.trim(),
+        'price': double.parse(priceCtrl.text.trim()),
+        'details': type,
+        'description': descCtrl.text.trim(),
+      });
+      await _loadDashboard(showLoader: false);
+      if (!mounted) return;
+      setState(() => _successMessage = 'Logement modifie avec succes');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
   void _showActionMessage(String action) {
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text('$action disponible bientot')));
+    ).showSnackBar(SnackBar(content: Text('$action ouvert')));
   }
 }
 
@@ -1566,11 +1952,13 @@ class _DashboardPanel extends StatelessWidget {
     required this.title,
     required this.actionLabel,
     required this.child,
+    this.onActionTap,
   });
 
   final String title;
   final String actionLabel;
   final Widget child;
+  final VoidCallback? onActionTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1603,12 +1991,22 @@ class _DashboardPanel extends StatelessWidget {
                   ),
                 ),
               ),
-              Text(
-                actionLabel,
-                style: const TextStyle(
-                  color: AppColors.primary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: onActionTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Text(
+                    actionLabel,
+                    style: TextStyle(
+                      color: AppColors.primary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      decoration: onActionTap != null
+                          ? TextDecoration.underline
+                          : TextDecoration.none,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1878,6 +2276,7 @@ class _EmptyBlock extends StatelessWidget {
 
 class _UserManagementItem {
   const _UserManagementItem({
+    required this.userId,
     required this.name,
     required this.email,
     required this.role,
@@ -1885,6 +2284,7 @@ class _UserManagementItem {
     required this.statusColor,
   });
 
+  final int userId;
   final String name;
   final String email;
   final String role;
@@ -1948,9 +2348,15 @@ class _ManagementHeaderRow extends StatelessWidget {
 }
 
 class _UserManagementTile extends StatelessWidget {
-  const _UserManagementTile({required this.item});
+  const _UserManagementTile({
+    required this.item,
+    required this.onEdit,
+    required this.onDelete,
+  });
 
   final _UserManagementItem item;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -2024,10 +2430,13 @@ class _UserManagementTile extends StatelessWidget {
               child: _StatusBadge(text: item.status, color: item.statusColor),
             ),
           ),
-          const Expanded(
+          Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _ActionButtons(),
+              child: _ActionButtons(
+                onEdit: item.userId > 0 ? onEdit : null,
+                onDelete: item.userId > 0 ? onDelete : null,
+              ),
             ),
           ),
         ],
@@ -2040,14 +2449,18 @@ class _OwnerManagementTile extends StatelessWidget {
   const _OwnerManagementTile({
     required this.item,
     required this.onViewDetails,
+    required this.onEdit,
     required this.onApprove,
     required this.onReject,
+    required this.onDelete,
   });
 
   final _OwnerManagementItem item;
   final VoidCallback onViewDetails;
+  final VoidCallback onEdit;
   final VoidCallback onApprove;
   final VoidCallback onReject;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -2125,10 +2538,22 @@ class _OwnerManagementTile extends StatelessWidget {
                 label: 'Voir details',
                 onTap: property != null ? onViewDetails : null,
               ),
+              _MiniActionButton(
+                icon: Icons.edit_outlined,
+                color: const Color(0xFF4F8DF7),
+                label: 'Modifier',
+                onTap: item.logementId > 0 ? onEdit : null,
+              ),
               _ModerationButtons(
                 canModerate: item.logementId > 0 && property != null,
                 onApprove: onApprove,
                 onReject: onReject,
+              ),
+              _MiniActionButton(
+                icon: Icons.delete_outline_rounded,
+                color: const Color(0xFFFF5B5B),
+                label: 'Supprimer',
+                onTap: item.logementId > 0 ? onDelete : null,
               ),
             ],
           );
@@ -2621,23 +3046,28 @@ class _ModerationButtons extends StatelessWidget {
 }
 
 class _ActionButtons extends StatelessWidget {
-  const _ActionButtons();
+  const _ActionButtons({this.onEdit, this.onDelete});
+
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
-      children: const [
+      children: [
         _MiniActionButton(
           icon: Icons.edit_outlined,
           color: AppColors.primary,
           label: 'Modifier',
+          onTap: onEdit,
         ),
-        SizedBox(width: 8),
+        const SizedBox(width: 8),
         _MiniActionButton(
           icon: Icons.delete_outline_rounded,
           color: Color(0xFFFF5B5B),
           label: 'Supprimer',
+          onTap: onDelete,
         ),
       ],
     );
@@ -2954,6 +3384,60 @@ class _AdminFormField extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ManagementQuickButton extends StatelessWidget {
+  const _ManagementQuickButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE8EDF7)),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: _primaryColor.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(icon, color: _primaryColor, size: 24),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: _textDark,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

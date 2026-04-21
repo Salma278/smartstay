@@ -20,11 +20,15 @@ class _AddListingPageState extends State<AddListingPage> {
 
   bool _loading = false;
   bool _availableNow = true;
+  bool _smokingAllowed = false;
+  bool _petsAllowed = false;
 
   final _titleCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _distanceCtrl = TextEditingController();
+  final _roomsCtrl = TextEditingController();
+  final _roommatesCtrl = TextEditingController();
   final _latitudeCtrl = TextEditingController();
   final _longitudeCtrl = TextEditingController();
   final _availableFromCtrl = TextEditingController();
@@ -34,6 +38,7 @@ class _AddListingPageState extends State<AddListingPage> {
   final _ruleCtrl = TextEditingController();
 
   String _type = 'Studio';
+  String _preferredGender = 'any';
   final List<String> _equip = ['WiFi', 'Clim'];
   final List<String> _rules = ['Non fumeur'];
   final List<PickedImageData> _pickedImages = [];
@@ -44,6 +49,8 @@ class _AddListingPageState extends State<AddListingPage> {
     _cityCtrl.dispose();
     _priceCtrl.dispose();
     _distanceCtrl.dispose();
+    _roomsCtrl.dispose();
+    _roommatesCtrl.dispose();
     _latitudeCtrl.dispose();
     _longitudeCtrl.dispose();
     _availableFromCtrl.dispose();
@@ -194,6 +201,8 @@ class _AddListingPageState extends State<AddListingPage> {
     try {
       final city = _cityCtrl.text.trim();
       final distance = _distanceCtrl.text.trim();
+      final rooms = int.tryParse(_roomsCtrl.text.trim());
+      final roommateCount = int.tryParse(_roommatesCtrl.text.trim());
       final locationQuery = [
         city,
         if (distance.isNotEmpty) distance,
@@ -206,10 +215,14 @@ class _AddListingPageState extends State<AddListingPage> {
         type: _type,
         price: int.parse(_priceCtrl.text.trim()),
         description: _descCtrl.text.trim(),
+        rooms: rooms,
         location: locationQuery,
         address: city,
+        campusDistanceKm: double.tryParse(distance),
         latitude: latitude,
         longitude: longitude,
+        roommateCount: roommateCount,
+        preferredGender: _preferredGender,
         availableNow: _availableNow,
         availableFrom: _availableFromCtrl.text.trim().isEmpty
             ? null
@@ -217,6 +230,10 @@ class _AddListingPageState extends State<AddListingPage> {
         availableTo: _availableToCtrl.text.trim().isEmpty
             ? null
             : _availableToCtrl.text.trim(),
+        smokingAllowed: _smokingAllowed,
+        petsAllowed: _petsAllowed,
+        amenities: _equip,
+        houseRules: _rules,
         images: _pickedImages,
       );
 
@@ -427,6 +444,43 @@ class _AddListingPageState extends State<AddListingPage> {
                 'Distance du campus (optionnel)',
                 Icons.route_rounded,
               ),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _roomsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: _dec('Nombre de chambres', Icons.bed_rounded),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _roommatesCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: _dec(
+                      'Nombre de colocataires',
+                      Icons.groups_rounded,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _preferredGender,
+              decoration: _dec('Sexe prefere', Icons.wc_rounded),
+              items: const [
+                DropdownMenuItem(value: 'any', child: Text('Peu importe')),
+                DropdownMenuItem(value: 'male', child: Text('Garcons')),
+                DropdownMenuItem(value: 'female', child: Text('Filles')),
+              ],
+              onChanged: (value) {
+                setState(() => _preferredGender = value ?? 'any');
+              },
             ),
             const SizedBox(height: 12),
             Row(
@@ -475,6 +529,36 @@ class _AddListingPageState extends State<AddListingPage> {
               onChanged: _loading
                   ? null
                   : (value) => setState(() => _availableNow = value),
+              activeColor: AppColors.primary,
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Fumeur accepte',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
+              ),
+              value: _smokingAllowed,
+              onChanged: _loading
+                  ? null
+                  : (value) => setState(() => _smokingAllowed = value),
+              activeColor: AppColors.primary,
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Animaux acceptes',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
+              ),
+              value: _petsAllowed,
+              onChanged: _loading
+                  ? null
+                  : (value) => setState(() => _petsAllowed = value),
               activeColor: AppColors.primary,
             ),
             if (!_availableNow) ...[

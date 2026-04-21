@@ -1,4 +1,7 @@
 "use strict";
+const fs = require("fs/promises");
+const path = require("path");
+const crypto = require("crypto");
 
 const USER_ENTITY = "plugin::users-permissions.user";
 const OWNER_ENTITY = "api::owner.owner";
@@ -12,6 +15,8 @@ const REPORT_ENTITY = "api::report.report";
 const NOTIFICATION_ENTITY = "api::notification.notification";
 const RESERVATION_ENTITY = "api::reservation.reservation";
 const PUBLICATION_ENTITY = "api::publication.publication";
+const FAVORITE_ENTITY = "api::favorite.favorite";
+const ADMIN_LOG_ENTITY = "api::admin-log.admin-log";
 
 const parseBoolean = (value) => {
   if (typeof value === "boolean") return value;
@@ -24,10 +29,24 @@ const parseNumber = (value) => {
   return Number(value);
 };
 
+const parseOrderBy = (rawSort) => {
+  if (!rawSort) return { createdAt: "desc" };
+  if (typeof rawSort === "object" && !Array.isArray(rawSort)) return rawSort;
+
+  const sortText = String(rawSort).trim();
+  if (!sortText) return { createdAt: "desc" };
+
+  const [fieldPart, directionPart] = sortText.split(":");
+  const field = (fieldPart || "createdAt").trim();
+  const direction = (directionPart || "desc").trim().toLowerCase() === "asc" ? "asc" : "desc";
+
+  return { [field]: direction };
+};
+
 const buildPagination = (query = {}) => {
   const limit = parseNumber(query._limit) || 25;
   const start = parseNumber(query._start) || 0;
-  const orderBy = query._sort || "createdAt:desc";
+  const orderBy = parseOrderBy(query._sort);
 
   return { limit, start, orderBy };
 };
@@ -73,7 +92,162 @@ const updateEntity = async (entityUid, id, data) => {
   });
 };
 
+const sanitizeAuditDetails = (value) => {
+  try {
+    if (!value || typeof value !== "object") return {};
+    const cloned = JSON.parse(JSON.stringify(value));
+    if (cloned.password) cloned.password = "[REDACTED]";
+    if (cloned.token) cloned.token = "[REDACTED]";
+    if (cloned.authorization) cloned.authorization = "[REDACTED]";
+    return cloned;
+  } catch (err) {
+    return {};
+  }
+};
+
+const createLocalMediaFromBase64 = async ({ buffer, fileName, mimeType }) => {
+  const uploadsDir = path.join(strapi.dirs.app.root, "public", "uploads");
+  await fs.mkdir(uploadsDir, { recursive: true });
+
+  const safeBaseName = path
+    .basename(fileName, path.extname(fileName))
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "") || "logement";
+  const ext = path.extname(fileName) || ".png";
+  const hash = `${safeBaseName}_${crypto.randomBytes(8).toString("hex")}`;
+  const storedFileName = `${hash}${ext}`;
+  const storedPath = path.join(uploadsDir, storedFileName);
+
+  await fs.writeFile(storedPath, buffer);
+
+  const now = new Date();
+  const fileRecord = {
+    document_id: crypto.randomUUID(),
+    name: fileName,
+    hash,
+    ext,
+    mime: mimeType,
+    size: Number((buffer.length / 1000).toFixed(2)),
+    url: `/uploads/${storedFileName}`,
+    provider: "local",
+    folder_path: "/",
+    created_at: now,
+    updated_at: now,
+    published_at: now,
+  };
+
+  const insertResult = await strapi.db.connection("files").insert(fileRecord);
+  const fileId = Array.isArray(insertResult) ? insertResult[0] : insertResult;
+  return Number(fileId);
+};
+
+const attachMediaFiles = async ({ fileIds, relatedId, relatedType, field }) => {
+  if (!fileIds.length) return;
+
+  for (let index = 0; index < fileIds.length; index += 1) {
+    await strapi.db.connection("files_related_mph").insert({
+      file_id: Number(fileIds[index]),
+      related_id: Number(relatedId),
+      related_type: relatedType,
+      field,
+      order: index + 1,
+    });
+  }
+};
+
+const uploadLogementImagesFromBase64 = async (logementId, imagesBase64) => {
+  if (!Array.isArray(imagesBase64) || !imagesBase64.length) {
+    return [];
+  }
+
+  const fileIds = [];
+
+  for (const image of imagesBase64) {
+    const imageBase64 = String(image?.imageBase64 || "").trim();
+    if (!imageBase64) continue;
+
+    const fileName = String(image?.fileName || "logement.png").trim() || "logement.png";
+    const mimeType = String(image?.mimeType || "image/png").trim() || "image/png";
+    const cleanedBase64 = imageBase64.replace(/^data:[^;]+;base64,/, "");
+    const buffer = Buffer.from(cleanedBase64, "base64");
+    if (!buffer.length) continue;
+
+    const fileId = await createLocalMediaFromBase64({ buffer, fileName, mimeType });
+    fileIds.push(fileId);
+  }
+
+  await attachMediaFiles({
+    fileIds,
+    relatedId: logementId,
+    relatedType: LOGEMENT_ENTITY,
+    field: "images",
+  });
+
+  return fileIds;
+};
+
 module.exports = {
+  async logAdminAction({
+    adminUserId,
+    action,
+    targetType,
+    targetId,
+    status = "success",
+    ipAddress = null,
+    userAgent = null,
+    details = {},
+  }) {
+    try {
+      if (!adminUserId || !action) return null;
+
+      return await strapi.entityService.create(ADMIN_LOG_ENTITY, {
+        data: {
+          adminUser: Number(adminUserId),
+          action: String(action),
+          targetType: targetType ? String(targetType) : null,
+          targetId: targetId !== undefined && targetId !== null ? String(targetId) : null,
+          status: status === "failed" ? "failed" : "success",
+          ipAddress: ipAddress ? String(ipAddress).slice(0, 120) : null,
+          userAgent: userAgent ? String(userAgent).slice(0, 350) : null,
+          details: sanitizeAuditDetails(details),
+        },
+      });
+    } catch (err) {
+      strapi.log.warn("Impossible d'enregistrer un admin-log", {
+        message: err?.message,
+        action,
+        targetType,
+        targetId,
+      });
+      return null;
+    }
+  },
+
+  async getAuditLogs(query = {}) {
+    const { limit, start, orderBy } = buildPagination(query);
+    const where = {};
+
+    if (query.status) where.status = String(query.status);
+    if (query.action) where.action = { $containsi: String(query.action) };
+    if (query.targetType) where.targetType = String(query.targetType);
+    if (query.adminUser) where.adminUser = Number(query.adminUser);
+
+    const total = await strapi.db.query(ADMIN_LOG_ENTITY).count({ where });
+    const data = await strapi.db.query(ADMIN_LOG_ENTITY).findMany({
+      where,
+      orderBy,
+      limit,
+      offset: start,
+      populate: {
+        adminUser: {
+          fields: ["id", "username", "email", "user_role"],
+        },
+      },
+    });
+
+    return { data, meta: buildMeta(total, start, limit) };
+  },
+
   async getStats() {
     const [
       studentCount,
@@ -249,24 +423,74 @@ module.exports = {
     return user;
   },
 
-  async deleteUser(userId) {
-    const user = await strapi.db.query(USER_ENTITY).findOne({ where: { id: Number(userId) } });
+  async deleteUser(userId, options = {}) {
+    const targetUserId = Number(userId);
+    const actorUserId = Number(options?.actorUserId || 0);
+
+    const user = await strapi.db.query(USER_ENTITY).findOne({ where: { id: targetUserId } });
 
     if (!user) {
       throw new Error("Utilisateur introuvable");
     }
 
-    const student = await strapi.db.query(ETUDIANT_ENTITY).findOne({ where: { user: Number(userId) } });
+    if (actorUserId > 0 && actorUserId === targetUserId) {
+      throw new Error("Suppression de votre propre compte admin interdite");
+    }
+
+    if (user.user_role === "admin") {
+      const adminCount = await strapi.db.query(USER_ENTITY).count({
+        where: { user_role: "admin" },
+      });
+      if (adminCount <= 1) {
+        throw new Error("Impossible de supprimer le dernier compte administrateur");
+      }
+    }
+
+    const student = await strapi.db.query(ETUDIANT_ENTITY).findOne({ where: { user: targetUserId } });
+    const ownerProfile = await strapi.db.query(OWNER_ENTITY).findOne({ where: { user: targetUserId } });
+
+    await strapi.db.query(FAVORITE_ENTITY).deleteMany({ where: { user: targetUserId } }).catch(() => {});
+    await strapi.db.query(NOTIFICATION_ENTITY).deleteMany({ where: { user: targetUserId } }).catch(() => {});
+    await strapi.db.query(REPORT_ENTITY).deleteMany({ where: { reported_by: targetUserId } }).catch(() => {});
+    await strapi.db.query(REPORT_ENTITY).deleteMany({ where: { reported_user: targetUserId } }).catch(() => {});
+    await strapi.db.query(MESSAGE_ENTITY).deleteMany({ where: { sender: targetUserId } }).catch(() => {});
+    await strapi.db.query(REVIEW_ENTITY).deleteMany({ where: { users_permissions_user: targetUserId } }).catch(() => {});
+    await strapi.db.query(REVIEW_ENTITY).deleteMany({ where: { reviewedUser: targetUserId } }).catch(() => {});
+
+    const userConversations = await strapi.db.query(CONVERSATION_ENTITY).findMany({
+      where: {
+        $or: [{ student: targetUserId }, { owner: targetUserId }],
+      },
+      select: ["id"],
+    });
+
+    const conversationIds = userConversations.map((item) => Number(item.id)).filter(Boolean);
+    if (conversationIds.length) {
+      for (const conversationId of conversationIds) {
+        await strapi.db.query(MESSAGE_ENTITY).deleteMany({
+          where: { conversation: conversationId },
+        }).catch(() => {});
+      }
+      await strapi.db.query(CONVERSATION_ENTITY).deleteMany({
+        where: { id: { $in: conversationIds } },
+      }).catch(() => {});
+    }
+
     if (student) {
+      await strapi.db.query(COLOCATION_ENTITY).deleteMany({ where: { requester: student.id } }).catch(() => {});
+      await strapi.db.query(COLOCATION_ENTITY).deleteMany({ where: { receiver: student.id } }).catch(() => {});
+      await strapi.db.query(RESERVATION_ENTITY).deleteMany({ where: { student: student.id } }).catch(() => {});
+      await strapi.db.query(REVIEW_ENTITY).deleteMany({ where: { etudiant: student.id } }).catch(() => {});
       await strapi.entityService.delete(ETUDIANT_ENTITY, student.id);
     }
 
-    const ownerProfile = await strapi.db.query(OWNER_ENTITY).findOne({ where: { user: Number(userId) } });
     if (ownerProfile) {
+      await strapi.db.query(PUBLICATION_ENTITY).deleteMany({ where: { owner: ownerProfile.id } }).catch(() => {});
+      await strapi.db.query(LOGEMENT_ENTITY).deleteMany({ where: { owner: ownerProfile.id } }).catch(() => {});
       await strapi.entityService.delete(OWNER_ENTITY, ownerProfile.id);
     }
 
-    return await strapi.entityService.delete(USER_ENTITY, Number(userId));
+    return await strapi.entityService.delete(USER_ENTITY, targetUserId);
   },
 
   async setUserBlocked(userId, blocked) {
@@ -347,6 +571,69 @@ module.exports = {
     }
 
     return logement;
+  },
+
+  async createLogement(data) {
+    const payload = filterDataByAttributes(LOGEMENT_ENTITY, data || {});
+
+    if (!payload.title || String(payload.title).trim() === "") {
+      throw new Error("Le titre est obligatoire");
+    }
+
+    if (payload.price === undefined || payload.price === null || payload.price === "") {
+      throw new Error("Le prix est obligatoire");
+    }
+
+    const parsedPrice = Number(payload.price);
+    if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
+      throw new Error("Le prix doit être un nombre positif");
+    }
+    payload.price = parsedPrice;
+
+    if (!payload.city || String(payload.city).trim() === "") {
+      throw new Error("La ville est obligatoire");
+    }
+
+    if (!payload.location || String(payload.location).trim() === "") {
+      payload.location = payload.city;
+    }
+
+    if (!payload.details || String(payload.details).trim() === "") {
+      payload.details = "appartement";
+    }
+
+    payload.moderationStatus = payload.moderationStatus || "approved";
+
+    const ownerIdFromPayload = Number(data?.owner || data?.ownerId || 0);
+    const ownerUserId = Number(data?.ownerUserId || 0);
+
+    if (ownerIdFromPayload > 0) {
+      payload.owner = ownerIdFromPayload;
+    } else if (ownerUserId > 0) {
+      const ownerProfile = await strapi.db.query(OWNER_ENTITY).findOne({
+        where: { user: ownerUserId },
+      });
+      if (!ownerProfile) {
+        throw new Error("Owner introuvable pour ownerUserId fourni");
+      }
+      payload.owner = ownerProfile.id;
+    }
+
+    const created = await strapi.entityService.create(LOGEMENT_ENTITY, {
+      data: payload,
+    });
+
+    await uploadLogementImagesFromBase64(created.id, data?.imagesBase64);
+
+    return await strapi.db.query(LOGEMENT_ENTITY).findOne({
+      where: { id: created.id },
+      populate: {
+        owner: { populate: ["user"] },
+        images: true,
+        reviews: true,
+        reservations: true,
+      },
+    });
   },
 
   async updateLogement(logementId, data) {

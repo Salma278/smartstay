@@ -10,11 +10,13 @@ import '../navigation/navigator_screen.dart';
 class SavedPage extends StatelessWidget {
   final List<Property> produits;
   final Future<void> Function(Property) onFavoriteTap;
+  final Future<void> Function(Property property)? onPropertyOpened;
 
   const SavedPage({
     super.key,
     required this.produits,
     required this.onFavoriteTap,
+    this.onPropertyOpened,
   });
 
   @override
@@ -52,7 +54,7 @@ class SavedPage extends StatelessWidget {
                               crossAxisCount: 2,
                               crossAxisSpacing: 14,
                               mainAxisSpacing: 16,
-                              childAspectRatio: 0.63,
+                              childAspectRatio: 1.02,
                             ),
                         itemBuilder: (context, index) {
                           final property = savedProperties[index];
@@ -62,6 +64,7 @@ class SavedPage extends StatelessWidget {
                             primaryColor: AppColors.primary,
                             onFavoriteTap: () => onFavoriteTap(property),
                             onTap: () {
+                              onPropertyOpened?.call(property);
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(

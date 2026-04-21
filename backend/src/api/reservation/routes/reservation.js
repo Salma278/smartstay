@@ -94,6 +94,15 @@ module.exports = {
     },
     {
       method: "PUT",
+      path: "/reservations/:id/owner-cancel",
+      handler: "reservation.ownerCancel",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isOwner"],
+      },
+    },
+    {
+      method: "PUT",
       path: "/reservations/:id/complete",
       handler: "reservation.complete",
       config: {

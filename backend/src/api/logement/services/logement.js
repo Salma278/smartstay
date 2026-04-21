@@ -287,6 +287,19 @@ const getLogementOwnedByUser = async (userId, logementId) => {
   return { owner, logement };
 };
 
+const normalizeFilterDate = (value, label) => {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return null;
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`${label} invalide.`);
+  }
+
+  return date.toISOString().slice(0, 10);
+};
+
 module.exports = {
   async find(params = {}) {
     const {
@@ -297,6 +310,8 @@ module.exports = {
       maxPrice,
       rooms,
       availableNow,
+      startDate,
+      endDate,
       sortBy,
       sortOrder,
       page = 1,
@@ -309,6 +324,11 @@ module.exports = {
       lng,
       radius,
       owner,
+      roommateCount,
+      maxDistance,
+      preferredGender,
+      smokingAllowed,
+      amenities,
     } = params;
 
     const where = {};
@@ -401,6 +421,50 @@ module.exports = {
       });
     }
 
+    if (roommateCount !== undefined && roommateCount !== "") {
+      const parsedRoommateCount = Number(roommateCount);
+
+      if (Number.isNaN(parsedRoommateCount) || parsedRoommateCount < 0) {
+        throw new Error("roommateCount invalide.");
+      }
+
+      andFilters.push({
+        roommateCount: { $gte: parsedRoommateCount },
+      });
+    }
+
+    if (maxDistance !== undefined && maxDistance !== "") {
+      const parsedMaxDistance = Number(maxDistance);
+
+      if (Number.isNaN(parsedMaxDistance) || parsedMaxDistance < 0) {
+        throw new Error("maxDistance invalide.");
+      }
+
+      andFilters.push({
+        campusDistanceKm: { $lte: parsedMaxDistance },
+      });
+    }
+
+    if (
+      preferredGender !== undefined &&
+      preferredGender !== "" &&
+      preferredGender !== "any"
+    ) {
+      if (!["male", "female"].includes(String(preferredGender))) {
+        throw new Error("preferredGender invalide.");
+      }
+
+      andFilters.push({
+        preferredGender,
+      });
+    }
+
+    if (smokingAllowed === "true" || smokingAllowed === "false") {
+      andFilters.push({
+        smokingAllowed: smokingAllowed === "true",
+      });
+    }
+
     if (availableNow === "true") {
       const today = new Date().toISOString().split("T")[0];
 
@@ -411,6 +475,35 @@ module.exports = {
       andFilters.push({
         $or: [
           { availableTo: { $gte: today } },
+          { availableTo: { $null: true } },
+        ],
+      });
+    }
+
+    const normalizedStartDate = normalizeFilterDate(startDate, "startDate");
+    const normalizedEndDate = normalizeFilterDate(endDate, "endDate");
+
+    if (
+      normalizedStartDate !== null &&
+      normalizedEndDate !== null &&
+      normalizedStartDate > normalizedEndDate
+    ) {
+      throw new Error("startDate ne doit pas dépasser endDate.");
+    }
+
+    if (normalizedStartDate !== null) {
+      andFilters.push({
+        $or: [
+          { availableFrom: { $lte: normalizedStartDate } },
+          { availableFrom: { $null: true } },
+        ],
+      });
+    }
+
+    if (normalizedEndDate !== null) {
+      andFilters.push({
+        $or: [
+          { availableTo: { $gte: normalizedEndDate } },
           { availableTo: { $null: true } },
         ],
       });
@@ -476,6 +569,38 @@ module.exports = {
 
     if (andFilters.length > 0) {
       where.$and = andFilters;
+    }
+
+    if (normalizedStartDate !== null || normalizedEndDate !== null) {
+      const reservationWhere = {
+        status: "accepted",
+      };
+
+      if (normalizedStartDate !== null && normalizedEndDate !== null) {
+        reservationWhere.startDate = { $lte: normalizedEndDate };
+        reservationWhere.endDate = { $gte: normalizedStartDate };
+      } else if (normalizedStartDate !== null) {
+        reservationWhere.endDate = { $gte: normalizedStartDate };
+      } else if (normalizedEndDate !== null) {
+        reservationWhere.startDate = { $lte: normalizedEndDate };
+      }
+
+      const conflictingReservations = await strapi.db
+        .query("api::reservation.reservation")
+        .findMany({
+          where: reservationWhere,
+          populate: ["logement"],
+        });
+
+      const conflictingLogementIds = conflictingReservations
+        .map((reservation) => Number(reservation?.logement?.id || reservation?.logement))
+        .filter((id) => !Number.isNaN(id) && id > 0);
+
+      if (conflictingLogementIds.length > 0) {
+        andFilters.push({
+          id: { $notIn: [...new Set(conflictingLogementIds)] },
+        });
+      }
     }
 
     const allowedSortFields = [
@@ -591,14 +716,29 @@ module.exports = {
       ? resultatLogements.slice(start, start + safePageSize)
       : resultatLogements;
 
+    const amenitiesList = String(amenities || "")
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean);
+
+    const filteredByAmenities = amenitiesList.length
+      ? paginatedLogements.filter((logement) => {
+          const logementAmenities = Array.isArray(logement.amenities)
+            ? logement.amenities.map((item) => String(item).toLowerCase())
+            : [];
+
+          return amenitiesList.every((item) => logementAmenities.includes(item));
+        })
+      : paginatedLogements;
+
     return {
-      data: paginatedLogements,
+      data: filteredByAmenities,
       meta: {
         pagination: {
           page: safePage,
           pageSize: safePageSize,
-          pageCount: Math.ceil(total / safePageSize),
-          total,
+          pageCount: Math.ceil((amenitiesList.length ? filteredByAmenities.length : total) / safePageSize),
+          total: amenitiesList.length ? filteredByAmenities.length : total,
         },
       },
     };

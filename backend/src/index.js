@@ -3,8 +3,17 @@
 module.exports = {
   async bootstrap({ strapi }) {
     try {
-      const adminEmail = "admin@gmail.com";
-      const adminPassword = "admin1234";
+      const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+      const adminPassword = (process.env.ADMIN_PASSWORD || "").trim();
+      const shouldResetPassword =
+        String(process.env.ADMIN_RESET_PASSWORD_ON_BOOT || "false").toLowerCase() === "true";
+
+      if (!adminEmail || !adminPassword) {
+        strapi.log.warn(
+          "Bootstrap admin ignoré: ADMIN_EMAIL et ADMIN_PASSWORD doivent être définis."
+        );
+        return;
+      }
 
       const existingAdmin = await strapi.db
         .query("plugin::users-permissions.user")
@@ -24,21 +33,24 @@ module.exports = {
       }
 
       if (existingAdmin) {
-        await strapi.plugins["users-permissions"].services.user.edit(
-          existingAdmin.id,
-          {
-            username: "admin",
-            email: adminEmail.toLowerCase(),
-            password: adminPassword,
-            confirmed: true,
-            blocked: false,
-            user_role: "admin",
-            role: authenticatedRole.id,
-          }
-        );
+        const updatePayload = {
+          username: existingAdmin.username || "admin",
+          email: adminEmail,
+          confirmed: true,
+          blocked: false,
+          user_role: "admin",
+          role: authenticatedRole.id,
+        };
+        if (shouldResetPassword) {
+          updatePayload.password = adminPassword;
+        }
+
+        await strapi.plugins["users-permissions"].services.user.edit(existingAdmin.id, updatePayload);
 
         strapi.log.info(
-          "Compte admin API déjà existant, mis à jour avec mot de passe réinitialisé"
+          shouldResetPassword
+            ? "Compte admin API existant mis à jour (mot de passe réinitialisé)"
+            : "Compte admin API existant vérifié/mis à jour (mot de passe inchangé)"
         );
         return;
       }
@@ -46,7 +58,7 @@ module.exports = {
       const adminUser =
         await strapi.plugins["users-permissions"].services.user.add({
           username: "admin",
-          email: adminEmail.toLowerCase(),
+          email: adminEmail,
           password: adminPassword,
           role: authenticatedRole.id,
           confirmed: true,

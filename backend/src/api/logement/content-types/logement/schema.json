@@ -45,6 +45,9 @@
     "city": {
       "type": "string"
     },
+    "campusDistanceKm": {
+      "type": "decimal"
+    },
     "availableFrom": {
       "type": "date"
     },
@@ -85,6 +88,9 @@
       "enum": ["male", "female", "any"],
       "default": "any"
     },
+    "roommateCount": {
+      "type": "integer"
+    },
     "smokingAllowed": {
       "type": "boolean",
       "default": false
@@ -99,6 +105,12 @@
     },
     "durationPreference": {
       "type": "string"
+    },
+    "amenities": {
+      "type": "json"
+    },
+    "houseRules": {
+      "type": "json"
     },
     "availableNow": {
       "type": "boolean",

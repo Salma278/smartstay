@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:smartstay/core/constants/app_color.dart';
+import 'package:smartstay/core/utils/error_formatter.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/views/chat/api_chat_repository.dart';
 import 'package:smartstay/views/chat/message_page.dart';
@@ -7,6 +11,7 @@ import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/reservations/api_reservation_repository.dart';
 import 'package:smartstay/widgets/cards/facility_chip.dart';
 import 'package:smartstay/widgets/cards/property_ui_constants.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class DetailsPage extends StatefulWidget {
   const DetailsPage({super.key, required this.property});
@@ -225,9 +230,7 @@ class _DetailsPageState extends State<DetailsPage> {
       if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            error.toString().replaceFirst('Exception: ', ''),
-          ),
+          content: Text(ErrorFormatter.message(error)),
         ),
       );
     }
@@ -450,6 +453,14 @@ class _DetailsPageState extends State<DetailsPage> {
                     ),
                   ],
                   const SizedBox(height: 24),
+                  _AvailabilityCard(property: property),
+                  if (property.latitude != null && property.longitude != null) ...[
+                    const SizedBox(height: 18),
+                    _PropertyLocationMapCard(property: property),
+                  ],
+                  const SizedBox(height: 18),
+                  _ReservationJourneyCard(isOwnerSession: _isOwnerSession),
+                  const SizedBox(height: 24),
                   _PropertyReviewsSection(
                     logementId: property.logementId,
                     fallbackAverageRating: _displayRating,
@@ -462,68 +473,495 @@ class _DetailsPageState extends State<DetailsPage> {
                   ),
                   if (!_isOwnerSession) ...[
                     const SizedBox(height: 28),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _openConversation(context),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(56),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
+                    _ReservationActionPanel(
+                      property: property,
+                      onContact: () => _openConversation(context),
+                      onReserve: () async {
+                        final created = await showModalBottomSheet<bool>(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.white,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(28),
                             ),
-                            icon: const Icon(Icons.chat_bubble_outline_rounded),
-                            label: const Text('Contacter'),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () async {
-                              final created = await showModalBottomSheet<bool>(
-                                context: context,
-                                isScrollControlled: true,
-                                backgroundColor: Colors.white,
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(28),
-                                  ),
-                                ),
-                                builder: (_) => _ReservationSheet(property: property),
-                              );
+                          builder: (_) => _ReservationSheet(property: property),
+                        );
 
-                              if (created == true && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Demande envoyée avec succès'),
-                                  ),
-                                );
-                              }
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: PropertyUiConstants.primaryColor,
-                              minimumSize: const Size.fromHeight(56),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
+                        if (created == true && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Demande envoyée avec succès'),
                             ),
-                            child: const Text(
-                              'Réserver',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                          );
+                        }
+                      },
                     ),
                   ],
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AvailabilityCard extends StatelessWidget {
+  const _AvailabilityCard({required this.property});
+
+  final Property property;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAvailableNow = property.availableNow;
+    final accent = isAvailableNow
+        ? const Color(0xFF16A34A)
+        : PropertyUiConstants.primaryColor;
+    final title = isAvailableNow
+        ? 'Disponible maintenant'
+        : property.availableFrom?.trim().isNotEmpty == true
+        ? 'Disponible à partir du ${_formatDate(property.availableFrom!)}'
+        : 'Disponibilité à confirmer';
+
+    final subtitle = property.availableTo?.trim().isNotEmpty == true
+        ? 'Fin de disponibilité estimée: ${_formatDate(property.availableTo!)}'
+        : 'Aucune date de fin renseignée pour le moment.';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 44,
+            width: 44,
+            decoration: BoxDecoration(
+              color: accent.withOpacity(0.10),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(
+              isAvailableNow
+                  ? Icons.check_circle_rounded
+                  : Icons.schedule_rounded,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Disponibilité',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: PropertyUiConstants.textDark,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: accent,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: PropertyUiConstants.textGrey,
+                    fontWeight: FontWeight.w600,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _formatDate(String value) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return value;
+    return '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}';
+  }
+}
+
+class _PropertyLocationMapCard extends StatelessWidget {
+  const _PropertyLocationMapCard({required this.property});
+
+  final Property property;
+
+  Future<void> _openExternalMap(BuildContext context) async {
+    final latitude = property.latitude;
+    final longitude = property.longitude;
+    if (latitude == null || longitude == null) {
+      return;
+    }
+
+    final label = Uri.encodeComponent(property.nom);
+    final googleMapsUri = Uri.parse(
+      'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude&query_place_id=$label',
+    );
+
+    if (await canLaunchUrl(googleMapsUri)) {
+      await launchUrl(googleMapsUri, mode: LaunchMode.externalApplication);
+      return;
+    }
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Impossible d’ouvrir Google Maps pour le moment.'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final latitude = property.latitude;
+    final longitude = property.longitude;
+    if (latitude == null || longitude == null) {
+      return const SizedBox.shrink();
+    }
+
+    final point = LatLng(latitude, longitude);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Localisation',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: PropertyUiConstants.textDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            (property.address ?? property.lieu).trim(),
+            style: const TextStyle(
+              color: PropertyUiConstants.textGrey,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox(
+              height: 220,
+              child: FlutterMap(
+                options: MapOptions(
+                  initialCenter: point,
+                  initialZoom: 13,
+                  interactionOptions: const InteractionOptions(
+                    flags: InteractiveFlag.drag |
+                        InteractiveFlag.pinchZoom |
+                        InteractiveFlag.doubleTapZoom,
+                  ),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'com.example.smartstay',
+                  ),
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: point,
+                        width: 82,
+                        height: 82,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: PropertyUiConstants.primaryColor,
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: PropertyUiConstants.primaryColor.withOpacity(0.26),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: Text(
+                                '${property.prix} dt',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Container(
+                              width: 16,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                color: PropertyUiConstants.primaryColor,
+                                borderRadius: const BorderRadius.only(
+                                  bottomLeft: Radius.circular(4),
+                                  bottomRight: Radius.circular(10),
+                                  topLeft: Radius.circular(10),
+                                  topRight: Radius.circular(10),
+                                ),
+                              ),
+                              transform: Matrix4.rotationZ(0.78),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: OutlinedButton.icon(
+              onPressed: () => _openExternalMap(context),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFFDCE4F7)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(
+                Icons.map_rounded,
+                color: PropertyUiConstants.primaryColor,
+              ),
+              label: const Text(
+                'Ouvrir dans Google Maps',
+                style: TextStyle(
+                  color: PropertyUiConstants.textDark,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReservationJourneyCard extends StatelessWidget {
+  const _ReservationJourneyCard({required this.isOwnerSession});
+
+  final bool isOwnerSession;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isOwnerSession) {
+      return const SizedBox.shrink();
+    }
+
+    final steps = [
+      ('1', 'Choisis', 'Sélectionne une visite ou une période de séjour'),
+      ('2', 'Envoie', 'Ajoute un message clair au propriétaire'),
+      ('3', 'Réponse', 'Le propriétaire accepte ou refuse depuis son espace'),
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FBFF),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFDCE7FF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Comment ça marche',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: PropertyUiConstants.textDark,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...steps.map(
+            (step) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: 30,
+                    width: 30,
+                    decoration: BoxDecoration(
+                      color: PropertyUiConstants.primaryColor,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      step.$1,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          step.$2,
+                          style: const TextStyle(
+                            color: PropertyUiConstants.textDark,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          step.$3,
+                          style: const TextStyle(
+                            color: PropertyUiConstants.textGrey,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReservationActionPanel extends StatelessWidget {
+  const _ReservationActionPanel({
+    required this.property,
+    required this.onContact,
+    required this.onReserve,
+  });
+
+  final Property property;
+  final VoidCallback onContact;
+  final Future<void> Function() onReserve;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Passer à l’action',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: PropertyUiConstants.textDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Ce logement est proposé à ${property.prix} dt. Tu peux d’abord contacter le propriétaire, ou envoyer directement une demande de visite ou de réservation.',
+            style: const TextStyle(
+              color: PropertyUiConstants.textGrey,
+              fontWeight: FontWeight.w600,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onContact,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded),
+                  label: const Text('Contacter'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: onReserve,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: PropertyUiConstants.primaryColor,
+                    minimumSize: const Size.fromHeight(56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  icon: const Icon(Icons.event_available_rounded, color: Colors.white),
+                  label: const Text(
+                    'Réserver',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -700,7 +1138,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     } finally {
       commentController.dispose();
@@ -759,7 +1197,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  snapshot.error.toString().replaceFirst('Exception: ', ''),
+                  ErrorFormatter.message(snapshot.error),
                   style: const TextStyle(
                     color: PropertyUiConstants.textGrey,
                     fontWeight: FontWeight.w500,
@@ -1511,7 +1949,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
-      _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      _showMessage(ErrorFormatter.message(error));
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -1523,6 +1961,16 @@ class _ReservationSheetState extends State<_ReservationSheet> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
+  }
+
+  int? get _bookingDurationInDays {
+    if (_startDate == null || _endDate == null) {
+      return null;
+    }
+
+    final start = DateTime(_startDate!.year, _startDate!.month, _startDate!.day);
+    final end = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
+    return end.difference(start).inDays + 1;
   }
 
   String _formatDate(DateTime date) {
@@ -1563,11 +2011,60 @@ class _ReservationSheetState extends State<_ReservationSheet> {
               child: SizedBox(width: 56, child: Divider(thickness: 4)),
             ),
             const SizedBox(height: 16),
-            Text(
-              'Réserver ${widget.property.nom}',
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFEAF1FF), Color(0xFFF8FBFF)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: const Color(0xFFD9E5FF)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Envoyer une demande',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: PropertyUiConstants.primaryColor,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.property.nom,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: PropertyUiConstants.textDark,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _ReservationInfoPill(
+                        icon: Icons.location_on_outlined,
+                        label: widget.property.lieu,
+                      ),
+                      _ReservationInfoPill(
+                        icon: Icons.payments_outlined,
+                        label: '${widget.property.prix} dt / mois',
+                      ),
+                      _ReservationInfoPill(
+                        icon: Icons.home_work_outlined,
+                        label: widget.property.type,
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 18),
@@ -1582,12 +2079,31 @@ class _ReservationSheetState extends State<_ReservationSheet> {
               },
             ),
             const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Text(
+                _type == 'visit'
+                    ? 'Choisis un créneau de visite et ajoute un court message pour te présenter au propriétaire.'
+                    : 'Indique tes dates souhaitées de séjour. Le propriétaire pourra accepter ou refuser ta demande.',
+                style: const TextStyle(
+                  color: PropertyUiConstants.textGrey,
+                  fontWeight: FontWeight.w600,
+                  height: 1.45,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
             if (_type == 'visit')
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Date de visite'),
-                subtitle: Text(_labelDate(_visitDate, includeTime: true)),
-                trailing: const Icon(Icons.calendar_today_rounded),
+              _ReservationFieldCard(
+                title: 'Date de visite',
+                value: _labelDate(_visitDate, includeTime: true),
+                icon: Icons.calendar_today_rounded,
                 onTap: () => _pickDate(
                   initialDate: _visitDate,
                   includeTime: true,
@@ -1595,42 +2111,77 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                 ),
               ),
             if (_type == 'booking') ...[
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Début de séjour'),
-                subtitle: Text(_labelDate(_startDate)),
-                trailing: const Icon(Icons.event_rounded),
+              _ReservationFieldCard(
+                title: 'Début de séjour',
+                value: _labelDate(_startDate),
+                icon: Icons.event_rounded,
                 onTap: () => _pickDate(
                   initialDate: _startDate,
                   onPicked: (value) => setState(() => _startDate = value),
                 ),
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Fin de séjour'),
-                subtitle: Text(_labelDate(_endDate)),
-                trailing: const Icon(Icons.event_available_rounded),
+              const SizedBox(height: 10),
+              _ReservationFieldCard(
+                title: 'Fin de séjour',
+                value: _labelDate(_endDate),
+                icon: Icons.event_available_rounded,
                 onTap: () => _pickDate(
                   initialDate: _endDate,
                   onPicked: (value) => setState(() => _endDate = value),
                 ),
               ),
+              if (_bookingDurationInDays != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5FF),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.timelapse_rounded,
+                        color: PropertyUiConstants.primaryColor,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Durée estimée: $_bookingDurationInDays jour(s)',
+                        style: const TextStyle(
+                          color: PropertyUiConstants.textDark,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
             const SizedBox(height: 8),
-            TextField(
-              controller: _messageController,
-              maxLines: 4,
-              decoration: InputDecoration(
-                hintText: 'Ajoute un message au propriétaire...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: TextField(
+                controller: _messageController,
+                maxLines: 5,
+                decoration: InputDecoration(
+                  hintText: _type == 'visit'
+                      ? 'Présente-toi et propose le contexte de ta visite...'
+                      : 'Présente ton besoin, ta durée souhaitée et les infos utiles pour le propriétaire...',
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.all(16),
                 ),
               ),
             ),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
-              height: 54,
+              height: 56,
               child: ElevatedButton(
                 onPressed: _isSubmitting ? null : _submit,
                 style: ElevatedButton.styleFrom(
@@ -1639,17 +2190,150 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                     borderRadius: BorderRadius.circular(18),
                   ),
                 ),
-                child: Text(
-                  _isSubmitting ? 'Envoi...' : 'Envoyer la demande',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _isSubmitting
+                          ? Icons.hourglass_top_rounded
+                          : Icons.send_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _isSubmitting
+                          ? 'Envoi en cours...'
+                          : _type == 'visit'
+                          ? 'Envoyer la demande de visite'
+                          : 'Envoyer la demande de réservation',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Le propriétaire recevra ta demande et pourra répondre depuis son espace réservation.',
+              style: TextStyle(
+                color: PropertyUiConstants.textGrey,
+                fontSize: 12.5,
+                height: 1.4,
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ReservationFieldCard extends StatelessWidget {
+  const _ReservationFieldCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String title;
+  final String value;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              height: 40,
+              width: 40,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5FF),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: PropertyUiConstants.primaryColor, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: PropertyUiConstants.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      color: PropertyUiConstants.textGrey,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: PropertyUiConstants.textGrey,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReservationInfoPill extends StatelessWidget {
+  const _ReservationInfoPill({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: PropertyUiConstants.primaryColor),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: PropertyUiConstants.textDark,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
+        ],
       ),
     );
   }

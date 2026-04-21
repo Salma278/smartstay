@@ -1,5 +1,7 @@
 "use strict";
 
+const notificationService = require("../../notification/services/notification");
+
 const CONVERSATION_ENTITY = "api::conversation.conversation";
 const MESSAGE_ENTITY = "api::message.message";
 const CONTACT_PENDING = "pending";
@@ -159,6 +161,15 @@ const normalizeParticipants = (conversation) => {
 };
 
 const createMessageRecord = async ({ conversationId, senderId, text, files = null }) => {
+  const conversation = await strapi.db.query(CONVERSATION_ENTITY).findOne({
+    where: { id: Number(conversationId) },
+    populate: ["student", "owner"],
+  });
+
+  if (!conversation) {
+    throw new Error("Conversation introuvable");
+  }
+
   const message = await strapi.entityService.create(MESSAGE_ENTITY, {
     data: {
       conversation: Number(conversationId),
@@ -198,6 +209,32 @@ const createMessageRecord = async ({ conversationId, senderId, text, files = nul
       lastMessageAt: new Date().toISOString(),
     },
   });
+
+  try {
+    const sender = await strapi.db.query("plugin::users-permissions.user").findOne({
+      where: { id: Number(senderId) },
+      select: ["id", "username", "email"],
+    });
+    const senderName = sender?.username || sender?.email || "Utilisateur";
+
+    const studentId = Number(conversation.student?.id || conversation.student || 0);
+    const ownerId = Number(conversation.owner?.id || conversation.owner || 0);
+    const recipientId = studentId === Number(senderId) ? ownerId : studentId;
+
+    if (recipientId > 0 && recipientId !== Number(senderId)) {
+      await notificationService.createNotification({
+        userId: recipientId,
+        title: "Nouveau message",
+        message: `${senderName} vous a envoyé un message.`,
+        type: "NEW_MESSAGE",
+        priority: "medium",
+        dataRefId: Number(conversationId),
+        dataRefType: "conversation",
+      });
+    }
+  } catch (error) {
+    strapi.log.warn("Notification message non envoyée", error);
+  }
 
   return await strapi.db.query(MESSAGE_ENTITY).findOne({
     where: { id: message.id },

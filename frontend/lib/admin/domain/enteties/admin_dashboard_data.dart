@@ -58,12 +58,14 @@ class AdminApprovalData {
 
 class AdminUserManagementData {
   const AdminUserManagementData({
+    required this.userId,
     required this.name,
     required this.email,
     required this.role,
     required this.status,
   });
 
+  final int userId;
   final String name;
   final String email;
   final String role;

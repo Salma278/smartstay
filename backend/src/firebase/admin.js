@@ -105,9 +105,64 @@ const writeNotification = async (notificationId, payload) => {
   return notificationRef;
 };
 
+const sendPushToTokens = async ({ tokens = [], title, body, data = {} }) => {
+  if (!Array.isArray(tokens) || !tokens.length) {
+    return { successCount: 0, failureCount: 0, invalidTokens: [] };
+  }
+
+  const db = getFirestore();
+  if (!db) {
+    return { successCount: 0, failureCount: tokens.length, invalidTokens: [] };
+  }
+
+  const messaging = admin.messaging();
+  const response = await messaging.sendEachForMulticast({
+    tokens,
+    notification: {
+      title: String(title || "SmartStay"),
+      body: String(body || ""),
+    },
+    data: Object.keys(data || {}).reduce((acc, key) => {
+      acc[key] = String(data[key] ?? "");
+      return acc;
+    }, {}),
+    android: {
+      priority: "high",
+      notification: { sound: "default" },
+    },
+    apns: {
+      payload: {
+        aps: {
+          sound: "default",
+        },
+      },
+    },
+  });
+
+  const invalidTokens = [];
+  response.responses.forEach((item, index) => {
+    if (!item.success) {
+      const code = item.error?.code || "";
+      if (
+        code.includes("registration-token-not-registered") ||
+        code.includes("invalid-argument")
+      ) {
+        invalidTokens.push(tokens[index]);
+      }
+    }
+  });
+
+  return {
+    successCount: response.successCount,
+    failureCount: response.failureCount,
+    invalidTokens,
+  };
+};
+
 module.exports = {
   admin,
   getFirestore,
   writeReservation,
   writeNotification,
+  sendPushToTokens,
 };

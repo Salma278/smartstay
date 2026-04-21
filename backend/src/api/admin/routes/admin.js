@@ -31,6 +31,15 @@ module.exports = {
     },
     {
       method: "GET",
+      path: "/admin/audit-logs",
+      handler: "admin.getAuditLogs",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "GET",
       path: "/admin/users/:id",
       handler: "admin.getUser",
       config: {
@@ -87,6 +96,15 @@ module.exports = {
       method: "GET",
       path: "/admin/logements",
       handler: "admin.getLogements",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "POST",
+      path: "/admin/logements",
+      handler: "admin.createLogement",
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isAdmin"],

@@ -65,5 +65,25 @@ module.exports = {
         policies: ["global::authMiddleware"],
       },
     },
+    {
+      method: "POST",
+      path: "/agent-ia/search",
+      handler: "agent-ia.search",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isStudent"],
+        description: "Intelligent search: parse → filter → score → explain",
+      },
+    },
+    {
+      method: "POST",
+      path: "/agent-ia/refine-search",
+      handler: "agent-ia.refineSearch",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isStudent"],
+        description: "Refine search by relaxing criteria",
+      },
+    },
   ],
 };

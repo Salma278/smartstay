@@ -1,10 +1,17 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/utils/error_formatter.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 import 'package:smartstay/core/utils/image_picker_service.dart';
 import 'package:smartstay/core/utils/picked_image_data.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/views/chat/api_chat_repository.dart';
+import 'package:smartstay/views/chat/api_notification_repository.dart';
 import 'package:smartstay/views/chat/chat_models.dart';
+import 'package:smartstay/views/chat/notifications_inbox_page.dart';
 import 'package:smartstay/views/chat/public_profile_page.dart';
 import 'package:smartstay/views/home/api_property_repository.dart';
 import 'package:smartstay/views/home/property_details_page.dart';
@@ -12,7 +19,12 @@ import 'package:smartstay/views/home/property_details_page.dart';
 import '../navigation/navigator_screen.dart';
 
 class MessagePage extends StatefulWidget {
-  const MessagePage({super.key});
+  const MessagePage({
+    super.key,
+    this.onOpenAssistant,
+  });
+
+  final Future<void> Function()? onOpenAssistant;
 
   @override
   State<MessagePage> createState() => _MessagePageState();
@@ -20,6 +32,8 @@ class MessagePage extends StatefulWidget {
 
 class _MessagePageState extends State<MessagePage> {
   final ApiChatRepository _chatRepository = ApiChatRepository();
+  final ApiNotificationRepository _notificationRepository =
+      ApiNotificationRepository();
   final ApiAuthRepository _authRepository = ApiAuthRepository();
   final TextEditingController _searchController = TextEditingController();
 
@@ -27,18 +41,27 @@ class _MessagePageState extends State<MessagePage> {
   String? _errorMessage;
   String _selectedTab = 'All';
   int? _currentUserId;
+  int _notificationUnreadCount = 0;
   List<ChatConversationSummary> _conversations = const [];
+  Timer? _refreshTimer;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _realtimeNotificationSub;
 
   @override
   void initState() {
     super.initState();
     _loadSession();
     _loadConversations();
+    _loadNotificationUnreadCount();
+    _attachRealtimeNotificationListener();
+    _startRealtimeRefresh();
     _searchController.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
+    _realtimeNotificationSub?.cancel();
+    _refreshTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -49,26 +72,69 @@ class _MessagePageState extends State<MessagePage> {
     setState(() => _currentUserId = session?.userId);
   }
 
-  Future<void> _loadConversations() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _loadConversations({bool withLoader = true}) async {
+    if (withLoader) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     try {
       final data = await _chatRepository.fetchConversations();
       if (!mounted) return;
-      setState(() => _conversations = data);
+      setState(() {
+        _conversations = data;
+        _errorMessage = null;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+        _errorMessage = ErrorFormatter.message(error);
       });
     } finally {
-      if (mounted) {
+      if (mounted && withLoader) {
         setState(() => _isLoading = false);
       }
+      _loadNotificationUnreadCount();
     }
+  }
+
+  Future<void> _loadNotificationUnreadCount() async {
+    try {
+      final count = await _notificationRepository.unreadCount();
+      if (!mounted) return;
+      setState(() => _notificationUnreadCount = count);
+    } catch (_) {}
+  }
+
+  void _startRealtimeRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) async {
+      if (!mounted) return;
+      await _loadConversations(withLoader: false);
+      await _loadNotificationUnreadCount();
+    });
+  }
+
+  Future<void> _attachRealtimeNotificationListener() async {
+    try {
+      if (Firebase.apps.isEmpty) return;
+      final session = await _authRepository.getSavedSession();
+      final userId = session?.userId;
+      if (userId == null || userId <= 0) return;
+
+      await _realtimeNotificationSub?.cancel();
+      _realtimeNotificationSub = FirebaseFirestore.instance
+          .collection('notifications')
+          .where('recipientId', isEqualTo: '$userId')
+          .snapshots()
+          .listen((_) async {
+        if (!mounted) return;
+        await _loadConversations(withLoader: false);
+        await _loadNotificationUnreadCount();
+      });
+    } catch (_) {}
   }
 
   List<ChatConversationSummary> get _filteredConversations {
@@ -227,18 +293,84 @@ class _MessagePageState extends State<MessagePage> {
             ),
           ),
           const Spacer(),
-          _iconBox(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: _loadConversations,
-              child: const Center(
-                child: Icon(
-                  Icons.refresh_rounded,
-                  color: AppColors.textDark,
-                  size: 22,
+          Row(
+            children: [
+              if (widget.onOpenAssistant != null) ...[
+                _iconBox(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () async => await widget.onOpenAssistant!.call(),
+                    child: const Center(
+                      child: Icon(
+                        Icons.smart_toy_outlined,
+                        color: AppColors.textDark,
+                        size: 22,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              _iconBox(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const NotificationsInboxPage(),
+                      ),
+                    );
+                    await _loadNotificationUnreadCount();
+                  },
+                  child: Center(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        const Icon(
+                          Icons.notifications_rounded,
+                          color: AppColors.textDark,
+                          size: 22,
+                        ),
+                        if (_notificationUnreadCount > 0)
+                          Positioned(
+                            right: -6,
+                            top: -6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                _notificationUnreadCount > 99 ? '99+' : '$_notificationUnreadCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 10),
+              _iconBox(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _loadConversations,
+                  child: const Center(
+                    child: Icon(
+                      Icons.refresh_rounded,
+                      color: AppColors.textDark,
+                      size: 22,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -485,7 +617,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+        _errorMessage = ErrorFormatter.message(error);
       });
     } finally {
       if (mounted) {
@@ -527,7 +659,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     } finally {
       if (mounted) {
@@ -595,7 +727,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     }
   }
@@ -613,7 +745,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     }
   }
@@ -746,7 +878,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     }
   }
@@ -770,35 +902,45 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
                     onTap: () => Navigator.pop(context),
                   ),
                   const SizedBox(width: 12),
-                  _Avatar(
-                    imageUrl: chat.avatarUrl,
-                    name: chat.displayName,
-                    size: 48,
-                    radius: 16,
-                  ),
-                  const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          chat.displayName,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textDark,
+                    child: GestureDetector(
+                      onTap: _openOtherProfile,
+                      behavior: HitTestBehavior.opaque,
+                      child: Row(
+                        children: [
+                          _Avatar(
+                            imageUrl: chat.avatarUrl,
+                            name: chat.displayName,
+                            size: 48,
+                            radius: 16,
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          chat.roleLabel,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textGrey,
-                            fontWeight: FontWeight.w600,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  chat.displayName,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  chat.roleLabel,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textGrey,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   _circleIcon(

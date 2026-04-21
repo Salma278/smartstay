@@ -11,6 +11,96 @@ class ApiAdminDashboardRepository {
     : _authRepository = authRepository ?? ApiAuthRepository();
 
   final ApiAuthRepository _authRepository;
+  static const Set<int> _fallbackRetryStatus = {404, 405};
+
+  Future<http.Response> _getWithFallback({
+    required String token,
+    required List<String> paths,
+    Map<String, String>? queryParameters,
+  }) async {
+    http.Response? lastResponse;
+    for (final path in paths) {
+      final uri = Uri.parse(
+        AppSetting.apiUrl(path),
+      ).replace(queryParameters: queryParameters);
+      final response = await http.get(uri, headers: _headers(token: token));
+      lastResponse = response;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response;
+      }
+      if (!_fallbackRetryStatus.contains(response.statusCode)) {
+        return response;
+      }
+    }
+    return lastResponse!;
+  }
+
+  Future<http.Response> _postWithFallback({
+    required String token,
+    required List<String> paths,
+    required Map<String, dynamic> body,
+  }) async {
+    http.Response? lastResponse;
+    for (final path in paths) {
+      final response = await http.post(
+        Uri.parse(AppSetting.apiUrl(path)),
+        headers: _headers(token: token),
+        body: jsonEncode(body),
+      );
+      lastResponse = response;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response;
+      }
+      if (!_fallbackRetryStatus.contains(response.statusCode)) {
+        return response;
+      }
+    }
+    return lastResponse!;
+  }
+
+  Future<http.Response> _putWithFallback({
+    required String token,
+    required List<String> paths,
+    required Map<String, dynamic> body,
+  }) async {
+    http.Response? lastResponse;
+    for (final path in paths) {
+      final response = await http.put(
+        Uri.parse(AppSetting.apiUrl(path)),
+        headers: _headers(token: token),
+        body: jsonEncode(body),
+      );
+      lastResponse = response;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response;
+      }
+      if (!_fallbackRetryStatus.contains(response.statusCode)) {
+        return response;
+      }
+    }
+    return lastResponse!;
+  }
+
+  Future<http.Response> _deleteWithFallback({
+    required String token,
+    required List<String> paths,
+  }) async {
+    http.Response? lastResponse;
+    for (final path in paths) {
+      final response = await http.delete(
+        Uri.parse(AppSetting.apiUrl(path)),
+        headers: _headers(token: token),
+      );
+      lastResponse = response;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response;
+      }
+      if (!_fallbackRetryStatus.contains(response.statusCode)) {
+        return response;
+      }
+    }
+    return lastResponse!;
+  }
 
   Future<String> _getAdminToken() async {
     final savedSession = await _authRepository.getSavedSession();
@@ -29,9 +119,9 @@ class ApiAdminDashboardRepository {
   Future<AdminDashboardData> fetchDashboardData() async {
     final token = await _getAdminToken();
 
-    final response = await http.get(
-      Uri.parse(AppSetting.apiUrl('/admin/dashboard')),
-      headers: _headers(token: token),
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/dashboard'],
     );
 
     final body = _decodeBody(response);
@@ -56,30 +146,52 @@ class ApiAdminDashboardRepository {
             ) /
             recentLogements.length;
 
+    final usesCompactDashboard =
+        data.containsKey('usersCount') || data.containsKey('listingsCount');
+    final fallbackRecentLogements = usesCompactDashboard
+        ? await _fetchLatestProperties(token)
+        : recentLogements;
+
     return AdminDashboardData(
-      totalProperties: _parseInt(data['logementCount']),
-      totalFavorites: _parseInt(data['favoriteCount']),
-      totalApproved: _parseInt(data['approvedLogementCount']).clamp(
+      totalProperties: usesCompactDashboard
+          ? _parseInt(data['listingsCount'])
+          : _parseInt(data['logementCount']),
+      totalFavorites: usesCompactDashboard
+          ? 0
+          : _parseInt(data['favoriteCount']),
+      totalApproved: usesCompactDashboard
+          ? _parseInt(data['activeListingsCount'])
+          : _parseInt(data['approvedLogementCount']).clamp(
         0,
         _parseInt(data['logementCount']),
       ),
-      totalRejected: _parseInt(data['rejectedLogementCount']),
-      ownerOffers: _parseInt(data['ownerCount']),
-      pendingItems:
+      totalRejected: usesCompactDashboard
+          ? _parseInt(data['suspiciousListingsCount'])
+          : _parseInt(data['rejectedLogementCount']),
+      ownerOffers: usesCompactDashboard
+          ? 0
+          : _parseInt(data['ownerCount']),
+      pendingItems: usesCompactDashboard
+          ? _parseInt(data['suspiciousListingsCount'])
+          : (
           _parseInt(data['pendingReportCount']) +
           pendingColocationRequests.length +
-          pendingOwnerPublications.length,
-      totalStudents: _parseInt(data['studentCount']),
-      averagePrice: averagePrice,
+          pendingOwnerPublications.length),
+      totalStudents: usesCompactDashboard
+          ? _parseInt(data['usersCount'])
+          : _parseInt(data['studentCount']),
+      averagePrice: usesCompactDashboard ? 0.0 : averagePrice,
       recentActivities: _buildActivities(
         recentUsers: recentUsers,
         recentReservations: recentReservations,
-        recentLogements: recentLogements,
+        recentLogements: fallbackRecentLogements,
       ),
       approvalNotifications: _buildApprovalNotifications(
         pendingColocationRequests,
       ),
-      latestProperties: recentLogements.map(_mapLogementToProperty).toList(),
+      latestProperties: fallbackRecentLogements
+          .map(_mapLogementToProperty)
+          .toList(),
       userManagementItems: recentUsers.map(_mapUserManagementItem).toList(),
       ownerManagementItems: pendingOwnerPublications
           .where((item) => item['owner'] != null)
@@ -227,6 +339,7 @@ class ApiAdminDashboardRepository {
 
   AdminUserManagementData _mapUserManagementItem(Map<String, dynamic> user) {
     return AdminUserManagementData(
+      userId: _parseInt(user['id']),
       name: _displayUserName(user),
       email: user['email']?.toString() ?? 'Email indisponible',
       role: _roleLabel(user['user_role']),
@@ -259,10 +372,13 @@ class ApiAdminDashboardRepository {
 
   Future<void> approveLogement(int logementId) async {
     final token = await _getAdminToken();
-    final response = await http.put(
-      Uri.parse(AppSetting.apiUrl('/admin/logements/$logementId/validate')),
-      headers: _headers(token: token),
-      body: jsonEncode(const {}),
+    final response = await _putWithFallback(
+      token: token,
+      paths: [
+        '/admin/properties/$logementId/validate',
+        '/admin/logements/$logementId/validate',
+      ],
+      body: const {'approved': true},
     );
     final body = _decodeBody(response);
     _ensureSuccess(response, body);
@@ -270,14 +386,356 @@ class ApiAdminDashboardRepository {
 
   Future<void> rejectLogement(int logementId, {String? reason}) async {
     final token = await _getAdminToken();
-    final response = await http.put(
-      Uri.parse(AppSetting.apiUrl('/admin/logements/$logementId/reject')),
-      headers: _headers(token: token),
-      body: jsonEncode({
+    final response = await _putWithFallback(
+      token: token,
+      paths: [
+        '/admin/properties/$logementId/validate',
+        '/admin/logements/$logementId/reject',
+      ],
+      body: {
+        'approved': false,
         'reason': (reason?.trim().isNotEmpty ?? false)
             ? reason!.trim()
             : "Annonce refusée par l'administration",
-      }),
+      },
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  // Users Management
+  Future<Map<String, dynamic>> getUsers({
+    String? role,
+    bool? blocked,
+    String? search,
+    int page = 0,
+    int pageSize = 25,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+    if (role != null) params['user_role'] = role;
+    if (blocked != null) params['blocked'] = blocked.toString();
+    if (search != null && search.trim().isNotEmpty) params['search'] = search.trim();
+
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/users'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<Map<String, dynamic>> getAuditLogs({
+    int page = 0,
+    int pageSize = 25,
+    String? action,
+    String? status,
+    String? targetType,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+    if (action != null && action.trim().isNotEmpty) params['action'] = action.trim();
+    if (status != null && status.trim().isNotEmpty) params['status'] = status.trim();
+    if (targetType != null && targetType.trim().isNotEmpty) params['targetType'] = targetType.trim();
+
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/audit-logs'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<Map<String, dynamic>> getUser(int userId) async {
+    final token = await _getAdminToken();
+    final response = await _getWithFallback(
+      token: token,
+      paths: ['/admin/users/$userId'],
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<void> updateUser(int userId, Map<String, dynamic> data) async {
+    final token = await _getAdminToken();
+    final response = await _putWithFallback(
+      token: token,
+      paths: ['/admin/users/$userId'],
+      body: {'data': data},
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> deleteUser(int userId) async {
+    final token = await _getAdminToken();
+    final response = await _deleteWithFallback(
+      token: token,
+      paths: ['/admin/users/$userId'],
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> blockUser(int userId, bool blocked) async {
+    final token = await _getAdminToken();
+    final response = await _putWithFallback(
+      token: token,
+      paths: [
+        '/admin/users/$userId/status',
+        '/admin/users/$userId/block',
+      ],
+      body: {
+        'status': blocked ? 'suspended' : 'active',
+        'blocked': blocked,
+      },
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> verifyOwner(int userId, bool verified) async {
+    final token = await _getAdminToken();
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/admin/users/$userId/verify-owner')),
+      headers: _headers(token: token),
+      body: jsonEncode({'verified': verified}),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  // Logements Management
+  Future<Map<String, dynamic>> getLogements({
+    String? city,
+    String? moderationStatus,
+    String? search,
+    int page = 0,
+    int pageSize = 25,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+    if (city != null && city.trim().isNotEmpty) params['city'] = city.trim();
+    if (moderationStatus != null) params['moderationStatus'] = moderationStatus;
+    if (search != null && search.trim().isNotEmpty) params['search'] = search.trim();
+
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/properties', '/admin/logements'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<Map<String, dynamic>> getLogement(int logementId) async {
+    final token = await _getAdminToken();
+    final response = await _getWithFallback(
+      token: token,
+      paths: ['/admin/properties/$logementId', '/admin/logements/$logementId'],
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<void> updateLogement(int logementId, Map<String, dynamic> data) async {
+    final token = await _getAdminToken();
+    final response = await _putWithFallback(
+      token: token,
+      paths: ['/admin/properties/$logementId', '/admin/logements/$logementId'],
+      body: {'data': data, ...data},
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> deleteLogement(int logementId) async {
+    final token = await _getAdminToken();
+    final response = await _deleteWithFallback(
+      token: token,
+      paths: ['/admin/properties/$logementId', '/admin/logements/$logementId'],
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  // Reports Management
+  Future<Map<String, dynamic>> getReports({
+    String? status,
+    String? type,
+    String? search,
+    int page = 0,
+    int pageSize = 25,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+    if (status != null) params['status'] = status;
+    if (type != null) params['type'] = type;
+    if (search != null && search.trim().isNotEmpty) params['search'] = search.trim();
+
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/reports'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<void> resolveReport(int reportId) async {
+    final token = await _getAdminToken();
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/admin/reports/$reportId/resolve')),
+      headers: _headers(token: token),
+      body: jsonEncode({}),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> closeReport(int reportId) async {
+    final token = await _getAdminToken();
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/admin/reports/$reportId/close')),
+      headers: _headers(token: token),
+      body: jsonEncode({}),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  // Reviews Management
+  Future<Map<String, dynamic>> getReviews({
+    int? logementId,
+    String? search,
+    int page = 0,
+    int pageSize = 25,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+    if (logementId != null) params['logement'] = logementId.toString();
+    if (search != null && search.trim().isNotEmpty) params['search'] = search.trim();
+
+    final uri = Uri.parse(AppSetting.apiUrl('/admin/reviews')).replace(queryParameters: params);
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/reviews'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<void> deleteReview(int reviewId) async {
+    final token = await _getAdminToken();
+    final response = await _deleteWithFallback(
+      token: token,
+      paths: ['/admin/reviews/$reviewId'],
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  // Colocations Management
+  Future<Map<String, dynamic>> getColocationRequests({
+    String? status,
+    int page = 0,
+    int pageSize = 25,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+    if (status != null) params['status'] = status;
+
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/colocations/requests', '/admin/roommates'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<void> deleteColocationRequest(int requestId) async {
+    final token = await _getAdminToken();
+    final response = await _deleteWithFallback(
+      token: token,
+      paths: [
+        '/admin/colocations/requests/$requestId',
+        '/admin/roommates/$requestId',
+      ],
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  // Conversations Management
+  Future<Map<String, dynamic>> getConversations({
+    int page = 0,
+    int pageSize = 25,
+  }) async {
+    final token = await _getAdminToken();
+    final params = <String, String>{
+      '_start': (page * pageSize).toString(),
+      '_limit': pageSize.toString(),
+      'page': page.toString(),
+      'pageSize': pageSize.toString(),
+    };
+
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/conversations'],
+      queryParameters: params,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body;
+  }
+
+  Future<void> deleteMessage(int messageId) async {
+    final token = await _getAdminToken();
+    final response = await _deleteWithFallback(
+      token: token,
+      paths: ['/admin/messages/$messageId'],
     );
     final body = _decodeBody(response);
     _ensureSuccess(response, body);
@@ -340,12 +798,15 @@ class ApiAdminDashboardRepository {
       return const {};
     }
 
-    final decoded = jsonDecode(response.body);
-    if (decoded is Map<String, dynamic>) {
-      return decoded;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+    } catch (_) {
+      // Some backends may return plain text like "Method Not Allowed"
     }
-
-    return const {};
+    return {'message': response.body.trim()};
   }
 
   void _ensureSuccess(http.Response response, Map<String, dynamic> body) {
@@ -523,5 +984,16 @@ class ApiAdminDashboardRepository {
       return value.toDouble();
     }
     return double.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchLatestProperties(String token) async {
+    final response = await _getWithFallback(
+      token: token,
+      paths: const ['/admin/properties', '/admin/logements'],
+      queryParameters: const {'page': '0', 'pageSize': '5', '_start': '0', '_limit': '5'},
+    );
+    final body = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) return const [];
+    return _asMapList(body['data']);
   }
 }

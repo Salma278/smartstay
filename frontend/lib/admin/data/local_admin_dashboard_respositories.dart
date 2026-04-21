@@ -85,6 +85,7 @@ class LocalAdminDashboardRepository implements AdminDashboardRepository {
     final userManagementItems = produits.isEmpty
         ? const [
             AdminUserManagementData(
+              userId: 0,
               name: 'Aucun utilisateur',
               email: 'Aucune donnee disponible',
               role: 'Etudiant',
@@ -97,6 +98,7 @@ class LocalAdminDashboardRepository implements AdminDashboardRepository {
             final emailBase = sanitizedName.toLowerCase().replaceAll(' ', '.');
             final isActive = property.favorite || property.note >= 4;
             return AdminUserManagementData(
+              userId: 0,
               name: sanitizedName,
               email: '$emailBase@smartstay.com',
               role: property.type.toLowerCase().contains('studio')

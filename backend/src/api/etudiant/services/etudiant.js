@@ -320,7 +320,30 @@ module.exports = {
     });
 
     if (!etudiant) {
-      throw new Error("Profil étudiant introuvable");
+      // Créer automatiquement le profil s'il n'existe pas
+      strapi.log.warn(`Profil étudiant manquant pour user ${userId}, création automatique`);
+
+      const user = await strapi.db.query("plugin::users-permissions.user").findOne({
+        where: { id: Number(userId) },
+      });
+
+      if (!user) {
+        throw new Error("Utilisateur introuvable");
+      }
+
+      const newEtudiant = await strapi.entityService.create(
+        "api::etudiant.etudiant",
+        {
+          data: {
+            nom: null,
+            prenom: null,
+            user: user.id,
+          },
+          populate: ETUDIANT_POPULATE,
+        }
+      );
+
+      return newEtudiant;
     }
 
     return etudiant;

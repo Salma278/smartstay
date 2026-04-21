@@ -6,6 +6,13 @@ const NOTIFICATION_POPULATE = {
   user: true,
 };
 
+const sanitizeTokens = (value) => {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => String(item || "").trim())
+    .filter((item) => item.length >= 20);
+};
+
 module.exports = {
   async createNotification(data) {
     const userId = Number(data.userId || data.user);
@@ -47,6 +54,39 @@ module.exports = {
       });
     } catch (error) {
       strapi.log.error("Impossible d'écrire la notification dans Firestore", error);
+    }
+
+    try {
+      const user = await strapi.db.query("plugin::users-permissions.user").findOne({
+        where: { id: userId },
+        select: ["id", "fcmTokens"],
+      });
+      const tokens = sanitizeTokens(user?.fcmTokens);
+      if (tokens.length) {
+        const pushResult = await firebaseAdmin.sendPushToTokens({
+          tokens,
+          title,
+          body: message,
+          data: {
+            type,
+            notificationId: notification.id,
+            dataRefId: dataRefId || "",
+            dataRefType: dataRefType || "",
+          },
+        });
+
+        if (pushResult.invalidTokens.length) {
+          const validTokens = tokens.filter(
+            (item) => !pushResult.invalidTokens.includes(item)
+          );
+          await strapi.db.query("plugin::users-permissions.user").update({
+            where: { id: userId },
+            data: { fcmTokens: validTokens },
+          });
+        }
+      }
+    } catch (error) {
+      strapi.log.warn("Impossible d'envoyer la notification push FCM", error);
     }
 
     return notification;
@@ -133,12 +173,20 @@ module.exports = {
   async markAsRead(userId, notificationId) {
     const notification = await this.getNotificationById(userId, notificationId);
 
-    return await strapi.entityService.update("api::notification.notification", notification.id, {
+    const updated = await strapi.entityService.update("api::notification.notification", notification.id, {
       data: {
         isRead: true,
       },
       populate: NOTIFICATION_POPULATE,
     });
+
+    try {
+      await firebaseAdmin.writeNotification(notification.id, { read: true });
+    } catch (error) {
+      strapi.log.warn("Impossible de synchroniser markAsRead vers Firestore", error);
+    }
+
+    return updated;
   },
 
   async markAllAsRead(userId) {
@@ -162,6 +210,11 @@ module.exports = {
         where: { id: notification.id },
         data: { isRead: true },
       });
+      try {
+        await firebaseAdmin.writeNotification(notification.id, { read: true });
+      } catch (error) {
+        strapi.log.warn("Impossible de synchroniser markAllAsRead vers Firestore", error);
+      }
     }
 
     return {
@@ -227,5 +280,51 @@ module.exports = {
     });
 
     return { notificationPreferences: user?.notificationPreferences || {} };
+  },
+
+  async registerDeviceToken(userId, token) {
+    const deviceToken = String(token || "").trim();
+    if (deviceToken.length < 20) {
+      throw new Error("deviceToken invalide");
+    }
+
+    const user = await strapi.db.query("plugin::users-permissions.user").findOne({
+      where: { id: Number(userId) },
+      select: ["id", "fcmTokens"],
+    });
+    if (!user) {
+      throw new Error("Utilisateur introuvable");
+    }
+
+    const tokens = sanitizeTokens(user.fcmTokens);
+    if (!tokens.includes(deviceToken)) {
+      tokens.push(deviceToken);
+    }
+
+    await strapi.db.query("plugin::users-permissions.user").update({
+      where: { id: Number(userId) },
+      data: { fcmTokens: tokens },
+    });
+
+    return { registered: true, count: tokens.length };
+  },
+
+  async unregisterDeviceToken(userId, token) {
+    const deviceToken = String(token || "").trim();
+    const user = await strapi.db.query("plugin::users-permissions.user").findOne({
+      where: { id: Number(userId) },
+      select: ["id", "fcmTokens"],
+    });
+    if (!user) {
+      throw new Error("Utilisateur introuvable");
+    }
+
+    const tokens = sanitizeTokens(user.fcmTokens).filter((item) => item !== deviceToken);
+    await strapi.db.query("plugin::users-permissions.user").update({
+      where: { id: Number(userId) },
+      data: { fcmTokens: tokens },
+    });
+
+    return { removed: true, count: tokens.length };
   },
 };

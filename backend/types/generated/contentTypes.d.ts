@@ -467,6 +467,46 @@ export interface AdminUser extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiAdminLogAdminLog extends Struct.CollectionTypeSchema {
+  collectionName: 'admin_logs';
+  info: {
+    description: "Journal d'audit des actions administrateur";
+    displayName: 'AdminLog';
+    pluralName: 'admin-logs';
+    singularName: 'admin-log';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    action: Schema.Attribute.String & Schema.Attribute.Required;
+    adminUser: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    details: Schema.Attribute.JSON;
+    ipAddress: Schema.Attribute.String;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::admin-log.admin-log'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    status: Schema.Attribute.Enumeration<['success', 'failed']> &
+      Schema.Attribute.DefaultTo<'success'>;
+    targetId: Schema.Attribute.String;
+    targetType: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    userAgent: Schema.Attribute.Text;
+  };
+}
+
 export interface ApiColocationColocation extends Struct.CollectionTypeSchema {
   collectionName: 'colocations';
   info: {
@@ -690,9 +730,11 @@ export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
   attributes: {
     address: Schema.Attribute.Text;
     adminComment: Schema.Attribute.Text;
+    amenities: Schema.Attribute.JSON;
     availableFrom: Schema.Attribute.Date;
     availableNow: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<true>;
     availableTo: Schema.Attribute.Date;
+    campusDistanceKm: Schema.Attribute.Decimal;
     city: Schema.Attribute.String;
     cleanlinessLevel: Schema.Attribute.Enumeration<['low', 'medium', 'high']>;
     createdAt: Schema.Attribute.DateTime;
@@ -704,6 +746,7 @@ export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
     >;
     durationPreference: Schema.Attribute.String;
     favorites: Schema.Attribute.Relation<'oneToMany', 'api::favorite.favorite'>;
+    houseRules: Schema.Attribute.JSON;
     images: Schema.Attribute.Media<'images', true>;
     latitude: Schema.Attribute.Decimal;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
@@ -729,6 +772,7 @@ export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
       'api::reservation.reservation'
     >;
     reviews: Schema.Attribute.Relation<'oneToMany', 'api::review.review'>;
+    roommateCount: Schema.Attribute.Integer;
     rooms: Schema.Attribute.Integer;
     smokingAllowed: Schema.Attribute.Boolean &
       Schema.Attribute.DefaultTo<false>;
@@ -854,6 +898,7 @@ export interface ApiNotificationNotification
       [
         'colocation_request',
         'colocation_response',
+        'reservation',
         'reservation_request',
         'reservation_response',
         'message',
@@ -1626,6 +1671,7 @@ export interface PluginUsersPermissionsUser
       }>;
     etudiant: Schema.Attribute.Relation<'oneToOne', 'api::etudiant.etudiant'>;
     favorites: Schema.Attribute.Relation<'oneToMany', 'api::favorite.favorite'>;
+    fcmTokens: Schema.Attribute.JSON;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -1681,6 +1727,7 @@ declare module '@strapi/strapi' {
       'admin::transfer-token': AdminTransferToken;
       'admin::transfer-token-permission': AdminTransferTokenPermission;
       'admin::user': AdminUser;
+      'api::admin-log.admin-log': ApiAdminLogAdminLog;
       'api::colocation.colocation': ApiColocationColocation;
       'api::conversation.conversation': ApiConversationConversation;
       'api::etudiant.etudiant': ApiEtudiantEtudiant;

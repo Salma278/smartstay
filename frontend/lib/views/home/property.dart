@@ -17,7 +17,19 @@ class Property {
     this.ownerId,
     this.address,
     this.availableNow = false,
+    this.availableFrom,
+    this.availableTo,
     this.rules = const [],
+    this.latitude,
+    this.longitude,
+    this.rooms,
+    this.campusDistanceKm,
+    this.roommateCount,
+    this.preferredGender = 'any',
+    this.smokingAllowed = false,
+    this.petsAllowed = false,
+    this.amenities = const [],
+    this.reviewCount = 0,
   });
 
   final String id;
@@ -37,6 +49,18 @@ class Property {
   final int? ownerId;
   final String? address;
   final bool availableNow;
+  final String? availableFrom;
+  final String? availableTo;
+  final double? latitude;
+  final double? longitude;
+  final int? rooms;
+  final double? campusDistanceKm;
+  final int? roommateCount;
+  final String preferredGender;
+  final bool smokingAllowed;
+  final bool petsAllowed;
+  final List<String> amenities;
+  final int reviewCount;
   bool favorite;
 
   Property copyWith({
@@ -58,7 +82,19 @@ class Property {
     int? ownerId,
     String? address,
     bool? availableNow,
+    String? availableFrom,
+    String? availableTo,
     List<String>? rules,
+    double? latitude,
+    double? longitude,
+    int? rooms,
+    double? campusDistanceKm,
+    int? roommateCount,
+    String? preferredGender,
+    bool? smokingAllowed,
+    bool? petsAllowed,
+    List<String>? amenities,
+    int? reviewCount,
   }) {
     return Property(
       id: id ?? this.id,
@@ -78,7 +114,19 @@ class Property {
       ownerId: ownerId ?? this.ownerId,
       address: address ?? this.address,
       availableNow: availableNow ?? this.availableNow,
+      availableFrom: availableFrom ?? this.availableFrom,
+      availableTo: availableTo ?? this.availableTo,
       rules: rules ?? this.rules,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      rooms: rooms ?? this.rooms,
+      campusDistanceKm: campusDistanceKm ?? this.campusDistanceKm,
+      roommateCount: roommateCount ?? this.roommateCount,
+      preferredGender: preferredGender ?? this.preferredGender,
+      smokingAllowed: smokingAllowed ?? this.smokingAllowed,
+      petsAllowed: petsAllowed ?? this.petsAllowed,
+      amenities: amenities ?? this.amenities,
+      reviewCount: reviewCount ?? this.reviewCount,
     );
   }
 }

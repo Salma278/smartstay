@@ -146,4 +146,61 @@ module.exports = {
       return ctx.badRequest(err.message || "Erreur explication du matching");
     }
   },
+
+  /**
+   * NEW: Intelligent Search
+   * POST /agent-ia/search
+   * Parses natural language, filters DB, scores, and explains results
+   */
+  async search(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      const { message, type } = data;
+
+      if (!message || typeof message !== "string") {
+        return ctx.badRequest("Message de recherche requis (type: string)");
+      }
+
+      const searchType = type || "logement"; // "logement" or "colocation"
+      const result = await agentIAService.search(user.id, message, searchType);
+
+      ctx.body = result;
+    } catch (err) {
+      strapi.log.error("Erreur agent-ia search", err);
+      return ctx.badRequest(err.message || "Erreur lors de la recherche intelligente");
+    }
+  },
+
+  /**
+   * NEW: Refine Search
+   * POST /agent-ia/refine-search
+   * Relaxes criteria to find more options
+   */
+  async refineSearch(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      const { currentCriteria, relaxation } = data;
+
+      if (!currentCriteria || typeof currentCriteria !== "object") {
+        return ctx.badRequest("currentCriteria object requis");
+      }
+
+      const result = await agentIAService.refineSearch(
+        user.id,
+        currentCriteria,
+        relaxation || {}
+      );
+
+      ctx.body = result;
+    } catch (err) {
+      strapi.log.error("Erreur agent-ia refineSearch", err);
+      return ctx.badRequest(err.message || "Erreur lors du raffinage de recherche");
+    }
+  },
 };

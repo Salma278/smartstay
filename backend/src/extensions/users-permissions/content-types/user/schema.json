@@ -126,6 +126,9 @@
     "notificationPreferences": {
       "type": "json"
     },
+    "fcmTokens": {
+      "type": "json"
+    },
     "aiConversations": {
       "type": "relation",
       "relation": "oneToMany",

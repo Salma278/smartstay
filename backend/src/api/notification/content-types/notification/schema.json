@@ -25,6 +25,7 @@
       "enum": [
         "colocation_request",
         "colocation_response",
+        "reservation",
         "reservation_request",
         "reservation_response",
         "message",

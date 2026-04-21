@@ -25,6 +25,7 @@ class ApiAccountRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
 
     final data = body['data'] as Map<String, dynamic>? ?? const {};
@@ -71,6 +72,7 @@ class ApiAccountRepository {
       );
 
       final authBody = _decodeBody(authResponse);
+      await _handleAuthFailure(authResponse);
       _ensureSuccess(authResponse, authBody);
     }
 
@@ -100,6 +102,7 @@ class ApiAccountRepository {
     );
 
     final roleBody = _decodeBody(roleResponse);
+    await _handleAuthFailure(roleResponse);
     _ensureSuccess(roleResponse, roleBody);
 
     await _authRepository.saveSession(
@@ -133,6 +136,7 @@ class ApiAccountRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
   }
 
@@ -156,6 +160,7 @@ class ApiAccountRepository {
       }),
     );
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
 
     final data = body['data'] as Map<String, dynamic>? ?? const {};
@@ -188,7 +193,7 @@ class ApiAccountRepository {
       preferredLocation: profile.preferredLocation,
       roommatePreference: profile.roommatePreference,
       agencyName: profile.agencyName,
-      avatarUrl: '${refreshedAvatarUrl}?v=${DateTime.now().millisecondsSinceEpoch}',
+      avatarUrl: '$refreshedAvatarUrl?v=${DateTime.now().millisecondsSinceEpoch}',
       verified: profile.verified,
     );
   }
@@ -314,6 +319,13 @@ class ApiAccountRepository {
         body['message']?.toString() ??
         'Erreur serveur (${response.statusCode})';
     throw Exception(message);
+  }
+
+  Future<void> _handleAuthFailure(http.Response response) async {
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      await _authRepository.clearSession();
+      throw Exception('Session expirée, reconnecte-toi');
+    }
   }
 
   int _parseInt(dynamic value) {

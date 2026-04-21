@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
 
 import '../../core/constants/app_color.dart';
 import '../../widgets/cards/menu_card.dart';
 import '../../widgets/section_title.dart';
-import '../auth/login_screen.dart';
 import 'change_password_page.dart';
 import 'country_page.dart';
 import 'help_page.dart';
@@ -129,14 +129,9 @@ class SettingsPage extends StatelessWidget {
                       height: 52,
                       child: ElevatedButton.icon(
                         onPressed: () async {
-                          await authRepository.clearSession();
-                          if (!context.mounted) return;
-                          Navigator.pushAndRemoveUntil(
+                          await AuthFlow.logoutAndRedirectToLogin(
                             context,
-                            MaterialPageRoute(
-                              builder: (_) => const LoginScreen(),
-                            ),
-                            (route) => false,
+                            authRepository: authRepository,
                           );
                         },
                         style: ElevatedButton.styleFrom(

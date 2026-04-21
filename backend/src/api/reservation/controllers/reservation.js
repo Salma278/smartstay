@@ -135,6 +135,32 @@
       }
     },
 
+    async ownerCancel(ctx) {
+      try {
+        const user = ctx.state.user;
+        if (!user || !user.id) {
+          return ctx.unauthorized("Utilisateur non connecté");
+        }
+
+        const data = parseRequestData(ctx);
+        const result = await reservationService.ownerCancel(
+          user.id,
+          ctx.params.id,
+          data
+        );
+
+        ctx.body = {
+          message: "Réservation annulée par le propriétaire avec succès",
+          data: result,
+        };
+      } catch (err) {
+        strapi.log.error("Erreur reservation.ownerCancel", err);
+        ctx.badRequest(
+          err.message || "Erreur lors de l'annulation propriétaire"
+        );
+      }
+    },
+
     async accept(ctx) {
       try {
         const user = ctx.state.user;

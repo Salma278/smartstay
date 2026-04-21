@@ -1,25 +1,17 @@
 "use strict";
 
-const fs = require("fs");
-const path = require("path");
 const { UnauthorizedError } = require("@strapi/utils").errors;
 const firebaseAdmin = require("../firebase/admin");
-
-const DEBUG_LOG = path.join(__dirname, "authMiddleware.log");
-
-function debug(message, data) {
-  try {
-    fs.appendFileSync(DEBUG_LOG, `${new Date().toISOString()} ${message} ${JSON.stringify(data)}\n`);
-  } catch (err) {
-    // ignore logging failures
-  }
-}
 
 const ensureFirebaseInitialized = () => {
   try {
     firebaseAdmin.getFirestore();
   } catch (err) {
-    debug("firebaseInitError=", { message: err.message, stack: err.stack });
+    if (global.strapi?.log) {
+      global.strapi.log.warn("Firebase init warning in auth middleware", {
+        message: err.message,
+      });
+    }
   }
 };
 
@@ -37,8 +29,6 @@ module.exports = async (policyContext, config, { strapi }) => {
     policyContext.request?.header?.authorization ||
     policyContext.request?.headers?.authorization ||
     "";
-
-  debug("authHeader=", authHeader);
 
   const header = String(authHeader || "").trim();
   if (!header.toLowerCase().startsWith("bearer ")) {
@@ -69,7 +59,7 @@ module.exports = async (policyContext, config, { strapi }) => {
       authSource = "strapi";
     }
   } catch (error) {
-    debug("strapiJwtVerifyFailed=", { message: error.message });
+    // continue fallback with Firebase token verification
   }
 
   if (!user) {
@@ -84,7 +74,6 @@ module.exports = async (policyContext, config, { strapi }) => {
   }
 
   if (!user) {
-    debug("authError=", { message: "Aucun utilisateur trouvé pour le token fourni" });
     throw new UnauthorizedError("Authentification échouée");
   }
 
@@ -92,12 +81,6 @@ module.exports = async (policyContext, config, { strapi }) => {
     throw new UnauthorizedError("Compte bloqué");
   }
 
-  debug("authenticatedUser=", {
-    id: user.id,
-    email: user.email,
-    user_role: user.user_role,
-    authSource,
-  });
   policyContext.state.user = user;
   return true;
 };

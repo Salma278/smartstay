@@ -139,4 +139,34 @@ module.exports = {
       ctx.badRequest(err.message || "Erreur lors de la récupération des préférences");
     }
   },
+
+  async registerDeviceToken(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user || !user.id) return ctx.unauthorized("Utilisateur non connecté");
+
+      const data = parseRequestData(ctx);
+      const token = data?.deviceToken || data?.token;
+      const result = await notificationService.registerDeviceToken(user.id, token);
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur registerDeviceToken", err);
+      ctx.badRequest(err.message || "Erreur lors de l'enregistrement du device token");
+    }
+  },
+
+  async unregisterDeviceToken(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user || !user.id) return ctx.unauthorized("Utilisateur non connecté");
+
+      const data = parseRequestData(ctx);
+      const token = data?.deviceToken || data?.token;
+      const result = await notificationService.unregisterDeviceToken(user.id, token);
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur unregisterDeviceToken", err);
+      ctx.badRequest(err.message || "Erreur lors de la suppression du device token");
+    }
+  },
 };

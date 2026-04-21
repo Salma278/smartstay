@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth%202/domain/usecases/sign_in_use_case.dart';
 
 import '../core/constants/app_color.dart';
 import 'domain/pages/admin_dashbord.dart';
@@ -17,37 +19,48 @@ class _LoginAdminState extends State<loginadmin> {
 
   bool _hidePass = true;
   bool _isLoading = false;
+  final SignInUseCase _signInUseCase = SignInUseCase(ApiAuthRepository());
 
   // Vérification email simple
   bool _isValidEmail(String v) =>
       RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(v.trim());
 
-  void _login() {
+  Future<void> _login() async {
     FocusScope.of(context).unfocus(); // fermer le clavier
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
+    try {
+      final session = await _signInUseCase(
+        email: _emailCtrl.text.trim(),
+        password: _passCtrl.text.trim(),
+      );
+      if (!mounted) return;
 
-    const adminEmail = "admin@gmail.com";
-    const adminPassword = "admin123";
-
-    Future.delayed(const Duration(seconds: 1), () {
-      setState(() => _isLoading = false);
-
-      if (_emailCtrl.text == adminEmail && _passCtrl.text == adminPassword) {
-        // Login réussi => ouvrir le dashboard admin
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AdminDashboardPage(produits: [], publications: []),
-          ),
-        );
-      } else {
+      if (session == null || !session.isAdmin) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Email ou mot de passe incorrect")),
+          const SnackBar(content: Text("Accès réservé aux administrateurs")),
         );
+        return;
       }
-    });
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AdminDashboardPage(produits: [], publications: []),
+        ),
+        (route) => false,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   InputDecoration _decoration({

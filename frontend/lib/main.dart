@@ -1,7 +1,10 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:smartstay/views/auth/forgot_password_screen.dart';
 import 'package:smartstay/views/auth/login_screen.dart';
 import 'package:smartstay/views/auth/register_screen.dart';
+import 'package:smartstay/views/chat/firebase_push_service.dart';
 import 'package:smartstay/views/navigation/navigator_screen.dart';
 import 'package:smartstay/views/onboarding/onboarding_screen.dart';
 import 'package:smartstay/views/splash/splash_screen.dart';
@@ -11,22 +14,42 @@ import 'core/theme/app_theme.dart';
 
 final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final firebaseReady = await _initializeFirebase();
+  if (firebaseReady) {
+    FirebasePushService.bindForegroundSnackbars(navKey);
+  }
   runApp(const MyApp());
+}
+
+Future<bool> _initializeFirebase() async {
+  try {
+    await Firebase.initializeApp();
+    return true;
+  } catch (error) {
+    if (!kIsWeb) {
+      rethrow;
+    }
+
+    debugPrint(
+      'Firebase web non initialisé. Ajoute lib/firebase_options.dart pour activer Firebase sur le web. Erreur: $error',
+    );
+    return false;
+  }
 }
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
 
-  static _MyAppState? of(BuildContext context) =>
-      context.findAncestorStateOfType<_MyAppState>();
+  static MyAppState? of(BuildContext context) =>
+      context.findAncestorStateOfType<MyAppState>();
 
   @override
-  State<MyApp> createState() => _MyAppState();
+  State<MyApp> createState() => MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class MyAppState extends State<MyApp> {
   bool _isDark = false;
 
   void toggleTheme() {

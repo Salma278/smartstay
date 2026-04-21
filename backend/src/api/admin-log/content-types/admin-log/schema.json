@@ -1,0 +1,47 @@
+{
+  "kind": "collectionType",
+  "collectionName": "admin_logs",
+  "info": {
+    "singularName": "admin-log",
+    "pluralName": "admin-logs",
+    "displayName": "AdminLog",
+    "description": "Journal d'audit des actions administrateur"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "adminUser": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "action": {
+      "type": "string",
+      "required": true
+    },
+    "targetType": {
+      "type": "string"
+    },
+    "targetId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "success",
+        "failed"
+      ],
+      "default": "success"
+    },
+    "ipAddress": {
+      "type": "string"
+    },
+    "userAgent": {
+      "type": "text"
+    },
+    "details": {
+      "type": "json"
+    }
+  }
+}

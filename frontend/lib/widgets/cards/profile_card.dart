@@ -8,6 +8,9 @@ class ProfileCard extends StatelessWidget {
   final String role;
   final String? imagePath;
   final String? imageUrl;
+  final String? headline;
+  final String? supportingText;
+  final bool verified;
 
   const ProfileCard({
     super.key,
@@ -16,86 +19,73 @@ class ProfileCard extends StatelessWidget {
     required this.role,
     this.imagePath,
     this.imageUrl,
+    this.headline,
+    this.supportingText,
+    this.verified = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withOpacity(0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.surfaceBorder),
       ),
       child: Column(
         children: [
+          CircleAvatar(
+            radius: 42,
+            backgroundColor: AppColors.surfaceAlt,
+            child: ClipOval(child: _buildAvatar()),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 27,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            username,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14.5,
+              color: AppColors.textGrey,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 12),
           Container(
-            height: 110,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              gradient: LinearGradient(
-                colors: [
-                  AppColors.primary.withOpacity(0.8),
-                  AppColors.primary,
-                ],
+              color: AppColors.primary.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              role,
+              style: const TextStyle(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          Transform.translate(
-            offset: const Offset(0, -34),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.card,
-                    ),
-                    child: CircleAvatar(radius: 40, child: _buildAvatar()),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    username,
-                    style: const TextStyle(color: AppColors.textGrey),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      role,
-                      style: const TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
+          if (verified) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Compte verifie',
+              style: TextStyle(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -104,27 +94,23 @@ class ProfileCard extends StatelessWidget {
   Widget _buildAvatar() {
     final trimmedUrl = imageUrl?.trim();
     if (trimmedUrl != null && trimmedUrl.isNotEmpty) {
-      return ClipOval(
-        child: Image.network(
-          trimmedUrl,
-          width: 80,
-          height: 80,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _fallbackAvatar(),
-        ),
+      return Image.network(
+        trimmedUrl,
+        width: 84,
+        height: 84,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _fallbackAvatar(),
       );
     }
 
     final trimmedPath = imagePath?.trim();
     if (trimmedPath != null && trimmedPath.isNotEmpty) {
-      return ClipOval(
-        child: Image.asset(
-          trimmedPath,
-          width: 80,
-          height: 80,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _fallbackAvatar(),
-        ),
+      return Image.asset(
+        trimmedPath,
+        width: 84,
+        height: 84,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _fallbackAvatar(),
       );
     }
 
@@ -132,6 +118,16 @@ class ProfileCard extends StatelessWidget {
   }
 
   Widget _fallbackAvatar() {
-    return const Icon(Icons.person_rounded, color: AppColors.primary, size: 40);
+    return Container(
+      width: 84,
+      height: 84,
+      color: AppColors.surfaceAlt,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.person_rounded,
+        color: AppColors.primary,
+        size: 40,
+      ),
+    );
   }
 }
