@@ -2,10 +2,18 @@
 const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
+const { ForbiddenError } = require("@strapi/utils").errors;
+const {
+  getAdminScope,
+  ensureAdminAccountIsActive,
+  ensureSuperAdmin,
+  ensureZoneAllowed,
+} = require("../../../utils/admin-rbac");
+const { deriveZoneFromGeo, normalizeZone, WILAYAS_BY_ZONE } = require("../../../utils/admin-zones");
 
 const USER_ENTITY = "plugin::users-permissions.user";
-const OWNER_ENTITY = "api::owner.owner";
 const ETUDIANT_ENTITY = "api::etudiant.etudiant";
+const OWNER_ENTITY = "api::owner.owner";
 const LOGEMENT_ENTITY = "api::logement.logement";
 const COLOCATION_ENTITY = "api::colocation.colocation";
 const CONVERSATION_ENTITY = "api::conversation.conversation";
@@ -22,6 +30,45 @@ const parseBoolean = (value) => {
   if (typeof value === "boolean") return value;
   if (typeof value === "string") return ["true", "1", "yes"].includes(value.toLowerCase());
   return undefined;
+};
+
+const getScopeOrThrow = (actorUser) => {
+  const scope = getAdminScope(actorUser || {});
+  ensureAdminAccountIsActive(scope);
+  return scope;
+};
+
+const withZoneConstraint = (scope, where = {}) => {
+  if (!scope || scope.isSuperAdmin) return where;
+  if (!scope.zone) return { ...where, zone: "__no_zone__" };
+  const fallbackWilayas = WILAYAS_BY_ZONE[scope.zone] || [];
+  const zoneCondition = {
+    $or: [
+      { zone: scope.zone },
+      { zone: { $null: true }, wilaya: { $in: fallbackWilayas } },
+      { zone: { $null: true }, city: { $in: fallbackWilayas } },
+    ],
+  };
+
+  if (!where || Object.keys(where).length === 0) return zoneCondition;
+  return { $and: [where, zoneCondition] };
+};
+
+const computeZoneAndWilaya = (data = {}, fallback = {}) => {
+  const wilaya =
+    String(data?.wilaya || fallback?.wilaya || "")
+      .trim()
+      .toLowerCase() || null;
+  const zone =
+    normalizeZone(data?.zone) ||
+    deriveZoneFromGeo({
+      wilaya: data?.wilaya ?? fallback?.wilaya,
+      city: data?.city ?? fallback?.city,
+      location: data?.location ?? fallback?.location,
+    }) ||
+    normalizeZone(fallback?.zone);
+
+  return { wilaya, zone };
 };
 
 const parseNumber = (value) => {
@@ -43,6 +90,13 @@ const parseOrderBy = (rawSort) => {
   return { [field]: direction };
 };
 
+const normalizeUserRole = (value) => String(value || "").trim().toLowerCase();
+
+const isAdminLikeRole = (role) => {
+  const normalized = normalizeUserRole(role);
+  return normalized === "admin" || normalized === "super_admin";
+};
+
 const buildPagination = (query = {}) => {
   const limit = parseNumber(query._limit) || 25;
   const start = parseNumber(query._start) || 0;
@@ -58,6 +112,49 @@ const buildMeta = (count, start, limit) => ({
     total: count,
   },
 });
+
+const ACTIVITY_ACTIONS = [
+  "USER_CREATE",
+  "LOGEMENT_CREATE",
+  "LOGEMENT_DELETE",
+  "LOGEMENT_APPROVE",
+  "LOGEMENT_REJECT",
+  "USER_BLOCK",
+  "ADMIN_ACTIVATE",
+  "ADMIN_DEACTIVATE",
+  "PUBLICATION_APPROVE",
+  "PUBLICATION_REJECT",
+];
+
+const normalizeActivityAction = (action) => {
+  const normalized = String(action || "").trim().toUpperCase();
+  if (normalized === "PUBLICATION_APPROVE") return "LOGEMENT_APPROVE";
+  if (normalized === "PUBLICATION_REJECT") return "LOGEMENT_REJECT";
+  return normalized;
+};
+
+const getActivityLabel = (action) => {
+  switch (normalizeActivityAction(action)) {
+    case "USER_CREATE":
+      return "Nouvel utilisateur";
+    case "LOGEMENT_CREATE":
+      return "Logement ajouté";
+    case "LOGEMENT_DELETE":
+      return "Logement supprimé";
+    case "LOGEMENT_APPROVE":
+      return "Logement approuvé";
+    case "LOGEMENT_REJECT":
+      return "Logement rejeté";
+    case "USER_BLOCK":
+      return "Utilisateur bloqué";
+    case "ADMIN_ACTIVATE":
+      return "Admin activé";
+    case "ADMIN_DEACTIVATE":
+      return "Admin désactivé";
+    default:
+      return "Activité administrateur";
+  }
+};
 
 const getExistingAttributes = (entityUid) => strapi.contentTypes[entityUid]?.attributes || {};
 
@@ -186,6 +283,263 @@ const uploadLogementImagesFromBase64 = async (logementId, imagesBase64) => {
   return fileIds;
 };
 
+const listScopedLogementIds = async (scope) => {
+  const logements = await strapi.db.query(LOGEMENT_ENTITY).findMany({
+    where: withZoneConstraint(scope, {}),
+    select: ["id"],
+    limit: 100000,
+  });
+  return logements.map((item) => Number(item.id)).filter(Boolean);
+};
+
+const listManagedUserIdsByScope = async (scope) => {
+  if (scope.isSuperAdmin) {
+    return null;
+  }
+
+  if (!scope.zone) {
+    return [];
+  }
+
+  const userIds = new Set();
+
+  const owners = await strapi.db.query(OWNER_ENTITY).findMany({
+    where: { owner_zone: scope.zone },
+    select: ["id"],
+    populate: {
+      user: {
+        select: ["id"],
+      },
+    },
+    limit: 100000,
+  });
+  for (const owner of owners) {
+    const ownerUserId = Number(owner?.user?.id || owner?.user || 0);
+    if (ownerUserId > 0) userIds.add(ownerUserId);
+  }
+
+  const logementIds = await listScopedLogementIds(scope);
+  if (!logementIds.length) {
+    return Array.from(userIds);
+  }
+
+  const conversations = await strapi.db.query(CONVERSATION_ENTITY).findMany({
+    where: { logement: { $in: logementIds } },
+    select: ["id"],
+    populate: {
+      student: { select: ["id"] },
+      owner: { select: ["id"] },
+    },
+    limit: 100000,
+  });
+
+  for (const conversation of conversations) {
+    const studentUserId = Number(conversation?.student?.id || conversation?.student || 0);
+    const ownerUserId = Number(conversation?.owner?.id || conversation?.owner || 0);
+    if (studentUserId > 0) userIds.add(studentUserId);
+    if (ownerUserId > 0) userIds.add(ownerUserId);
+  }
+
+  return Array.from(userIds);
+};
+
+const ensureUserCanBeManagedByScope = async (scope, targetUser) => {
+  if (scope.isSuperAdmin) return true;
+
+  if (!targetUser) {
+    throw new Error("Utilisateur introuvable");
+  }
+
+  if (isAdminLikeRole(targetUser.user_role) || isAdminLikeRole(targetUser.admin_role)) {
+    throw new ForbiddenError("Un admin de zone ne peut pas gerer les comptes admin");
+  }
+
+  const managedIds = await listManagedUserIdsByScope(scope);
+  if (!managedIds?.includes(Number(targetUser.id))) {
+    throw new ForbiddenError("Acces interdit hors de votre zone");
+  }
+
+  return true;
+};
+
+const parseDashboardPeriod = (query = {}) => {
+  const now = new Date();
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const periodRaw = String(query.range || query.period || "7d").trim().toLowerCase();
+  const fromRaw = query.from ? new Date(String(query.from)) : null;
+  const toRaw = query.to ? new Date(String(query.to)) : null;
+
+  if (
+    (periodRaw === "custom" || (fromRaw && toRaw)) &&
+    fromRaw instanceof Date &&
+    !Number.isNaN(fromRaw.getTime()) &&
+    toRaw instanceof Date &&
+    !Number.isNaN(toRaw.getTime())
+  ) {
+    const from = new Date(fromRaw);
+    const to = new Date(toRaw);
+    from.setHours(0, 0, 0, 0);
+    to.setHours(23, 59, 59, 999);
+    const durationMs = Math.max(to.getTime() - from.getTime(), 24 * 60 * 60 * 1000);
+    const prevTo = new Date(from.getTime());
+    const prevFrom = new Date(from.getTime() - durationMs);
+    return {
+      periodKey: "custom",
+      currentStart: from,
+      currentEnd: new Date(Math.min(to.getTime(), now.getTime())),
+      previousStart: prevFrom,
+      previousEnd: prevTo,
+      bucketDays: Math.min(Math.max(Math.ceil(durationMs / (24 * 60 * 60 * 1000)), 1), 60),
+    };
+  }
+
+  const byPeriod = {
+    today: 1,
+    "7d": 7,
+    "30d": 30,
+  };
+  const days = byPeriod[periodRaw] || 7;
+  const currentStart = new Date(startOfToday);
+  currentStart.setDate(currentStart.getDate() - (days - 1));
+  const previousEnd = new Date(currentStart);
+  const previousStart = new Date(previousEnd);
+  previousStart.setDate(previousStart.getDate() - days);
+
+  return {
+    periodKey: byPeriod[periodRaw] ? periodRaw : "7d",
+    currentStart,
+    currentEnd: now,
+    previousStart,
+    previousEnd,
+    bucketDays: days,
+  };
+};
+
+const buildDailyBuckets = ({ startDate, days }) => {
+  const safeDays = Math.max(1, Math.min(days || 7, 60));
+  const start = new Date(startDate);
+  start.setHours(0, 0, 0, 0);
+  const ranges = [];
+  for (let i = 0; i < safeDays; i += 1) {
+    const bucketStart = new Date(start);
+    bucketStart.setDate(start.getDate() + i);
+    const bucketEnd = new Date(bucketStart);
+    bucketEnd.setDate(bucketStart.getDate() + 1);
+    ranges.push({
+      start: bucketStart,
+      end: bucketEnd,
+      date: bucketStart.toISOString().slice(0, 10),
+      label: `${String(bucketStart.getDate()).padStart(2, "0")}/${String(
+        bucketStart.getMonth() + 1
+      ).padStart(2, "0")}`,
+      timestamp: bucketStart.toISOString(),
+    });
+  }
+  return ranges;
+};
+
+const computeRatePercent = (numerator, denominator) => {
+  const safeDenominator = Number(denominator || 0);
+  if (safeDenominator <= 0) return 0;
+  return Math.round((Number(numerator || 0) / safeDenominator) * 100);
+};
+
+const buildSmartInsights = ({
+  pendingLogements = 0,
+  rejectionRatePercent = 0,
+  newUsers = 0,
+  previousNewUsers = 0,
+  approvedDelta = 0,
+}) => {
+  const insights = [];
+
+  if (pendingLogements > 0) {
+    insights.push({
+      type: "warning",
+      message: `${pendingLogements} approbations en attente.`,
+      recommendation: "Traitez la file de modération pour éviter les retards.",
+    });
+  } else {
+    insights.push({
+      type: "good",
+      message: "No pending approvals. System stable.",
+      recommendation: "Continue monitoring activity.",
+    });
+  }
+
+  if (rejectionRatePercent > 50) {
+    insights.push({
+      type: "critical",
+      message: "High rejection rate detected.",
+      recommendation: "Audit rejection reasons and listing quality requirements.",
+    });
+  } else if (rejectionRatePercent > 30) {
+    insights.push({
+      type: "warning",
+      message: "High rejection rate detected.",
+      recommendation: "Review listing quality checks and validation guidelines.",
+    });
+  }
+
+  if (newUsers > previousNewUsers) {
+    insights.push({
+      type: "good",
+      message: "Strong user growth this week.",
+      recommendation: "Capitalize on acquisition momentum with onboarding follow-up.",
+    });
+  }
+
+  if (approvedDelta > 0) {
+    insights.push({
+      type: "good",
+      message: "Approval performance improved.",
+      recommendation: "Maintain current moderation throughput.",
+    });
+  }
+
+  if (!insights.length) {
+    insights.push({
+      type: "good",
+      message: "System performance is stable this week.",
+    });
+  }
+
+  return insights;
+};
+
+const DASHBOARD_CACHE_TTL_MS = 60 * 1000;
+const dashboardCache = new Map();
+
+const makeDashboardCacheKey = ({ scope, query }) => {
+  const role = scope?.isSuperAdmin ? "super_admin" : "admin";
+  const zone = scope?.zone || "none";
+  const userId = Number(scope?.user?.id || 0);
+  const range = String(query?.range || query?.period || "7d").trim().toLowerCase();
+  const from = String(query?.from || "").trim();
+  const to = String(query?.to || "").trim();
+  return `${role}|${zone}|${userId}|${range}|${from}|${to}`;
+};
+
+const getCachedDashboard = (key) => {
+  const cached = dashboardCache.get(key);
+  if (!cached) return null;
+  if (Date.now() - cached.createdAt > DASHBOARD_CACHE_TTL_MS) {
+    dashboardCache.delete(key);
+    return null;
+  }
+  return cached.payload;
+};
+
+const setCachedDashboard = (key, payload) => {
+  dashboardCache.set(key, { createdAt: Date.now(), payload });
+  if (dashboardCache.size > 150) {
+    const oldestKey = dashboardCache.keys().next().value;
+    if (oldestKey) dashboardCache.delete(oldestKey);
+  }
+};
+
 module.exports = {
   async logAdminAction({
     adminUserId,
@@ -200,7 +554,7 @@ module.exports = {
     try {
       if (!adminUserId || !action) return null;
 
-      return await strapi.entityService.create(ADMIN_LOG_ENTITY, {
+      const entry = await strapi.entityService.create(ADMIN_LOG_ENTITY, {
         data: {
           adminUser: Number(adminUserId),
           action: String(action),
@@ -212,6 +566,13 @@ module.exports = {
           details: sanitizeAuditDetails(details),
         },
       });
+
+      await strapi.db.query(USER_ENTITY).update({
+        where: { id: Number(adminUserId) },
+        data: { last_admin_activity_at: new Date() },
+      }).catch(() => {});
+
+      return entry;
     } catch (err) {
       strapi.log.warn("Impossible d'enregistrer un admin-log", {
         message: err?.message,
@@ -223,7 +584,10 @@ module.exports = {
     }
   },
 
-  async getAuditLogs(query = {}) {
+  async getAuditLogs(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
@@ -231,6 +595,32 @@ module.exports = {
     if (query.action) where.action = { $containsi: String(query.action) };
     if (query.targetType) where.targetType = String(query.targetType);
     if (query.adminUser) where.adminUser = Number(query.adminUser);
+    if (query.admin_zone) {
+      const adminZoneWhere = { adminUser: { admin_zone: normalizeZone(query.admin_zone) } };
+      if (where.adminUser && typeof where.adminUser !== "object") {
+        const adminUserWhere = { adminUser: Number(where.adminUser) };
+        delete where.adminUser;
+        where.$and = [...(where.$and || []), adminUserWhere, adminZoneWhere];
+      } else {
+        where.$and = [...(where.$and || []), adminZoneWhere];
+      }
+    }
+    if (query.search) {
+      const searchText = String(query.search).trim();
+      if (searchText) {
+        where.$or = [
+          { action: { $containsi: searchText } },
+          { targetType: { $containsi: searchText } },
+          { targetId: { $containsi: searchText } },
+          { status: { $containsi: searchText } },
+        ];
+      }
+    }
+    if (query.date_from || query.date_to) {
+      where.createdAt = {};
+      if (query.date_from) where.createdAt.$gte = new Date(String(query.date_from));
+      if (query.date_to) where.createdAt.$lte = new Date(String(query.date_to));
+    }
 
     const total = await strapi.db.query(ADMIN_LOG_ENTITY).count({ where });
     const data = await strapi.db.query(ADMIN_LOG_ENTITY).findMany({
@@ -240,7 +630,15 @@ module.exports = {
       offset: start,
       populate: {
         adminUser: {
-          fields: ["id", "username", "email", "user_role"],
+          fields: [
+            "id",
+            "username",
+            "email",
+            "user_role",
+            "admin_role",
+            "admin_zone",
+            "admin_status",
+          ],
         },
       },
     });
@@ -248,109 +646,741 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async getStats() {
-    const [
-      studentCount,
-      ownerCount,
-      adminCount,
-      logementCount,
-      reservationCount,
-      reviewCount,
-      reportCount,
-      approvedLogementCount,
-      rejectedLogementCount,
-    ] =
-      await Promise.all([
-        strapi.db.query(USER_ENTITY).count({ where: { user_role: "student" } }),
-        strapi.db.query(USER_ENTITY).count({ where: { user_role: "owner" } }),
-        strapi.db.query(USER_ENTITY).count({ where: { user_role: "admin" } }),
-        strapi.db.query(LOGEMENT_ENTITY).count(),
-        strapi.db.query(RESERVATION_ENTITY).count(),
-        strapi.db.query(REVIEW_ENTITY).count(),
-        strapi.db.query(REPORT_ENTITY).count(),
-        strapi.db.query(LOGEMENT_ENTITY).count({ where: { moderationStatus: "approved" } }),
-        strapi.db.query(LOGEMENT_ENTITY).count({ where: { moderationStatus: "rejected" } }),
-      ]);
+  async getActivity(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
+    const limit = Math.min(parseNumber(query.limit) || 5, 50);
+    const start = Math.max(parseNumber(query.start) || 0, 0);
+    const where = {
+      action: { $in: ACTIVITY_ACTIONS },
+    };
+
+    if (!scope.isSuperAdmin) {
+      where.adminUser = { admin_zone: scope.zone || null };
+    }
+
+    const total = await strapi.db.query(ADMIN_LOG_ENTITY).count({ where });
+    const rows = await strapi.db.query(ADMIN_LOG_ENTITY).findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      limit,
+      offset: start,
+      populate: {
+        adminUser: {
+          fields: ["id", "username", "email", "admin_zone"],
+        },
+      },
+    });
+
+    const data = rows
+      .map((item) => ({
+        id: item.id,
+        action: normalizeActivityAction(item.action),
+        targetType: item.targetType || null,
+        targetId: item.targetId || null,
+        details: item.details || {},
+        createdAt: item.createdAt,
+        adminUser: item.adminUser || null,
+      }))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
     return {
-      studentCount,
-      ownerCount,
-      adminCount,
-      logementCount,
-      approvedLogementCount,
-      rejectedLogementCount,
-      reservationCount,
-      reviewCount,
-      reportCount,
+      data,
+      meta: buildMeta(total, start, limit),
     };
   },
 
-  async getDashboard() {
-    const stats = await this.getStats();
+  async getStats(options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    const logementWhere = withZoneConstraint(scope, {});
+    const managedUserIds = scope.isSuperAdmin ? null : await listManagedUserIdsByScope(scope);
+    const managedUsersWhere = scope.isSuperAdmin
+      ? { user_role: { $in: ["student", "owner"] } }
+      : managedUserIds?.length
+      ? { id: { $in: managedUserIds }, user_role: { $in: ["student", "owner"] } }
+      : { id: -1 };
 
     const [
-      pendingReportCount,
-      recentUsers,
-      recentReservations,
+      userCount,
+      studentCount,
+      ownerCount,
+      adminCount,
+      logementCount,
+      reservationCount,
+      reviewCount,
+      reportCount,
+      approvedLogementCount,
+      rejectedLogementCount,
+      nordCount,
+      centreCount,
+      sudCount,
+    ] =
+      await Promise.all([
+        strapi.db.query(USER_ENTITY).count({ where: managedUsersWhere }),
+        strapi.db.query(USER_ENTITY).count({
+          where: { ...managedUsersWhere, user_role: "student" },
+        }),
+        strapi.db.query(USER_ENTITY).count({
+          where: { ...managedUsersWhere, user_role: "owner" },
+        }),
+        scope.isSuperAdmin
+          ? strapi.db.query(USER_ENTITY).count({
+              where: { user_role: { $in: ["admin", "super_admin"] } },
+            })
+          : Promise.resolve(0),
+        strapi.db.query(LOGEMENT_ENTITY).count({ where: logementWhere }),
+        scope.isSuperAdmin ? strapi.db.query(RESERVATION_ENTITY).count() : Promise.resolve(0),
+        scope.isSuperAdmin ? strapi.db.query(REVIEW_ENTITY).count() : Promise.resolve(0),
+        scope.isSuperAdmin ? strapi.db.query(REPORT_ENTITY).count() : Promise.resolve(0),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, { moderationStatus: "approved" }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, { moderationStatus: "rejected" }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, { zone: "nord" }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, { zone: "centre" }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, { zone: "sud" }),
+        }),
+      ]);
+
+    return {
+      userCount,
+      studentCount,
+      ownerCount,
+      adminCount,
+      logementCount,
+      approvedLogementCount,
+      rejectedLogementCount,
+      reservationCount,
+      reviewCount,
+      reportCount,
+      listingsPerZone: {
+        nord: nordCount,
+        centre: centreCount,
+        sud: sudCount,
+      },
+    };
+  },
+
+  async getDashboard(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    const cacheKey = makeDashboardCacheKey({
+      scope: { ...scope, user: options.actorUser || null },
+      query,
+    });
+    const cached = getCachedDashboard(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const period = parseDashboardPeriod(query);
+    const currentRange = { $gte: period.currentStart, $lt: period.currentEnd };
+    const previousRange = { $gte: period.previousStart, $lt: period.previousEnd };
+    const managedUserIds = scope.isSuperAdmin ? null : await listManagedUserIdsByScope(scope);
+    const canUseManaged = !scope.isSuperAdmin && Array.isArray(managedUserIds) && managedUserIds.length > 0;
+    const noManagedData = !scope.isSuperAdmin && !canUseManaged;
+    const managedUsersWhere = scope.isSuperAdmin
+      ? {}
+      : canUseManaged
+      ? { id: { $in: managedUserIds } }
+      : { id: -1 };
+    const adminInZoneWhere = scope.isSuperAdmin
+      ? {}
+      : scope.zone
+      ? {
+          user_role: { $in: ["admin", "super_admin"] },
+          admin_zone: scope.zone,
+        }
+      : { id: -1 };
+    const userScopeWhere = scope.isSuperAdmin
+      ? {}
+      : {
+          $or: [managedUsersWhere, adminInZoneWhere],
+        };
+    const userAttributes = getExistingAttributes(USER_ENTITY);
+    const activeUsersWhere = userAttributes.active
+      ? {
+          $and: [userScopeWhere, { $or: [{ blocked: false }, { active: true }] }],
+        }
+      : {
+          $and: [userScopeWhere, { blocked: false }],
+        };
+    const logementsScopeWhere = withZoneConstraint(scope, {});
+    const pendingLogementsWhere = withZoneConstraint(scope, {
+      $or: [{ moderationStatus: "pending" }, { moderationStatus: { $null: true } }],
+    });
+    const approvedLogementsWhere = withZoneConstraint(scope, { moderationStatus: "approved" });
+    const rejectedLogementsWhere = withZoneConstraint(scope, { moderationStatus: "rejected" });
+
+    const [
+      totalUsers,
+      activeUsers,
+      totalStudents,
+      totalOwners,
+      totalAdmins,
+      totalLogements,
+      pendingLogements,
       approvedLogements,
+      rejectedLogements,
+      newUsers,
+      newLogements,
+      previousNewLogements,
+      previousNewUsers,
+      previousApprovedCount,
+      previousRejectedCount,
+      rejectionLogs,
+      recentActivityRows,
+      recentUsers,
+      recentLogements,
       pendingOwnerPublications,
       pendingColocationRequests,
-    ] =
-      await Promise.all([
-        strapi.db.query(REPORT_ENTITY).count({ where: { status: "pending" } }),
-        strapi.db.query(USER_ENTITY).findMany({ limit: 5, orderBy: { createdAt: "desc" } }),
-        strapi.db.query(RESERVATION_ENTITY).findMany({
-          limit: 5,
-          orderBy: { createdAt: "desc" },
-          populate: ["student", "logement", "logement.owner"],
-        }),
-        strapi.db.query(LOGEMENT_ENTITY).findMany({
-          where: {
-            $or: [{ moderationStatus: "approved" }, { moderationStatus: { $null: true } }],
-          },
-          limit: 5,
-          orderBy: { createdAt: "desc" },
-          populate: {
-            owner: {
-              populate: ["user"],
+    ] = await Promise.all([
+      noManagedData ? Promise.resolve(0) : strapi.db.query(USER_ENTITY).count({ where: userScopeWhere }),
+      noManagedData ? Promise.resolve(0) : strapi.db.query(USER_ENTITY).count({ where: activeUsersWhere }),
+      noManagedData
+        ? Promise.resolve(0)
+        : strapi.db.query(USER_ENTITY).count({
+            where: {
+              $and: [userScopeWhere, { user_role: "student" }],
             },
-          },
-        }),
-        strapi.db.query(PUBLICATION_ENTITY).findMany({
-          where: { status: "pending" },
-          limit: 10,
-          orderBy: { createdAt: "desc" },
-          populate: {
-            owner: {
-              populate: ["user"],
+          }),
+      noManagedData
+        ? Promise.resolve(0)
+        : strapi.db.query(USER_ENTITY).count({
+            where: {
+              $and: [userScopeWhere, { user_role: { $in: ["owner", "proprietaire"] } }],
             },
-            images: true,
-          },
+          }),
+      scope.isSuperAdmin
+        ? strapi.db.query(USER_ENTITY).count({
+            where: { user_role: { $in: ["admin", "super_admin"] } },
+          })
+        : scope.zone
+        ? strapi.db.query(USER_ENTITY).count({
+            where: {
+              user_role: { $in: ["admin", "super_admin"] },
+              admin_zone: scope.zone,
+            },
+          })
+        : Promise.resolve(0),
+      strapi.db.query(LOGEMENT_ENTITY).count({ where: logementsScopeWhere }),
+      strapi.db.query(LOGEMENT_ENTITY).count({ where: pendingLogementsWhere }),
+      strapi.db.query(LOGEMENT_ENTITY).count({ where: approvedLogementsWhere }),
+      strapi.db.query(LOGEMENT_ENTITY).count({ where: rejectedLogementsWhere }),
+      noManagedData
+        ? Promise.resolve(0)
+        : strapi.db.query(USER_ENTITY).count({
+            where: {
+              $and: [userScopeWhere, { createdAt: currentRange }],
+            },
+          }),
+      strapi.db.query(LOGEMENT_ENTITY).count({
+        where: withZoneConstraint(scope, {
+          createdAt: currentRange,
         }),
-        strapi.db.query(COLOCATION_ENTITY).findMany({
-          where: { status: "pending" },
-          limit: 5,
-          orderBy: { createdAt: "desc" },
-          populate: ["requester", "receiver", "logement"],
+      }),
+      strapi.db.query(LOGEMENT_ENTITY).count({
+        where: withZoneConstraint(scope, {
+          createdAt: previousRange,
+        }),
+      }),
+      noManagedData
+        ? Promise.resolve(0)
+        : strapi.db.query(USER_ENTITY).count({
+            where: {
+              $and: [userScopeWhere, { createdAt: previousRange }],
+            },
+          }),
+      strapi.db.query(LOGEMENT_ENTITY).count({
+        where: withZoneConstraint(scope, {
+          moderationStatus: "approved",
+          createdAt: previousRange,
+        }),
+      }),
+      strapi.db.query(LOGEMENT_ENTITY).count({
+        where: withZoneConstraint(scope, {
+          moderationStatus: "rejected",
+          createdAt: previousRange,
+        }),
+      }),
+      strapi.db.query(ADMIN_LOG_ENTITY).findMany({
+        where: scope.isSuperAdmin
+          ? {
+              action: { $in: ["LOGEMENT_REJECT", "PUBLICATION_REJECT"] },
+              createdAt: currentRange,
+            }
+          : {
+              action: { $in: ["LOGEMENT_REJECT", "PUBLICATION_REJECT"] },
+              createdAt: currentRange,
+              adminUser: { admin_zone: scope.zone || null },
+            },
+        limit: 300,
+        orderBy: { createdAt: "desc" },
+      }),
+      strapi.db.query(ADMIN_LOG_ENTITY).findMany({
+        where: scope.isSuperAdmin
+          ? { action: { $in: ACTIVITY_ACTIONS } }
+          : {
+              action: { $in: ACTIVITY_ACTIONS },
+              adminUser: { admin_zone: scope.zone || null },
+            },
+        limit: 5,
+        orderBy: { createdAt: "desc" },
+        populate: {
+          adminUser: {
+            fields: ["id", "email", "username", "admin_zone"],
+          },
+        },
+      }),
+      scope.isSuperAdmin
+        ? strapi.db.query(USER_ENTITY).findMany({
+            limit: 5,
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
+      strapi.db.query(LOGEMENT_ENTITY).findMany({
+        where: approvedLogementsWhere,
+        limit: 5,
+        orderBy: { createdAt: "desc" },
+        populate: {
+          owner: {
+            populate: ["user"],
+          },
+        },
+      }),
+      strapi.db.query(PUBLICATION_ENTITY).findMany({
+        where: withZoneConstraint(scope, { status: "pending" }),
+        limit: 10,
+        orderBy: { createdAt: "desc" },
+        populate: {
+          owner: {
+            populate: ["user"],
+          },
+          images: true,
+        },
+      }),
+      scope.isSuperAdmin
+        ? strapi.db.query(COLOCATION_ENTITY).findMany({
+            where: { status: "pending" },
+            limit: 5,
+            orderBy: { createdAt: "desc" },
+            populate: ["requester", "receiver", "logement"],
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const totalModerated = Number(approvedLogements || 0) + Number(rejectedLogements || 0);
+    const approvalRate = computeRatePercent(approvedLogements, totalModerated);
+    const rejectionRate = computeRatePercent(rejectedLogements, totalModerated);
+    const approvedDelta = Number(approvedLogements || 0) - Number(previousApprovedCount || 0);
+    const rejectedDelta = Number(rejectedLogements || 0) - Number(previousRejectedCount || 0);
+    const usersDelta = Number(newUsers || 0) - Number(previousNewUsers || 0);
+    const propertiesDelta = Number(newLogements || 0) - Number(previousNewLogements || 0);
+    const usersGrowthPercent =
+      Number(previousNewUsers || 0) > 0
+        ? Math.round((usersDelta / Number(previousNewUsers || 0)) * 100)
+        : Number(newUsers || 0) > 0
+        ? 100
+        : 0;
+    const propertiesGrowthPercent =
+      Number(previousNewLogements || 0) > 0
+        ? Math.round((propertiesDelta / Number(previousNewLogements || 0)) * 100)
+        : Number(newLogements || 0) > 0
+        ? 100
+        : 0;
+
+    const rejectionBuckets = {
+      "Photos non claires": 0,
+      "Informations incorrectes": 0,
+      "Deja loue": 0,
+      "Contenu inapproprie": 0,
+      Autre: 0,
+    };
+    for (const logItem of rejectionLogs) {
+      const rawReason = String(logItem?.details?.reason || "").toLowerCase();
+      if (!rawReason) {
+        rejectionBuckets.Autre += 1;
+        continue;
+      }
+      if (rawReason.includes("photo")) {
+        rejectionBuckets["Photos non claires"] += 1;
+      } else if (rawReason.includes("incorrect")) {
+        rejectionBuckets["Informations incorrectes"] += 1;
+      } else if (
+        rawReason.includes("deja lou") ||
+        rawReason.includes("déjà lou") ||
+        rawReason.includes("occupe")
+      ) {
+        rejectionBuckets["Deja loue"] += 1;
+      } else if (rawReason.includes("inappropr")) {
+        rejectionBuckets["Contenu inapproprie"] += 1;
+      } else {
+        rejectionBuckets.Autre += 1;
+      }
+    }
+    const totalRejections = Object.values(rejectionBuckets).reduce((sum, value) => sum + Number(value || 0), 0);
+    const rejectionAnalysis = Object.entries(rejectionBuckets)
+      .map(([reason, count]) => ({
+        reason,
+        count: Number(count || 0),
+        percentage: totalRejections > 0 ? Math.round((Number(count || 0) / totalRejections) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const dailyRanges = buildDailyBuckets({
+      startDate: period.currentStart,
+      days: period.bucketDays,
+    });
+    const [usersDaily, logementsDaily, approvedDaily, rejectedDaily] = await Promise.all([
+      Promise.all(
+        dailyRanges.map((bucket) =>
+          noManagedData
+            ? Promise.resolve(0)
+            : strapi.db.query(USER_ENTITY).count({
+                where: {
+                  $and: [userScopeWhere, { createdAt: { $gte: bucket.start, $lt: bucket.end } }],
+                },
+              })
+        )
+      ),
+      Promise.all(
+        dailyRanges.map((bucket) =>
+          strapi.db.query(LOGEMENT_ENTITY).count({
+            where: withZoneConstraint(scope, {
+              createdAt: { $gte: bucket.start, $lt: bucket.end },
+            }),
+          })
+        )
+      ),
+      Promise.all(
+        dailyRanges.map((bucket) =>
+          strapi.db.query(LOGEMENT_ENTITY).count({
+            where: withZoneConstraint(scope, {
+              moderationStatus: "approved",
+              createdAt: { $gte: bucket.start, $lt: bucket.end },
+            }),
+          })
+        )
+      ),
+      Promise.all(
+        dailyRanges.map((bucket) =>
+          strapi.db.query(LOGEMENT_ENTITY).count({
+            where: withZoneConstraint(scope, {
+              moderationStatus: "rejected",
+              createdAt: { $gte: bucket.start, $lt: bucket.end },
+            }),
+          })
+        )
+      ),
+    ]);
+    const evolution = dailyRanges
+      .map((bucket, index) => ({
+        date: bucket.date,
+        usersCount: Number(usersDaily[index] || 0),
+        logementsCount: Number(logementsDaily[index] || 0),
+        approvedCount: Number(approvedDaily[index] || 0),
+        rejectedCount: Number(rejectedDaily[index] || 0),
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const zoneKeys = scope.isSuperAdmin ? ["nord", "centre", "sud"] : scope.zone ? [scope.zone] : [];
+    const zoneLabel = { nord: "Nord", centre: "Centre", sud: "Sud" };
+    const zoneStats = [];
+    for (const zone of zoneKeys) {
+      const zoneUserWhere = scope.isSuperAdmin
+        ? {
+            $or: [
+              { admin_zone: zone, user_role: { $in: ["admin", "super_admin"] } },
+              {
+                id: {
+                  $in: await listManagedUserIdsByScope({
+                    ...scope,
+                    isSuperAdmin: false,
+                    zone,
+                  }),
+                },
+              },
+            ],
+          }
+        : userScopeWhere;
+      const [usersCount, activeLogements, zonePending, zoneApproved, zoneRejected] = await Promise.all([
+        strapi.db.query(USER_ENTITY).count({ where: zoneUserWhere }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, {
+            zone,
+            moderationStatus: "approved",
+          }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, {
+            zone,
+            $or: [{ moderationStatus: "pending" }, { moderationStatus: { $null: true } }],
+          }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, {
+            zone,
+            moderationStatus: "approved",
+          }),
+        }),
+        strapi.db.query(LOGEMENT_ENTITY).count({
+          where: withZoneConstraint(scope, {
+            zone,
+            moderationStatus: "rejected",
+          }),
         }),
       ]);
+      zoneStats.push({
+        zoneName: zoneLabel[zone] || zone,
+        usersCount: Number(usersCount || 0),
+        activeLogements: Number(activeLogements || 0),
+        pendingLogements: Number(zonePending || 0),
+        approvedLogements: Number(zoneApproved || 0),
+        rejectedLogements: Number(zoneRejected || 0),
+      });
+    }
 
-    return {
-      ...stats,
-      pendingReportCount,
+    const recentActivity = recentActivityRows
+      .map((item) => ({
+        type: normalizeActivityAction(item.action),
+        label: getActivityLabel(item.action),
+        date: item.createdAt,
+        targetType: item.targetType || null,
+        targetName: item?.details?.targetName || item?.details?.title || item?.details?.logementTitle || null,
+        adminEmail: item?.adminUser?.email || null,
+        reason: item?.details?.reason || null,
+        createdAt: item.createdAt,
+      }))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 5);
+
+    const insights = buildSmartInsights({
+      pendingLogements,
+      rejectionRatePercent: rejectionRate,
+      newUsers,
+      previousNewUsers,
+      approvedDelta,
+    });
+
+    const stats = {
+      totalUsers: Number(totalUsers || 0),
+      activeUsers: Number(activeUsers || 0),
+      totalStudents: Number(totalStudents || 0),
+      totalOwners: Number(totalOwners || 0),
+      totalAdmins: Number(totalAdmins || 0),
+      totalLogements: Number(totalLogements || 0),
+      pendingLogements: Number(pendingLogements || 0),
+      approvedLogements: Number(approvedLogements || 0),
+      rejectedLogements: Number(rejectedLogements || 0),
+      newUsers: Number(newUsers || 0),
+      newLogements: Number(newLogements || 0),
+      approvalRate,
+      rejectionRate,
+    };
+
+    const chart = {
+      labels: evolution.map((item) => item.date),
+      users: evolution.map((item) => item.usersCount),
+      properties: evolution.map((item) => item.logementsCount),
+    };
+
+    const evolutionSummary = {
+      usersGrowth: usersGrowthPercent,
+      propertiesGrowth: propertiesGrowthPercent,
+      validationRate: approvalRate,
+    };
+
+    const zones = {
+      north: { active: 0, pending: 0, rejected: 0 },
+      center: { active: 0, pending: 0, rejected: 0 },
+      south: { active: 0, pending: 0, rejected: 0 },
+    };
+    for (const item of zoneStats) {
+      const key = String(item.zoneName || "").toLowerCase();
+      if (key === "nord") {
+        zones.north = {
+          active: Number(item.activeLogements || 0),
+          pending: Number(item.pendingLogements || 0),
+          rejected: Number(item.rejectedLogements || 0),
+        };
+      } else if (key === "centre") {
+        zones.center = {
+          active: Number(item.activeLogements || 0),
+          pending: Number(item.pendingLogements || 0),
+          rejected: Number(item.rejectedLogements || 0),
+        };
+      } else if (key === "sud") {
+        zones.south = {
+          active: Number(item.activeLogements || 0),
+          pending: Number(item.pendingLogements || 0),
+          rejected: Number(item.rejectedLogements || 0),
+        };
+      }
+    }
+
+    const response = {
+      summary: {
+        activeUsers: stats.activeUsers,
+        newUsers: stats.newUsers,
+        newProperties: stats.newLogements,
+        pending: stats.pendingLogements,
+        approved: stats.approvedLogements,
+        rejected: stats.rejectedLogements,
+        approvalRate: stats.approvalRate,
+        rejectionRate: stats.rejectionRate,
+      },
+      chart,
+      evolution: evolutionSummary,
+      zones,
+      recentActivity: recentActivity.map((item) => ({
+        type: item.type,
+        label: item.label,
+        date: item.date,
+      })),
+    };
+    const payload = {
+      ...response,
+      adminScope: {
+        role: scope.isSuperAdmin ? "super_admin" : "admin",
+        zone: scope.zone || null,
+        status: scope.adminStatus,
+      },
+      period: {
+        key: period.periodKey,
+        from: period.currentStart.toISOString(),
+        to: period.currentEnd.toISOString(),
+        previousFrom: period.previousStart.toISOString(),
+        previousTo: period.previousEnd.toISOString(),
+        bucketDays: period.bucketDays,
+      },
+      stats,
+      evolutionSeries: evolution,
+      rejectionAnalysis,
+      zoneStats,
+      recentActivity,
+      insights,
       recentUsers,
-      recentReservations,
-      recentLogements: approvedLogements,
+      recentLogements,
       pendingOwnerPublications,
       pendingColocationRequests,
+      kpiTrends: {
+        usersDeltaWeek: usersDelta,
+        studentsDeltaWeek: 0,
+        propsDeltaWeek: Number(newLogements || 0),
+        pendingDeltaToday: Number(pendingLogements || 0),
+        approvedDeltaWeek: approvedDelta,
+        rejectedDeltaWeek: rejectedDelta,
+      },
+      approvalInsight: {
+        currentRatePercent: approvalRate,
+        lastWeekRatePercent: computeRatePercent(
+          previousApprovedCount,
+          Number(previousApprovedCount || 0) + Number(previousRejectedCount || 0)
+        ),
+        rejectionRatePercent: rejectionRate,
+      },
+      actionRequired: {
+        pendingLogements: Number(pendingLogements || 0),
+        urgentActions: Number(pendingLogements || 0) > 0 ? Math.min(Number(pendingLogements || 0), 5) : 0,
+      },
+      smartInsights: insights,
+      smartInsight: insights[0]?.message || "Activite stable.",
+      dashboardSections: {
+        stats: {
+          totalUsers: stats.totalUsers,
+          newUsersLast7Days: stats.newUsers,
+          studentUsers: stats.totalStudents,
+          totalProps: stats.totalLogements,
+          approvedLogements: stats.approvedLogements,
+          rejectedLogements: stats.rejectedLogements,
+          pendingLogements: stats.pendingLogements,
+          approvalRatePercent: stats.approvalRate,
+          rejectionRatePercent: stats.rejectionRate,
+          totalModerated: stats.approvedLogements + stats.rejectedLogements,
+          lastWeekRatePercent: computeRatePercent(
+            previousApprovedCount,
+            Number(previousApprovedCount || 0) + Number(previousRejectedCount || 0)
+          ),
+          urgentActions: Number(pendingLogements || 0) > 0 ? Math.min(Number(pendingLogements || 0), 5) : 0,
+          smartInsights: insights,
+          smartInsight: insights[0]?.message || "Activite stable.",
+        },
+        period: {
+          key: period.periodKey,
+          from: period.currentStart.toISOString(),
+          to: period.currentEnd.toISOString(),
+          previousFrom: period.previousStart.toISOString(),
+          previousTo: period.previousEnd.toISOString(),
+          bucketDays: period.bucketDays,
+        },
+        evolution: {
+          usersGrowthPercent,
+          usersWeekCount: Number(newUsers || 0),
+          usersPreviousWeekCount: Number(previousNewUsers || 0),
+          logementsAddedWeek: Number(newLogements || 0),
+          approvedWeek: Number(approvedLogements || 0),
+          rejectedWeek: Number(rejectedLogements || 0),
+          dayLabels: dailyRanges.map((item) => item.label),
+          dayTimestamps: dailyRanges.map((item) => item.timestamp),
+          usersDaily: evolution.map((item) => item.usersCount),
+          logementsDaily: evolution.map((item) => item.logementsCount),
+          approvedDaily: evolution.map((item) => item.approvedCount),
+          rejectedDaily: evolution.map((item) => item.rejectedCount),
+          usersVsPropertiesDaily: evolution.map((item) => ({
+            date: item.date,
+            usersCount: item.usersCount,
+            logementsCount: item.logementsCount,
+          })),
+        },
+        rejectionAnalysis: rejectionAnalysis.map((item) => ({
+          reason: item.reason,
+          count: item.count,
+          percent: item.percentage,
+        })),
+      },
+    };
+    setCachedDashboard(cacheKey, payload);
+    return payload;
+  },
+
+  async getDashboardStats(query = {}, options = {}) {
+    const dashboard = await this.getDashboard(query, options);
+    return dashboard.dashboardSections?.stats || {
+      approvedLogements: dashboard.approvedLogementCount || 0,
+      rejectedLogements: dashboard.rejectedLogementCount || 0,
+      approvalRatePercent: 0,
+      rejectionRatePercent: 0,
+      totalModerated: 0,
     };
   },
 
-  async getUsers(query = {}) {
+  async getDashboardEvolution(query = {}, options = {}) {
+    const dashboard = await this.getDashboard(query, options);
+    return dashboard.dashboardSections?.evolution || dashboard.evolution || {};
+  },
+
+  async getDashboardRejectionAnalysis(query = {}, options = {}) {
+    const dashboard = await this.getDashboard(query, options);
+    return dashboard.dashboardSections?.rejectionAnalysis || dashboard.rejectionAnalysis || [];
+  },
+
+  async getUsers(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
     if (query.user_role) where.user_role = query.user_role;
+    if (query.admin_role) where.admin_role = String(query.admin_role);
+    if (query.admin_zone) where.admin_zone = normalizeZone(query.admin_zone);
+    if (query.admin_status) where.admin_status = String(query.admin_status);
     if (query.blocked !== undefined) {
       const blocked = parseBoolean(query.blocked);
       if (blocked !== undefined) where.blocked = blocked;
@@ -362,6 +1392,20 @@ module.exports = {
 
     if (query.search) {
       Object.assign(where, buildSearchFilter(query.search, ["username", "email", "firstName", "lastName"]) || {});
+    }
+
+    if (!scope.isSuperAdmin) {
+      if (isAdminLikeRole(query.user_role) || isAdminLikeRole(query.admin_role)) {
+        return { data: [], meta: buildMeta(0, start, limit) };
+      }
+
+      const managedIds = await listManagedUserIdsByScope(scope);
+      if (!managedIds.length) {
+        return { data: [], meta: buildMeta(0, start, limit) };
+      }
+
+      where.id = { $in: managedIds };
+      where.user_role = where.user_role || { $in: ["student", "owner"] };
     }
 
     const total = await strapi.db.query(USER_ENTITY).count({ where });
@@ -376,7 +1420,10 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async getUser(userId) {
+  async getUser(userId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
     const user = await strapi.db.query(USER_ENTITY).findOne({
       where: { id: Number(userId) },
       populate: ["role", "notifications", "owner", "etudiant"],
@@ -385,13 +1432,32 @@ module.exports = {
     if (!user) {
       throw new Error("Utilisateur introuvable");
     }
+    await ensureUserCanBeManagedByScope(scope, user);
 
     return user;
   },
 
-  async createUser(data) {
+  async createUser(data, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     if (!data.password) {
       throw new Error("Le mot de passe est requis pour créer un utilisateur");
+    }
+
+    const nextUserRole = String(data?.user_role || "").trim().toLowerCase();
+    if (nextUserRole === "super_admin") {
+      data.admin_role = "super_admin";
+      data.admin_status = data?.admin_status || "active";
+    } else if (nextUserRole === "admin") {
+      data.admin_role = String(data?.admin_role || "admin").trim().toLowerCase() === "super_admin"
+        ? "super_admin"
+        : "admin";
+      data.admin_status = data?.admin_status || "active";
+      data.admin_zone = normalizeZone(data?.admin_zone);
+      if (!data.admin_zone) {
+        throw new Error("La zone admin est obligatoire pour un compte admin");
+      }
     }
 
     const payload = {
@@ -406,8 +1472,26 @@ module.exports = {
     });
   },
 
-  async updateUser(userId, data) {
+  async updateUser(userId, data, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const existingUser = await strapi.db.query(USER_ENTITY).findOne({
+      where: { id: Number(userId) },
+    });
+    await ensureUserCanBeManagedByScope(scope, existingUser);
+
     const payload = filterDataByAttributes(USER_ENTITY, data);
+    if (!scope.isSuperAdmin) {
+      delete payload.user_role;
+      delete payload.admin_role;
+      delete payload.admin_zone;
+      delete payload.admin_status;
+      delete payload.role;
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, "admin_zone")) {
+      payload.admin_zone = normalizeZone(payload.admin_zone);
+    }
     if (Object.keys(payload).length === 0) {
       throw new Error("Aucune donnée valide fournie pour la mise à jour");
     }
@@ -424,6 +1508,9 @@ module.exports = {
   },
 
   async deleteUser(userId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
     const targetUserId = Number(userId);
     const actorUserId = Number(options?.actorUserId || 0);
 
@@ -432,14 +1519,15 @@ module.exports = {
     if (!user) {
       throw new Error("Utilisateur introuvable");
     }
+    await ensureUserCanBeManagedByScope(scope, user);
 
     if (actorUserId > 0 && actorUserId === targetUserId) {
       throw new Error("Suppression de votre propre compte admin interdite");
     }
 
-    if (user.user_role === "admin") {
+    if (scope.isSuperAdmin && ["admin", "super_admin"].includes(String(user.user_role || "").toLowerCase())) {
       const adminCount = await strapi.db.query(USER_ENTITY).count({
-        where: { user_role: "admin" },
+        where: { user_role: { $in: ["admin", "super_admin"] } },
       });
       if (adminCount <= 1) {
         throw new Error("Impossible de supprimer le dernier compte administrateur");
@@ -493,7 +1581,10 @@ module.exports = {
     return await strapi.entityService.delete(USER_ENTITY, targetUserId);
   },
 
-  async setUserBlocked(userId, blocked) {
+  async setUserBlocked(userId, blocked, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
     const user = await strapi.db.query(USER_ENTITY).findOne({
       where: { id: Number(userId) },
     });
@@ -501,15 +1592,22 @@ module.exports = {
     if (!user) {
       throw new Error("Utilisateur introuvable");
     }
+    await ensureUserCanBeManagedByScope(scope, user);
 
-    if (user.user_role === "admin") {
-      throw new Error("Impossible de bloquer ou débloquer un administrateur");
+    const normalizedRole = String(user.user_role || "").trim().toLowerCase();
+    if (normalizedRole === "admin" || normalizedRole === "super_admin") {
+      return await updateEntity(USER_ENTITY, userId, {
+        admin_status: blocked ? "inactive" : "active",
+      });
     }
 
     return await updateEntity(USER_ENTITY, userId, { blocked: !!blocked });
   },
 
-  async verifyOwner(userId, verified) {
+  async verifyOwner(userId, verified, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
     let ownerProfile = await strapi.db.query(OWNER_ENTITY).findOne({ where: { user: Number(userId) } });
 
     if (!ownerProfile) {
@@ -519,13 +1617,19 @@ module.exports = {
     if (!ownerProfile) {
       throw new Error("Profil propriétaire introuvable");
     }
+    if (!scope.isSuperAdmin) {
+      const ownerZone = normalizeZone(ownerProfile.owner_zone);
+      ensureZoneAllowed(scope, ownerZone);
+    }
 
     return await strapi.entityService.update(OWNER_ENTITY, ownerProfile.id, {
       data: { verified: !!verified },
     });
   },
 
-  async getLogements(query = {}) {
+  async getLogements(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
@@ -542,9 +1646,10 @@ module.exports = {
       Object.assign(where, buildSearchFilter(query.search, ["title", "description", "city", "location"]) || {});
     }
 
-    const total = await strapi.db.query(LOGEMENT_ENTITY).count({ where });
+    const scopedWhere = withZoneConstraint(scope, where);
+    const total = await strapi.db.query(LOGEMENT_ENTITY).count({ where: scopedWhere });
     const data = await strapi.db.query(LOGEMENT_ENTITY).findMany({
-      where,
+      where: scopedWhere,
       orderBy,
       limit,
       offset: start,
@@ -560,7 +1665,9 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async getLogement(logementId) {
+  async getLogement(logementId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
     const logement = await strapi.db.query(LOGEMENT_ENTITY).findOne({
       where: { id: Number(logementId) },
       populate: ["owner.user", "reviews", "reservations", "favorites"],
@@ -569,11 +1676,21 @@ module.exports = {
     if (!logement) {
       throw new Error("Logement introuvable");
     }
+    const logementZone =
+      normalizeZone(logement.zone) ||
+      deriveZoneFromGeo({
+        wilaya: logement.wilaya,
+        city: logement.city,
+        location: logement.location,
+      });
+    ensureZoneAllowed(scope, logementZone);
 
     return logement;
   },
 
-  async createLogement(data) {
+  async createLogement(data, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
     const payload = filterDataByAttributes(LOGEMENT_ENTITY, data || {});
 
     if (!payload.title || String(payload.title).trim() === "") {
@@ -597,6 +1714,14 @@ module.exports = {
     if (!payload.location || String(payload.location).trim() === "") {
       payload.location = payload.city;
     }
+
+    const zoneData = computeZoneAndWilaya(payload, data || {});
+    payload.wilaya = zoneData.wilaya;
+    payload.zone = zoneData.zone;
+    if (!payload.zone) {
+      throw new Error("Impossible de determiner la zone du logement");
+    }
+    ensureZoneAllowed(scope, payload.zone);
 
     if (!payload.details || String(payload.details).trim() === "") {
       payload.details = "appartement";
@@ -636,8 +1761,31 @@ module.exports = {
     });
   },
 
-  async updateLogement(logementId, data) {
+  async updateLogement(logementId, data, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
+    const existing = await strapi.db.query(LOGEMENT_ENTITY).findOne({
+      where: { id: Number(logementId) },
+      select: ["id", "city", "location", "wilaya", "zone"],
+    });
+    if (!existing) {
+      throw new Error("Logement introuvable");
+    }
+    const existingZone =
+      normalizeZone(existing.zone) ||
+      deriveZoneFromGeo({
+        wilaya: existing.wilaya,
+        city: existing.city,
+        location: existing.location,
+      });
+    ensureZoneAllowed(scope, existingZone);
+
     const payload = filterDataByAttributes(LOGEMENT_ENTITY, data);
+    const zoneData = computeZoneAndWilaya(payload, existing);
+    if (zoneData.wilaya) payload.wilaya = zoneData.wilaya;
+    if (zoneData.zone) payload.zone = zoneData.zone;
+    ensureZoneAllowed(scope, payload.zone || existingZone);
+
     if (Object.keys(payload).length === 0) {
       throw new Error("Aucune donnée valide fournie pour la mise à jour");
     }
@@ -653,17 +1801,34 @@ module.exports = {
     return logement;
   },
 
-  async deleteLogement(logementId) {
+  async deleteLogement(logementId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
     const logement = await strapi.db.query(LOGEMENT_ENTITY).findOne({ where: { id: Number(logementId) } });
 
     if (!logement) {
       throw new Error("Logement introuvable");
     }
+    const logementZone =
+      normalizeZone(logement.zone) ||
+      deriveZoneFromGeo({
+        wilaya: logement.wilaya,
+        city: logement.city,
+        location: logement.location,
+      });
+    ensureZoneAllowed(scope, logementZone);
 
     return await strapi.entityService.delete(LOGEMENT_ENTITY, Number(logementId));
   },
 
-  async validateLogement(logementId, approved, reason) {
+  async validateLogement(logementId, approved, reason, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+
+    const normalizedReason = typeof reason === "string" ? reason.trim() : "";
+    if (!approved && !normalizedReason) {
+      throw new Error("Le motif de refus est obligatoire");
+    }
+
     const publication = await strapi.db.query(PUBLICATION_ENTITY).findOne({
       where: { id: Number(logementId) },
       populate: ["owner.user", "images"],
@@ -672,10 +1837,15 @@ module.exports = {
     if (!publication) {
       throw new Error("Demande de publication introuvable");
     }
+    const publicationZone =
+      computeZoneAndWilaya(publication, publication).zone ||
+      normalizeZone(publication.zone);
+    ensureZoneAllowed(scope, publicationZone);
 
     let createdLogement = null;
 
     if (approved) {
+      const zoneData = computeZoneAndWilaya(publication, publication);
       createdLogement = await strapi.entityService.create(LOGEMENT_ENTITY, {
         data: {
           title: publication.title,
@@ -688,6 +1858,8 @@ module.exports = {
           longitude: publication.longitude,
           address: publication.address,
           city: publication.city,
+          wilaya: zoneData.wilaya,
+          zone: zoneData.zone,
           availableFrom: publication.availableFrom,
           availableTo: publication.availableTo,
           owner: publication.owner?.id || publication.owner,
@@ -717,7 +1889,7 @@ module.exports = {
       title: approved ? "Logement validé" : "Publication refusée",
       message: approved
         ? "Votre logement a été validé par l'administration."
-        : `Votre demande de publication a été refusée par l'administration. Raison: ${reason}`,
+        : `Votre demande de publication a été refusée par l'administration. Raison: ${normalizedReason}`,
       type: approved ? "LOGEMENT_APPROVED" : "LOGEMENT_REJECTED",
       priority: "high",
       dataRefId: refId,
@@ -746,7 +1918,10 @@ module.exports = {
     return logement;
   },
 
-  async getColocationRequests(query = {}) {
+  async getColocationRequests(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
@@ -766,7 +1941,10 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async deleteColocationRequest(requestId) {
+  async deleteColocationRequest(requestId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const request = await strapi.db.query(COLOCATION_ENTITY).findOne({ where: { id: Number(requestId) } });
 
     if (!request) {
@@ -776,13 +1954,28 @@ module.exports = {
     return await strapi.entityService.delete(COLOCATION_ENTITY, Number(requestId));
   },
 
-  async getConversations(query = {}) {
+  async getConversations(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
     if (query.student) where.student = Number(query.student);
     if (query.owner) where.owner = Number(query.owner);
     if (query.logement) where.logement = Number(query.logement);
+    if (!scope.isSuperAdmin) {
+      const scopedLogementIds = await listScopedLogementIds(scope);
+      if (!scopedLogementIds.length) {
+        return { data: [], meta: buildMeta(0, start, limit) };
+      }
+      where.logement = query.logement
+        ? { $in: scopedLogementIds.filter((id) => id === Number(query.logement)) }
+        : { $in: scopedLogementIds };
+      if (query.logement && !where.logement.$in.length) {
+        return { data: [], meta: buildMeta(0, start, limit) };
+      }
+    }
 
     const total = await strapi.db.query(CONVERSATION_ENTITY).count({ where });
     const data = await strapi.db.query(CONVERSATION_ENTITY).findMany({
@@ -796,17 +1989,41 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async deleteMessage(messageId) {
-    const message = await strapi.db.query(MESSAGE_ENTITY).findOne({ where: { id: Number(messageId) } });
+  async deleteMessage(messageId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const message = await strapi.db.query(MESSAGE_ENTITY).findOne({
+      where: { id: Number(messageId) },
+      populate: {
+        conversation: {
+          populate: ["logement"],
+        },
+      },
+    });
 
     if (!message) {
       throw new Error("Message introuvable");
+    }
+    if (!scope.isSuperAdmin) {
+      const conversationLogement = message.conversation?.logement || null;
+      const conversationZone =
+        normalizeZone(conversationLogement?.zone) ||
+        deriveZoneFromGeo({
+          wilaya: conversationLogement?.wilaya,
+          city: conversationLogement?.city,
+          location: conversationLogement?.location,
+        });
+      ensureZoneAllowed(scope, conversationZone);
     }
 
     return await strapi.entityService.delete(MESSAGE_ENTITY, Number(messageId));
   },
 
-  async getReviews(query = {}) {
+  async getReviews(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
@@ -826,7 +2043,10 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async deleteReview(reviewId) {
+  async deleteReview(reviewId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const review = await strapi.db.query(REVIEW_ENTITY).findOne({ where: { id: Number(reviewId) } });
 
     if (!review) {
@@ -836,7 +2056,10 @@ module.exports = {
     return await strapi.entityService.delete(REVIEW_ENTITY, Number(reviewId));
   },
 
-  async getReports(query = {}) {
+  async getReports(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = {};
 
@@ -859,7 +2082,10 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async resolveReport(reportId) {
+  async resolveReport(reportId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const report = await strapi.db.query(REPORT_ENTITY).findOne({ where: { id: Number(reportId) } });
 
     if (!report) {
@@ -871,7 +2097,10 @@ module.exports = {
     });
   },
 
-  async closeReport(reportId) {
+  async closeReport(reportId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const report = await strapi.db.query(REPORT_ENTITY).findOne({ where: { id: Number(reportId) } });
 
     if (!report) {
@@ -883,7 +2112,10 @@ module.exports = {
     });
   },
 
-  async getAgentIAInteractions(query = {}) {
+  async getAgentIAInteractions(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const { limit, start, orderBy } = buildPagination(query);
     const where = { dataRefType: "agent-ia" };
 
@@ -902,7 +2134,10 @@ module.exports = {
     return { data, meta: buildMeta(total, start, limit) };
   },
 
-  async getSettings() {
+  async getSettings(options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureSuperAdmin(scope);
+
     const pluginConfig = strapi.config.get("plugin.agent-ia", {});
     let storeSettings = {};
 

@@ -104,6 +104,12 @@ module.exports = {
       throw new Error("Compte bloqué");
     }
 
+    const normalizedRole = String(user.user_role || "").trim().toLowerCase();
+    const normalizedAdminStatus = String(user.admin_status || "active").trim().toLowerCase();
+    if ((normalizedRole === "admin" || normalizedRole === "super_admin") && normalizedAdminStatus === "inactive") {
+      throw new Error("Compte administrateur désactivé");
+    }
+
     const jwt = strapi.plugins["users-permissions"].services.jwt.issue({
       id: user.id,
     });

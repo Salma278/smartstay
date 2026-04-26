@@ -45,6 +45,13 @@
     "city": {
       "type": "string"
     },
+    "wilaya": {
+      "type": "string"
+    },
+    "zone": {
+      "type": "enumeration",
+      "enum": ["nord", "centre", "sud"]
+    },
     "availableFrom": {
       "type": "date"
     },

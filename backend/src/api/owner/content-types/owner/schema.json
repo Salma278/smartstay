@@ -17,6 +17,10 @@
     "address": {
       "type": "string"
     },
+    "owner_zone": {
+      "type": "enumeration",
+      "enum": ["nord", "centre", "sud"]
+    },
     "user": {
       "type": "relation",
       "relation": "oneToOne",

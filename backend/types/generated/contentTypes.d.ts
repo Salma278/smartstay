@@ -780,6 +780,8 @@ export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    wilaya: Schema.Attribute.String;
+    zone: Schema.Attribute.Enumeration<['nord', 'centre', 'sud']>;
   };
 }
 
@@ -949,6 +951,7 @@ export interface ApiOwnerOwner extends Struct.CollectionTypeSchema {
     main_image: Schema.Attribute.Media<
       'images' | 'files' | 'videos' | 'audios'
     >;
+    owner_zone: Schema.Attribute.Enumeration<['nord', 'centre', 'sud']>;
     phone: Schema.Attribute.String;
     publicationRequests: Schema.Attribute.Relation<
       'oneToMany',
@@ -1018,6 +1021,8 @@ export interface ApiPublicationPublication extends Struct.CollectionTypeSchema {
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    wilaya: Schema.Attribute.String;
+    zone: Schema.Attribute.Enumeration<['nord', 'centre', 'sud']>;
   };
 }
 
@@ -1641,10 +1646,11 @@ export interface PluginUsersPermissionsUser
     draftAndPublish: false;
   };
   attributes: {
-    aiConversations: Schema.Attribute.Relation<
-      'oneToMany',
-      'api::ai-conversation.ai-conversation'
-    >;
+    admin_role: Schema.Attribute.Enumeration<['admin', 'super_admin']> &
+      Schema.Attribute.DefaultTo<'admin'>;
+    admin_status: Schema.Attribute.Enumeration<['active', 'inactive']> &
+      Schema.Attribute.DefaultTo<'active'>;
+    admin_zone: Schema.Attribute.Enumeration<['nord', 'centre', 'sud']>;
     archivedConversations: Schema.Attribute.Relation<
       'manyToMany',
       'api::conversation.conversation'
@@ -1672,6 +1678,7 @@ export interface PluginUsersPermissionsUser
     etudiant: Schema.Attribute.Relation<'oneToOne', 'api::etudiant.etudiant'>;
     favorites: Schema.Attribute.Relation<'oneToMany', 'api::favorite.favorite'>;
     fcmTokens: Schema.Attribute.JSON;
+    last_admin_activity_at: Schema.Attribute.DateTime;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -1704,7 +1711,9 @@ export interface PluginUsersPermissionsUser
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    user_role: Schema.Attribute.Enumeration<['student', 'owner', 'admin']> &
+    user_role: Schema.Attribute.Enumeration<
+      ['student', 'owner', 'admin', 'super_admin']
+    > &
       Schema.Attribute.DefaultTo<'student'>;
     username: Schema.Attribute.String &
       Schema.Attribute.Required &
