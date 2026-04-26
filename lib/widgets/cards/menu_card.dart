@@ -19,28 +19,36 @@ class MenuCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadius.circular(18),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const AppSpacingInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(18),
+          color: AppColors.white.withValues(alpha: 0.72),
+          borderRadius: AppRadius.circular(18),
+          border: Border.all(color: AppColors.surfaceBorder),
           boxShadow: [
-            BoxShadow(
-              color: AppColors.black.withOpacity(0.03),
+            AppShadows.custom(
+              color: AppColors.black.withValues(alpha: 0.02),
               blurRadius: 10,
-              offset: const Offset(0, 5),
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const AppSpacingInsets.all(11),
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.primary.withValues(alpha: 0.10),
+                    AppColors.authGradientEnd.withValues(alpha: 0.16),
+                  ],
+                ),
+                borderRadius: AppRadius.circular(14),
               ),
               child: Icon(icon, color: AppColors.primary),
             ),
@@ -51,23 +59,37 @@ class MenuCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
+                    style: const AppTextStyles.style(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 15.5,
                       color: AppColors.textDark,
                     ),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     subtitle,
-                    style: const TextStyle(color: AppColors.textGrey),
+                    style: const AppTextStyles.style(
+                      color: AppColors.textGrey,
+                      height: 1.4,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ],
               ),
             ),
-            const Icon(
-              Icons.arrow_forward_ios,
-              size: 16,
-              color: AppColors.textGrey,
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: AppRadius.circular(10),
+                border: Border.all(color: AppColors.surfaceBorder),
+              ),
+              child: const Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 15,
+                color: AppColors.textGrey,
+              ),
             ),
           ],
         ),
@@ -75,3 +97,4 @@ class MenuCard extends StatelessWidget {
     );
   }
 }
+

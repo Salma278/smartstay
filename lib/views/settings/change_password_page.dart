@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 
 import '../../core/constants/app_color.dart';
 import '../../widgets/buttons/primary_button.dart';
@@ -18,7 +19,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   final currentPasswordController = TextEditingController();
   final newPasswordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
-  final ApiAccountRepository _accountRepository = ApiAccountRepository();
+  final _accountRepository = InjectionContainer.I.accountRepository;
   bool _isSaving = false;
 
   @override
@@ -33,9 +34,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     if (currentPasswordController.text.isEmpty ||
         newPasswordController.text.isEmpty ||
         confirmPasswordController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Remplis tous les champs')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Remplis tous les champs')));
       return;
     }
 
@@ -72,6 +73,13 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       );
       Navigator.pop(context);
     } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée, reconnecte-toi',
+        );
+        return;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -96,7 +104,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             _buildTopBar(context),
             const SizedBox(height: 20),
             const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
+              padding: AppSpacingInsets.symmetric(horizontal: 18),
               child: SectionTitle(
                 title: 'Change your password',
                 subtitle: 'Update your account password securely.',
@@ -105,7 +113,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             const SizedBox(height: 20),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: SectionCard(
                   child: Column(
                     children: [
@@ -141,12 +149,12 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
@@ -160,7 +168,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           const Spacer(),
           const Text(
             'Change Password',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textPrimary,
@@ -184,10 +192,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -197,3 +205,4 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     );
   }
 }
+

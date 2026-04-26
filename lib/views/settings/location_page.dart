@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/core/di/injection_container.dart';
 
 import '../../core/constants/app_color.dart';
 
@@ -12,7 +12,7 @@ class LocationPage extends StatefulWidget {
 
 class _LocationPageState extends State<LocationPage> {
   final TextEditingController locationController = TextEditingController();
-  final ApiAccountRepository _accountRepository = ApiAccountRepository();
+  final _accountRepository = InjectionContainer.I.accountRepository;
   bool _isSaving = false;
 
   @override
@@ -31,7 +31,8 @@ class _LocationPageState extends State<LocationPage> {
     try {
       final profile = await _accountRepository.fetchMyProfile();
       if (!mounted) return;
-      locationController.text = profile.preferredLocation ?? profile.address ?? '';
+      locationController.text =
+          profile.preferredLocation ?? profile.address ?? '';
     } catch (_) {
       // Keep the page usable even if preload fails.
     }
@@ -65,7 +66,11 @@ class _LocationPageState extends State<LocationPage> {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Localisation preferee enregistree: $preferredLocation')),
+        SnackBar(
+          content: Text(
+            'Localisation preferee enregistree: $preferredLocation',
+          ),
+        ),
       );
       Navigator.pop(context, true);
     } catch (error) {
@@ -94,7 +99,7 @@ class _LocationPageState extends State<LocationPage> {
             const SizedBox(height: 20),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
                     _sectionCard(
@@ -103,7 +108,7 @@ class _LocationPageState extends State<LocationPage> {
                         children: [
                           const Text(
                             'Preferred location',
-                            style: TextStyle(
+                            style: AppTextStyles.style(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textDark,
@@ -112,7 +117,7 @@ class _LocationPageState extends State<LocationPage> {
                           const SizedBox(height: 8),
                           const Text(
                             'Indique la ville ou la zone que tu preferes pour tes recherches.',
-                            style: TextStyle(
+                            style: AppTextStyles.style(
                               color: AppColors.textGrey,
                               fontWeight: FontWeight.w500,
                             ),
@@ -122,35 +127,35 @@ class _LocationPageState extends State<LocationPage> {
                             controller: locationController,
                             decoration: InputDecoration(
                               hintText: 'Ex: Ariana, Manouba, Tunis Centre...',
-                              hintStyle: TextStyle(
-                                color: Colors.grey.shade400,
+                              hintStyle: AppTextStyles.style(
+                                color: AppColors.grey.shade400,
                                 fontWeight: FontWeight.w500,
                               ),
                               prefixIcon: Icon(
                                 Icons.location_on_rounded,
-                                color: Colors.grey.shade500,
+                                color: AppColors.grey.shade500,
                               ),
                               filled: true,
                               fillColor: AppColors.card,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: AppRadius.circular(18),
                                 borderSide: BorderSide.none,
                               ),
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: AppRadius.circular(18),
                                 borderSide: const BorderSide(
                                   color: AppColors.softBorder,
                                   width: 1,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: AppRadius.circular(18),
                                 borderSide: const BorderSide(
                                   color: AppColors.primary,
                                   width: 1.6,
                                 ),
                               ),
-                              contentPadding: const EdgeInsets.symmetric(
+                              contentPadding: const AppSpacingInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 16,
                               ),
@@ -166,15 +171,15 @@ class _LocationPageState extends State<LocationPage> {
                                 backgroundColor: AppColors.primary,
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: AppRadius.circular(18),
                                 ),
                               ),
                               child: Text(
                                 _isSaving ? 'Saving...' : 'Save',
-                                style: const TextStyle(
+                                style: const AppTextStyles.style(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: AppColors.white,
                                 ),
                               ),
                             ),
@@ -194,12 +199,12 @@ class _LocationPageState extends State<LocationPage> {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
@@ -213,7 +218,7 @@ class _LocationPageState extends State<LocationPage> {
           const Spacer(),
           const Text(
             'Location',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -237,10 +242,10 @@ class _LocationPageState extends State<LocationPage> {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -253,13 +258,13 @@ class _LocationPageState extends State<LocationPage> {
   Widget _sectionCard({required Widget child}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: AppRadius.circular(24),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),
@@ -269,3 +274,4 @@ class _LocationPageState extends State<LocationPage> {
     );
   }
 }
+

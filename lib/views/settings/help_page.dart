@@ -16,30 +16,30 @@ class HelpPage extends StatelessWidget {
         elevation: 0,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
+        padding: const AppSpacingInsets.all(18),
         child: Column(
           children: [
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(22),
+              padding: const AppSpacingInsets.all(22),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF6D5EF8), Color(0xFF1EC8FF)],
+                  colors: [AppColors.hexFF6D5EF8, AppColors.hexFF1EC8FF],
                 ),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: AppRadius.circular(20),
               ),
               child: Column(
                 children: [
                   const Icon(
                     Icons.headset_mic_rounded,
-                    color: Colors.white,
+                    color: AppColors.white,
                     size: 34,
                   ),
                   const SizedBox(height: 12),
                   const Text(
                     "Besoin d'aide ?",
-                    style: TextStyle(
-                      color: Colors.white,
+                    style: AppTextStyles.style(
+                      color: AppColors.white,
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                     ),
@@ -47,17 +47,17 @@ class HelpPage extends StatelessWidget {
                   const SizedBox(height: 6),
                   const Text(
                     'Notre equipe est disponible 24/7',
-                    style: TextStyle(color: Colors.white70),
+                    style: AppTextStyles.style(color: AppColors.white70),
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {},
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
+                      backgroundColor: AppColors.white,
                       foregroundColor: AppColors.primary,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: AppRadius.circular(14),
                       ),
                     ),
                     child: const Text('Nous contacter'),
@@ -85,13 +85,13 @@ class HelpPage extends StatelessWidget {
     ];
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadius.circular(20),
         boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -102,7 +102,7 @@ class HelpPage extends StatelessWidget {
         children: [
           const Text(
             'Questions frequentes',
-            style: TextStyle(
+            style: AppTextStyles.style(
               color: AppColors.textPrimary,
               fontSize: 16,
               fontWeight: FontWeight.w800,
@@ -111,23 +111,23 @@ class HelpPage extends StatelessWidget {
           const SizedBox(height: 10),
           ...faqs.map(
             (q) => ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: EdgeInsets.zero,
+              tilePadding: AppSpacingInsets.zero,
+              childrenPadding: AppSpacingInsets.zero,
               title: Text(
                 q,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   color: AppColors.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               children: const [
                 Padding(
-                  padding: EdgeInsets.only(bottom: 12),
+                  padding: AppSpacingInsets.only(bottom: 12),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
                       "Consultez les details ou contactez notre equipe pour plus d'aide.",
-                      style: TextStyle(color: AppColors.textSecondary),
+                      style: AppTextStyles.style(color: AppColors.textSecondary),
                     ),
                   ),
                 ),
@@ -141,13 +141,13 @@ class HelpPage extends StatelessWidget {
 
   Widget _contactCard() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadius.circular(20),
         boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -203,8 +203,8 @@ class _ContactLine extends StatelessWidget {
           height: 38,
           width: 38,
           decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(12),
+            color: AppColors.primary.withValues(alpha: 0.08),
+            borderRadius: AppRadius.circular(12),
           ),
           child: Icon(icon, color: AppColors.primary, size: 20),
         ),
@@ -214,7 +214,7 @@ class _ContactLine extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 color: AppColors.textSecondary,
                 fontSize: 12.5,
               ),
@@ -222,7 +222,7 @@ class _ContactLine extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               value,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 color: AppColors.textPrimary,
                 fontWeight: FontWeight.w700,
               ),
@@ -233,3 +233,4 @@ class _ContactLine extends StatelessWidget {
     );
   }
 }
+

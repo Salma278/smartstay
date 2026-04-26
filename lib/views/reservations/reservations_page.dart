@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/views/reservations/api_reservation_repository.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
+import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
+import 'package:smartstay/views/home/add_listing_page.dart';
 import 'package:smartstay/views/reservations/reservation_item.dart';
 
 import '../../core/constants/app_color.dart';
@@ -12,12 +15,52 @@ class ReservationsPage extends StatefulWidget {
 }
 
 class _ReservationsPageState extends State<ReservationsPage> {
-  final ApiReservationRepository _reservationRepository =
-      ApiReservationRepository();
+  final _reservationRepository = InjectionContainer.I.reservationRepository;
+  final _authRepository = InjectionContainer.I.authRepository;
 
   bool _isLoading = true;
   String? _errorMessage;
+  AuthSession? _session;
   List<ReservationItem> _reservations = const [];
+  String _statusFilter = 'all';
+
+  bool get _isOwner => _session?.isOwner == true;
+
+  int get _pendingCount =>
+      _reservations.where((item) => item.status == 'pending').length;
+  int get _acceptedCount =>
+      _reservations.where((item) => item.status == 'accepted').length;
+  int get _historyCount =>
+      _reservations
+          .where((item) => ['completed', 'cancelled', 'rejected'].contains(item.status))
+          .length;
+
+  List<ReservationItem> get _filteredReservations {
+    final items = _reservations.where((reservation) {
+      switch (_statusFilter) {
+        case 'pending':
+          return reservation.status == 'pending';
+        case 'confirmed':
+          return reservation.status == 'accepted';
+        case 'history':
+          return [
+            'completed',
+            'cancelled',
+            'rejected',
+          ].contains(reservation.status);
+        default:
+          return true;
+      }
+    }).toList();
+
+    items.sort((a, b) {
+      final aDate = a.requestedDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bDate = b.requestedDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bDate.compareTo(aDate);
+    });
+
+    return items;
+  }
 
   @override
   void initState() {
@@ -32,12 +75,30 @@ class _ReservationsPageState extends State<ReservationsPage> {
     });
 
     try {
-      final data = await _reservationRepository.fetchMyReservations();
+      final session = await _authRepository.getSavedSession();
+      if (session == null) {
+        throw Exception('Session expirée, reconnecte-toi');
+      }
+
+      final data = session.isOwner
+          ? await _reservationRepository.fetchOwnerReservations()
+          : await _reservationRepository.fetchMyReservations();
+
       if (!mounted) return;
       setState(() {
+        _session = session;
         _reservations = data;
       });
     } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          authRepository: _authRepository,
+          message: 'Session expirée, reconnecte-toi',
+        );
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _errorMessage = error.toString().replaceFirst('Exception: ', '');
@@ -50,6 +111,18 @@ class _ReservationsPageState extends State<ReservationsPage> {
   }
 
   Future<void> _cancelReservation(ReservationItem reservation) async {
+    final confirmed = await _confirmAction(
+      title: 'Annuler la réservation',
+      message:
+          'Cette demande sera annulée et le propriétaire sera informé. Continuer ?',
+      confirmLabel: 'Annuler la demande',
+      destructive: true,
+    );
+
+    if (confirmed != true) {
+      return;
+    }
+
     try {
       await _reservationRepository.cancelReservation(reservation.id);
       if (!mounted) return;
@@ -58,13 +131,199 @@ class _ReservationsPageState extends State<ReservationsPage> {
       );
       await _loadReservations();
     } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          authRepository: _authRepository,
+          message: 'Session expirée, reconnecte-toi',
+        );
+        return;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          content: Text(_prettyError(error)),
         ),
       );
     }
+  }
+
+  Future<void> _respondToReservation(
+    ReservationItem reservation, {
+    required String action,
+  }) async {
+    String? ownerMessage;
+    if (action == 'reject' || action == 'cancel') {
+      ownerMessage = await _promptOwnerMessage(
+        title: action == 'reject'
+            ? 'Refuser la demande'
+            : 'Annuler la réservation',
+        hint: action == 'reject'
+            ? 'Explique brièvement la raison du refus'
+            : 'Ajoute une justification pour l’étudiant',
+        isRequired: action == 'cancel',
+      );
+
+      if (!mounted) return;
+      if (ownerMessage == null) {
+        return;
+      }
+    }
+
+    if (action == 'accept' || action == 'complete') {
+      final confirmed = await _confirmAction(
+        title: action == 'accept'
+            ? 'Accepter la demande'
+            : 'Clôturer la réservation',
+        message: action == 'accept'
+            ? 'L’étudiant sera notifié et la réservation passera en confirmée.'
+            : 'Cette réservation sera marquée comme terminée.',
+        confirmLabel: action == 'accept' ? 'Accepter' : 'Terminer',
+      );
+
+      if (confirmed != true) {
+        return;
+      }
+    }
+
+    try {
+      switch (action) {
+        case 'accept':
+          await _reservationRepository.acceptReservation(
+            reservation.id,
+            ownerResponseMessage: ownerMessage,
+          );
+          break;
+        case 'reject':
+          await _reservationRepository.rejectReservation(
+            reservation.id,
+            ownerResponseMessage: ownerMessage,
+          );
+          break;
+        case 'complete':
+          await _reservationRepository.completeReservation(reservation.id);
+          break;
+        case 'cancel':
+          await _reservationRepository.ownerCancelReservation(
+            reservation.id,
+            reason: ownerMessage,
+          );
+          break;
+      }
+
+      if (!mounted) return;
+      final label = switch (action) {
+        'accept' => 'Demande acceptée',
+        'reject' => 'Demande refusée',
+        'complete' => 'Réservation terminée',
+        _ => 'Réservation annulée',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(label)),
+      );
+      await _loadReservations();
+    } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          authRepository: _authRepository,
+          message: 'Session expirée, reconnecte-toi',
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_prettyError(error)),
+        ),
+      );
+    }
+  }
+
+  Future<String?> _promptOwnerMessage({
+    required String title,
+    required String hint,
+    bool isRequired = false,
+  }) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: controller,
+            maxLines: 4,
+            decoration: InputDecoration(
+              hintText: hint,
+              border: OutlineInputBorder(
+                borderRadius: AppRadius.circular(14),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(null),
+              child: const Text('Retour'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = controller.text.trim();
+                if (isRequired && value.isEmpty) {
+                  return;
+                }
+                Navigator.of(dialogContext).pop(value);
+              },
+              child: const Text('Confirmer'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Future<bool?> _confirmAction({
+    required String title,
+    required String message,
+    required String confirmLabel,
+    bool destructive = false,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Retour'),
+            ),
+            FilledButton(
+              style: destructive
+                  ? FilledButton.styleFrom(
+                      backgroundColor: AppColors.error,
+                    )
+                  : null,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(confirmLabel),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _prettyError(Object error) {
+    final message = error.toString().replaceFirst('Exception: ', '').trim();
+    if (message.startsWith('{status:')) {
+      return 'Une erreur serveur est survenue. Réessaie dans un instant.';
+    }
+    return message;
   }
 
   @override
@@ -72,9 +331,21 @@ class _ReservationsPageState extends State<ReservationsPage> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Mes réservations'),
+        title: Text(_isOwner ? 'Demandes reçues' : 'Mes réservations'),
         centerTitle: true,
         backgroundColor: AppColors.background,
+        actions: [
+          if (_isOwner)
+            IconButton(
+              tooltip: 'Ajouter un logement',
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AddListingPage()),
+                );
+              },
+              icon: const Icon(Icons.add_home_work_rounded),
+            ),
+        ],
       ),
       body: _buildBody(),
     );
@@ -88,7 +359,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
     if (_errorMessage != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const AppSpacingInsets.symmetric(horizontal: 24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -113,98 +384,707 @@ class _ReservationsPageState extends State<ReservationsPage> {
       );
     }
 
-    if (_reservations.isEmpty) {
-      return const Center(
-        child: Text(
-          'Aucune réservation pour le moment',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-      );
-    }
-
     return RefreshIndicator(
       onRefresh: _loadReservations,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(18),
-        itemCount: _reservations.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final reservation = _reservations[index];
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 12,
-                  offset: const Offset(0, 6),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const AppSpacingInsets.fromLTRB(18, 10, 18, 24),
+        children: [
+          _buildHeroCard(),
+          const SizedBox(height: 16),
+          _buildSummaryCards(),
+          const SizedBox(height: 18),
+          _buildStatusFilters(),
+          const SizedBox(height: 16),
+          if (_filteredReservations.isEmpty)
+            _buildEmptyState()
+          else
+            ..._filteredReservations.map(
+              (reservation) => Padding(
+                padding: const AppSpacingInsets.only(bottom: 12),
+                child: _ReservationCard(
+                  reservation: reservation,
+                  isOwner: _isOwner,
+                  onStudentCancel: reservation.canCancel
+                      ? () => _cancelReservation(reservation)
+                      : null,
+                  onAccept: reservation.canOwnerAccept
+                      ? () => _respondToReservation(
+                          reservation,
+                          action: 'accept',
+                        )
+                      : null,
+                  onReject: reservation.canOwnerReject
+                      ? () => _respondToReservation(
+                          reservation,
+                          action: 'reject',
+                        )
+                      : null,
+                  onComplete: reservation.canOwnerComplete
+                      ? () => _respondToReservation(
+                          reservation,
+                          action: 'complete',
+                        )
+                      : null,
+                  onOwnerCancel: reservation.canOwnerCancel
+                      ? () => _respondToReservation(
+                          reservation,
+                          action: 'cancel',
+                        )
+                      : null,
                 ),
-              ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        reservation.propertyTitle,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    _StatusBadge(status: reservation.status),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  reservation.location,
-                  style: const TextStyle(
-                    color: AppColors.textGrey,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  reservation.type == 'visit'
-                      ? 'Visite: ${_dateLabel(reservation.visitDate) ?? 'à confirmer'}'
-                      : 'Séjour: ${reservation.startDate ?? '-'} -> ${reservation.endDate ?? '-'}',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                if ((reservation.message ?? '').trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('Message: ${reservation.message!}'),
-                ],
-                if ((reservation.ownerResponseMessage ?? '').trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('Réponse owner: ${reservation.ownerResponseMessage!}'),
-                ],
-                if (reservation.canCancel) ...[
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton(
-                      onPressed: () => _cancelReservation(reservation),
-                      child: const Text('Annuler'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
+        ],
       ),
     );
   }
 
-  String? _dateLabel(DateTime? date) {
+  Widget _buildHeroCard() {
+    final title = _isOwner
+        ? 'Pilote tes demandes de réservation'
+        : 'Suis tes demandes de visite et de séjour';
+    final subtitle = _isOwner
+        ? 'Accepte, refuse ou clôture les réservations de tes logements depuis un seul écran.'
+        : 'Retrouve ici tes demandes en attente, tes réservations confirmées et ton historique.';
+
+    return Container(
+      width: double.infinity,
+      padding: const AppSpacingInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.hexFF1E40AF, AppColors.hexFF2563EB],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: AppRadius.circular(24),
+        boxShadow: [
+          AppShadows.custom(
+            color: AppColors.primary.withValues(alpha: 0.18),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 44,
+            width: 44,
+            decoration: BoxDecoration(
+              color: AppColors.white.withValues(alpha: 0.14),
+              borderRadius: AppRadius.circular(14),
+            ),
+            child: Icon(
+              _isOwner ? Icons.approval_rounded : Icons.calendar_month_rounded,
+              color: AppColors.white,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            style: const AppTextStyles.style(
+              color: AppColors.white,
+              fontWeight: FontWeight.w900,
+              fontSize: 20,
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            style: const AppTextStyles.style(
+              color: AppColors.hexFFD9E6FF,
+              fontWeight: FontWeight.w500,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryCards() {
+    final cards = [
+      _SummaryData(
+        title: 'En attente',
+        value: '$_pendingCount',
+        icon: Icons.hourglass_top_rounded,
+        color: AppColors.hexFFF59E0B,
+      ),
+      _SummaryData(
+        title: 'Confirmées',
+        value: '$_acceptedCount',
+        icon: Icons.check_circle_rounded,
+        color: AppColors.hexFF16A34A,
+      ),
+      _SummaryData(
+        title: 'Historique',
+        value: '$_historyCount',
+        icon: Icons.history_rounded,
+        color: AppColors.hexFF2563EB,
+      ),
+    ];
+
+    return Row(
+      children: cards
+          .map(
+            (card) => Expanded(
+              child: Padding(
+                padding: AppSpacingInsets.only(
+                  right: card == cards.last ? 0 : 10,
+                ),
+                child: _SummaryCard(data: card),
+              ),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Widget _buildStatusFilters() {
+    final filters = [
+      ('all', 'Tout', _reservations.length),
+      ('pending', 'En attente', _pendingCount),
+      ('confirmed', 'Confirmées', _acceptedCount),
+      ('history', 'Historique', _historyCount),
+    ];
+
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemBuilder: (context, index) {
+          final filter = filters[index];
+          final selected = _statusFilter == filter.$1;
+          return GestureDetector(
+            onTap: () => setState(() => _statusFilter = filter.$1),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const AppSpacingInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.primary : AppColors.white,
+                borderRadius: AppRadius.circular(999),
+                border: Border.all(
+                  color: selected ? AppColors.primary : AppColors.softBorder,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    filter.$2,
+                    style: AppTextStyles.style(
+                      color: selected ? AppColors.white : AppColors.textDark,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const AppSpacingInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.white.withValues(alpha: 0.18)
+                          : AppColors.hexFFF1F5F9,
+                      borderRadius: AppRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${filter.$3}',
+                      style: AppTextStyles.style(
+                        color: selected ? AppColors.white : AppColors.textGrey,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemCount: filters.length,
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final label = switch (_statusFilter) {
+      'pending' => _isOwner
+          ? 'Aucune demande en attente pour le moment'
+          : 'Tu n’as aucune demande en attente',
+      'confirmed' => _isOwner
+          ? 'Aucune réservation confirmée'
+          : 'Aucune réservation confirmée',
+      'history' => 'Aucun historique disponible pour le moment',
+      _ => _isOwner
+          ? 'Aucune demande de réservation reçue'
+          : 'Tu n’as encore effectué aucune réservation',
+    };
+
+    return Container(
+      margin: const AppSpacingInsets.only(top: 12),
+      padding: const AppSpacingInsets.all(26),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(24),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.calendar_month_rounded,
+            size: 50,
+            color: AppColors.primary,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const AppTextStyles.style(
+              fontWeight: FontWeight.w800,
+              color: AppColors.textDark,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _isOwner
+                ? 'Les nouvelles demandes apparaîtront ici dès qu’un étudiant réservera un de tes logements.'
+                : 'Explore les logements, envoie une visite ou une réservation, puis retrouve le suivi ici.',
+            textAlign: TextAlign.center,
+            style: const AppTextStyles.style(
+              color: AppColors.textGrey,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReservationCard extends StatelessWidget {
+  const _ReservationCard({
+    required this.reservation,
+    required this.isOwner,
+    this.onStudentCancel,
+    this.onAccept,
+    this.onReject,
+    this.onComplete,
+    this.onOwnerCancel,
+  });
+
+  final ReservationItem reservation;
+  final bool isOwner;
+  final VoidCallback? onStudentCancel;
+  final VoidCallback? onAccept;
+  final VoidCallback? onReject;
+  final VoidCallback? onComplete;
+  final VoidCallback? onOwnerCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final accentColor = _statusColor(reservation.status);
+
+    return Container(
+      padding: const AppSpacingInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(22),
+        border: Border.all(color: AppColors.border),
+        boxShadow: [
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 46,
+                width: 46,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.10),
+                  borderRadius: AppRadius.circular(14),
+                ),
+                child: Icon(
+                  reservation.isVisit
+                      ? Icons.event_available_rounded
+                      : Icons.bedroom_parent_rounded,
+                  color: accentColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      reservation.propertyTitle,
+                      style: const AppTextStyles.style(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: AppColors.textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      reservation.location,
+                      style: const AppTextStyles.style(
+                        color: AppColors.textGrey,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _StatusBadge(status: reservation.status),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _InfoPill(
+                icon: reservation.isVisit
+                    ? Icons.visibility_rounded
+                    : Icons.calendar_today_rounded,
+                label: reservation.isVisit ? 'Visite' : 'Réservation',
+              ),
+              if (reservation.requestedDate != null)
+                _InfoPill(
+                  icon: Icons.schedule_rounded,
+                  label: 'Demandée le ${_dateLabel(reservation.requestedDate)!}',
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (isOwner && (reservation.studentName ?? '').trim().isNotEmpty)
+            _MetaRow(
+              icon: Icons.person_outline_rounded,
+              label: 'Étudiant',
+              value: reservation.studentName!,
+            ),
+          if (isOwner && (reservation.studentEmail ?? '').trim().isNotEmpty)
+            _MetaRow(
+              icon: Icons.email_outlined,
+              label: 'Email',
+              value: reservation.studentEmail!,
+            ),
+          if (!isOwner && (reservation.ownerName ?? '').trim().isNotEmpty)
+            _MetaRow(
+              icon: Icons.business_outlined,
+              label: 'Propriétaire',
+              value: reservation.ownerName!,
+            ),
+          _MetaRow(
+            icon: reservation.isVisit
+                ? Icons.event_rounded
+                : Icons.date_range_rounded,
+            label: reservation.isVisit ? 'Date de visite' : 'Période',
+            value: reservation.isVisit
+                ? (_dateLabel(reservation.visitDate, includeTime: true) ??
+                    'À confirmer')
+                : _bookingLabel(reservation),
+          ),
+          if (reservation.numberOfMonths != null && reservation.numberOfMonths! > 0)
+            _MetaRow(
+              icon: Icons.timelapse_rounded,
+              label: 'Durée',
+              value: '${reservation.numberOfMonths} mois',
+            ),
+          if ((reservation.message ?? '').trim().isNotEmpty)
+            _MessageBox(
+              title: isOwner ? 'Message étudiant' : 'Ton message',
+              message: reservation.message!,
+            ),
+          if ((reservation.ownerResponseMessage ?? '').trim().isNotEmpty)
+            _MessageBox(
+              title: 'Réponse propriétaire',
+              message: reservation.ownerResponseMessage!,
+            ),
+          const SizedBox(height: 14),
+          if (isOwner)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onAccept != null)
+                  FilledButton.icon(
+                    onPressed: onAccept,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text('Accepter'),
+                  ),
+                if (onReject != null)
+                  OutlinedButton.icon(
+                    onPressed: onReject,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    label: const Text('Refuser'),
+                  ),
+                if (onComplete != null)
+                  OutlinedButton.icon(
+                    onPressed: onComplete,
+                    icon: const Icon(Icons.task_alt_rounded, size: 18),
+                    label: const Text('Terminer'),
+                  ),
+                if (onOwnerCancel != null)
+                  TextButton.icon(
+                    onPressed: onOwnerCancel,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: const Text('Annuler'),
+                  ),
+              ],
+            )
+          else if (onStudentCancel != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: onStudentCancel,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: const Text('Annuler la demande'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _bookingLabel(ReservationItem reservation) {
+    final start = reservation.startDate ?? '-';
+    final end = reservation.endDate ?? '-';
+    return '$start -> $end';
+  }
+
+  static Color _statusColor(String status) {
+    return switch (status) {
+      'accepted' => AppColors.hexFF16A34A,
+      'rejected' => AppColors.hexFFDC2626,
+      'cancelled' => AppColors.hexFF6B7280,
+      'completed' => AppColors.hexFF2563EB,
+      _ => AppColors.hexFFF59E0B,
+    };
+  }
+
+  static String? _dateLabel(DateTime? date, {bool includeTime = false}) {
     if (date == null) return null;
     final local = date.toLocal();
-    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+    final day =
+        '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+    if (!includeTime) {
+      return day;
+    }
+    return '$day à ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _SummaryData {
+  const _SummaryData({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  final String title;
+  final String value;
+  final IconData icon;
+  final Color color;
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({required this.data});
+
+  final _SummaryData data;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const AppSpacingInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 34,
+            width: 34,
+            decoration: BoxDecoration(
+              color: data.color.withValues(alpha: 0.12),
+              borderRadius: AppRadius.circular(12),
+            ),
+            child: Icon(data.icon, color: data.color, size: 18),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            data.value,
+            style: const AppTextStyles.style(
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            data.title,
+            style: const AppTextStyles.style(
+              color: AppColors.textGrey,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetaRow extends StatelessWidget {
+  const _MetaRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const AppSpacingInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 30,
+            width: 30,
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: AppRadius.circular(10),
+            ),
+            child: Icon(icon, size: 16, color: AppColors.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const AppTextStyles.style(
+                    color: AppColors.textGrey,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: const AppTextStyles.style(
+                    color: AppColors.textDark,
+                    fontWeight: FontWeight.w700,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBox extends StatelessWidget {
+  const _MessageBox({
+    required this.title,
+    required this.message,
+  });
+
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const AppSpacingInsets.only(top: 8),
+      padding: const AppSpacingInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.hexFFF7F9FC,
+        borderRadius: AppRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const AppTextStyles.style(
+              fontWeight: FontWeight.w800,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            style: const AppTextStyles.style(
+              color: AppColors.textGrey,
+              height: 1.45,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: AppColors.primary),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const AppTextStyles.style(
+              color: AppColors.textDark,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -216,23 +1096,33 @@ class _StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (status) {
-      'accepted' => Colors.green,
-      'rejected' => Colors.red,
-      'cancelled' => Colors.grey,
-      'completed' => Colors.blue,
-      _ => Colors.orange,
+      'accepted' => AppColors.hexFF16A34A,
+      'rejected' => AppColors.hexFFDC2626,
+      'cancelled' => AppColors.hexFF6B7280,
+      'completed' => AppColors.hexFF2563EB,
+      _ => AppColors.hexFFF59E0B,
+    };
+
+    final label = switch (status) {
+      'accepted' => 'Acceptée',
+      'rejected' => 'Refusée',
+      'cancelled' => 'Annulée',
+      'completed' => 'Terminée',
+      _ => 'En attente',
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(999),
+        color: color.withValues(alpha: 0.12),
+        borderRadius: AppRadius.circular(999),
       ),
       child: Text(
-        status,
-        style: TextStyle(color: color, fontWeight: FontWeight.w700),
+        label,
+        style: AppTextStyles.style(color: color, fontWeight: FontWeight.w800),
       ),
     );
   }
 }
+
+

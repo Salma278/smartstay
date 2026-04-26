@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/profile/domain/entities/student_profile.dart';
 
 class ApiStudentProfileRepository {
@@ -86,8 +86,9 @@ class ApiStudentProfileRepository {
     await _authRepository.saveSession(
       session.copyWith(
         email: email.trim(),
-        username:
-            username?.trim().isEmpty ?? true ? session.username : username!.trim(),
+        username: username?.trim().isEmpty ?? true
+            ? session.username
+            : username!.trim(),
       ),
     );
 
@@ -180,3 +181,4 @@ class ApiStudentProfileRepository {
     return '${AppSetting.baseUrl}${value.startsWith('/') ? '' : '/'}$value';
   }
 }
+

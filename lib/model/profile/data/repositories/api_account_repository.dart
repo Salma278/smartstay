@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
 
 class ApiAccountRepository {
@@ -25,6 +25,7 @@ class ApiAccountRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
 
     final data = body['data'] as Map<String, dynamic>? ?? const {};
@@ -64,13 +65,11 @@ class ApiAccountRepository {
       final authResponse = await http.put(
         Uri.parse(AppSetting.apiUrl('/auth/profile')),
         headers: _headers(session.token),
-        body: jsonEncode({
-          'email': trimmedEmail,
-          'username': trimmedUsername,
-        }),
+        body: jsonEncode({'email': trimmedEmail, 'username': trimmedUsername}),
       );
 
       final authBody = _decodeBody(authResponse);
+      await _handleAuthFailure(authResponse);
       _ensureSuccess(authResponse, authBody);
     }
 
@@ -100,13 +99,15 @@ class ApiAccountRepository {
     );
 
     final roleBody = _decodeBody(roleResponse);
+    await _handleAuthFailure(roleResponse);
     _ensureSuccess(roleResponse, roleBody);
 
     await _authRepository.saveSession(
       session.copyWith(
         email: trimmedEmail,
-        username:
-            trimmedUsername?.isEmpty ?? true ? session.username : trimmedUsername,
+        username: trimmedUsername?.isEmpty ?? true
+            ? session.username
+            : trimmedUsername,
       ),
     );
 
@@ -133,6 +134,7 @@ class ApiAccountRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
   }
 
@@ -156,6 +158,7 @@ class ApiAccountRepository {
       }),
     );
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
 
     final data = body['data'] as Map<String, dynamic>? ?? const {};
@@ -188,7 +191,8 @@ class ApiAccountRepository {
       preferredLocation: profile.preferredLocation,
       roommatePreference: profile.roommatePreference,
       agencyName: profile.agencyName,
-      avatarUrl: '${refreshedAvatarUrl}?v=${DateTime.now().millisecondsSinceEpoch}',
+      avatarUrl:
+          '$refreshedAvatarUrl?v=${DateTime.now().millisecondsSinceEpoch}',
       verified: profile.verified,
     );
   }
@@ -209,8 +213,9 @@ class ApiAccountRepository {
       id: _parseInt(data['id']),
       email: data['email']?.toString() ?? '',
       role: role,
-      displayName:
-          displayName.isEmpty ? (user['username']?.toString() ?? '') : displayName,
+      displayName: displayName.isEmpty
+          ? (user['username']?.toString() ?? '')
+          : displayName,
       username: user['username']?.toString(),
       phone: data['phone']?.toString(),
       address: data['address']?.toString() ?? data['city']?.toString(),
@@ -266,8 +271,9 @@ class ApiAccountRepository {
       id: _parseInt(data['id']),
       email: user['email']?.toString() ?? '',
       role: role,
-      displayName:
-          displayName.isEmpty ? (user['username']?.toString() ?? '') : displayName,
+      displayName: displayName.isEmpty
+          ? (user['username']?.toString() ?? '')
+          : displayName,
       username: user['username']?.toString(),
       phone: data['phone']?.toString(),
       address: data['address']?.toString(),
@@ -316,6 +322,13 @@ class ApiAccountRepository {
     throw Exception(message);
   }
 
+  Future<void> _handleAuthFailure(http.Response response) async {
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      await _authRepository.clearSession();
+      throw Exception('Session expirée, reconnecte-toi');
+    }
+  }
+
   int _parseInt(dynamic value) {
     if (value is int) {
       return value;
@@ -342,3 +355,4 @@ class ApiAccountRepository {
     return '${AppSetting.baseUrl}${value.startsWith('/') ? '' : '/'}$value';
   }
 }
+

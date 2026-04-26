@@ -18,14 +18,14 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 30),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        margin: const AppSpacingInsets.symmetric(horizontal: 30),
+        padding: const AppSpacingInsets.symmetric(horizontal: 20, vertical: 28),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(22),
+          color: AppColors.white,
+          borderRadius: AppRadius.circular(22),
           boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
+            AppShadows.custom(
+              color: AppColors.black.withValues(alpha: 0.04),
               blurRadius: 14,
               offset: const Offset(0, 6),
             ),
@@ -34,11 +34,11 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 46, color: Colors.grey.shade400),
+            Icon(icon, size: 46, color: AppColors.grey.shade400),
             const SizedBox(height: 14),
             Text(
               title,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textDark,
@@ -48,7 +48,7 @@ class EmptyState extends StatelessWidget {
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 fontSize: 13,
                 color: AppColors.textGrey,
                 height: 1.5,
@@ -60,3 +60,4 @@ class EmptyState extends StatelessWidget {
     );
   }
 }
+

@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_color.dart';
@@ -21,13 +23,7 @@ class _LanguagePageState extends State<LanguagePage> {
 
   @override
   Widget build(BuildContext context) {
-    const languages = [
-      'English',
-      'Francais',
-      'Arabe',
-      'Italiano',
-      'Autre',
-    ];
+    const languages = ['English', 'Francais', 'Arabe', 'Italiano', 'Autre'];
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -39,7 +35,7 @@ class _LanguagePageState extends State<LanguagePage> {
             const SizedBox(height: 20),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
                     _sectionCard(
@@ -48,7 +44,7 @@ class _LanguagePageState extends State<LanguagePage> {
                         children: [
                           const Text(
                             'Choose your language',
-                            style: TextStyle(
+                            style: AppTextStyles.style(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textDark,
@@ -80,7 +76,7 @@ class _LanguagePageState extends State<LanguagePage> {
                                 filled: true,
                                 fillColor: AppColors.card,
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: AppRadius.circular(16),
                                   borderSide: BorderSide.none,
                                 ),
                               ),
@@ -105,15 +101,15 @@ class _LanguagePageState extends State<LanguagePage> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: AppRadius.circular(18),
                                 ),
                               ),
                               child: const Text(
                                 'Save',
-                                style: TextStyle(
+                                style: AppTextStyles.style(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: AppColors.white,
                                 ),
                               ),
                             ),
@@ -133,12 +129,12 @@ class _LanguagePageState extends State<LanguagePage> {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
@@ -152,7 +148,7 @@ class _LanguagePageState extends State<LanguagePage> {
           const Spacer(),
           const Text(
             'Language',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -160,7 +156,10 @@ class _LanguagePageState extends State<LanguagePage> {
           ),
           const Spacer(),
           _iconBox(
-            child: const Icon(Icons.language_rounded, color: AppColors.textDark),
+            child: const Icon(
+              Icons.language_rounded,
+              color: AppColors.textDark,
+            ),
           ),
         ],
       ),
@@ -173,10 +172,10 @@ class _LanguagePageState extends State<LanguagePage> {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -189,13 +188,13 @@ class _LanguagePageState extends State<LanguagePage> {
   Widget _sectionCard({required Widget child}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: AppRadius.circular(24),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),
@@ -205,3 +204,4 @@ class _LanguagePageState extends State<LanguagePage> {
     );
   }
 }
+

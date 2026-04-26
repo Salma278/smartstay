@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
+import 'package:smartstay/views/home/property_filter.dart';
 import 'package:smartstay/views/home/property.dart';
 
 class ApiPropertyRepository {
@@ -11,12 +13,77 @@ class ApiPropertyRepository {
 
   final ApiAuthRepository _authRepository;
 
-  Future<List<Property>> fetchProperties() async {
+  Future<List<Property>> fetchProperties({PropertyFilter? filter}) async {
     final session = await _authRepository.getSavedSession();
     final token = session?.token;
+    final queryParameters = <String, String>{'pageSize': '100'};
+
+    final activeFilter = filter;
+    if (activeFilter != null) {
+      if (activeFilter.searchText.trim().isNotEmpty) {
+        queryParameters['search'] = activeFilter.searchText.trim();
+      }
+      if (activeFilter.selectedCity?.trim().isNotEmpty == true) {
+        queryParameters['location'] = activeFilter.selectedCity!.trim();
+      }
+      if (activeFilter.selectedFilterType?.trim().isNotEmpty == true) {
+        queryParameters['details'] = _mapTypeToApi(
+          activeFilter.selectedFilterType!,
+        );
+      }
+      if (activeFilter.maxPrice < 1000) {
+        queryParameters['maxPrice'] = activeFilter.maxPrice.toInt().toString();
+      }
+      if (activeFilter.minPrice > 0) {
+        queryParameters['minPrice'] = activeFilter.minPrice.toInt().toString();
+      }
+      if (activeFilter.minRooms > 0) {
+        queryParameters['rooms'] = activeFilter.minRooms.toString();
+      }
+      if (activeFilter.availableNowOnly) {
+        queryParameters['availableNow'] = 'true';
+      }
+      if (activeFilter.startDate != null) {
+        queryParameters['startDate'] = _formatDate(activeFilter.startDate!);
+      }
+      if (activeFilter.endDate != null) {
+        queryParameters['endDate'] = _formatDate(activeFilter.endDate!);
+      }
+      if (activeFilter.minLat != null) {
+        queryParameters['minLat'] = activeFilter.minLat!.toString();
+      }
+      if (activeFilter.maxLat != null) {
+        queryParameters['maxLat'] = activeFilter.maxLat!.toString();
+      }
+      if (activeFilter.minLng != null) {
+        queryParameters['minLng'] = activeFilter.minLng!.toString();
+      }
+      if (activeFilter.maxLng != null) {
+        queryParameters['maxLng'] = activeFilter.maxLng!.toString();
+      }
+      if (activeFilter.maxCampusDistanceKm != null) {
+        queryParameters['maxDistance'] = activeFilter.maxCampusDistanceKm!
+            .toString();
+      }
+      if (activeFilter.roommateCount != null) {
+        queryParameters['roommateCount'] = activeFilter.roommateCount!
+            .toString();
+      }
+      if (activeFilter.preferredGender != 'any') {
+        queryParameters['preferredGender'] = activeFilter.preferredGender;
+      }
+      if (activeFilter.nonSmokingOnly) {
+        queryParameters['smokingAllowed'] = 'false';
+      }
+      if (activeFilter.requiredAmenities.isNotEmpty) {
+        queryParameters['amenities'] = activeFilter.requiredAmenities.join(',');
+      }
+    }
 
     final logementsResponse = await http.get(
-      Uri.parse(AppSetting.apiUrl('/logements?pageSize=100')),
+      Uri.parse(
+        AppSetting.apiUrl('/logements'),
+      ).replace(queryParameters: queryParameters),
       headers: _headers(token: token),
     );
     final logementsBody = _decodeBody(logementsResponse);
@@ -35,6 +102,103 @@ class ApiPropertyRepository {
         .toList();
   }
 
+  Future<Property> fetchPropertyById(int logementId) async {
+    final session = await _authRepository.getSavedSession();
+    final token = session?.token;
+
+    final response = await http.get(
+      Uri.parse(AppSetting.apiUrl('/logements/$logementId')),
+      headers: _headers(token: token),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+
+    final item = body['data'] as Map<String, dynamic>? ?? body;
+    final favoritesByLogementId = token == null || session?.isOwner == true
+        ? <int, int>{}
+        : await _fetchFavoriteMap(token);
+
+    return _mapLogementToProperty(item, favoritesByLogementId);
+  }
+
+  Future<PropertyReviewCollection> fetchPropertyReviews(int logementId) async {
+    final response = await http.get(
+      Uri.parse(AppSetting.apiUrl('/reviews/logement/$logementId')),
+      headers: _headers(),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    final items = (data['reviews'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+
+    return PropertyReviewCollection(
+      totalReviews: _parseInt(data['totalReviews']),
+      averageRating: _parseDouble(data['averageRating']),
+      reviews: items.map(_mapPropertyReview).toList(),
+    );
+  }
+
+  Future<PropertyReview?> fetchMyPropertyReview(int logementId) async {
+    final session = await _requireSession();
+    final response = await http.get(
+      Uri.parse(AppSetting.apiUrl('/reviews/my-reviews')),
+      headers: _headers(token: session.token),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    final items = (data['reviews'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>();
+
+    for (final item in items) {
+      final review = _mapPropertyReview(item);
+      if (review.logementId == logementId) {
+        return review;
+      }
+    }
+
+    return null;
+  }
+
+  Future<void> createPropertyReview({
+    required int logementId,
+    required int rating,
+    String? comment,
+  }) async {
+    final session = await _requireSession();
+    final response = await http.post(
+      Uri.parse(AppSetting.apiUrl('/reviews')),
+      headers: _headers(token: session.token),
+      body: jsonEncode({
+        'reviewType': 'logement',
+        'logementId': logementId,
+        'rating': rating,
+        'comment': comment?.trim(),
+      }),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> updateReview({
+    required int reviewId,
+    required int rating,
+    String? comment,
+  }) async {
+    final session = await _requireSession();
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/reviews/$reviewId')),
+      headers: _headers(token: session.token),
+      body: jsonEncode({'rating': rating, 'comment': comment?.trim()}),
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+  }
+
   Future<Property> toggleFavorite(Property property) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
@@ -47,7 +211,9 @@ class ApiPropertyRepository {
 
     if (property.favorite) {
       final response = await http.delete(
-        Uri.parse(AppSetting.apiUrl('/favorites/logement/${property.logementId}')),
+        Uri.parse(
+          AppSetting.apiUrl('/favorites/logement/${property.logementId}'),
+        ),
         headers: _headers(token: session.token),
       );
       final body = _decodeBody(response);
@@ -64,10 +230,7 @@ class ApiPropertyRepository {
     _ensureSuccess(response, body);
 
     final data = body['data'] as Map<String, dynamic>? ?? const {};
-    return property.copyWith(
-      favorite: true,
-      favoriteId: _parseInt(data['id']),
-    );
+    return property.copyWith(favorite: true, favoriteId: _parseInt(data['id']));
   }
 
   Future<Map<int, int>> _fetchFavoriteMap(String token) async {
@@ -114,13 +277,13 @@ class ApiPropertyRepository {
       ownerId: _parseInt(owner['id']),
       nom: item['title']?.toString() ?? 'Logement',
       type: _mapType(item['details']?.toString()),
-      lieu:
-          item['city']?.toString().trim().isNotEmpty == true
-              ? item['city'].toString()
-              : item['location']?.toString() ?? 'Localisation indisponible',
+      lieu: item['city']?.toString().trim().isNotEmpty == true
+          ? item['city'].toString()
+          : item['location']?.toString() ?? 'Localisation indisponible',
       prix: _parseInt(item['price']),
       note: _averageRating(reviews),
       imageUrl: _imageUrl(images),
+      imageUrls: _imageUrls(images),
       description: item['description']?.toString() ?? 'Aucune description',
       distance: _distanceLabel(item),
       facilities: _facilities(item),
@@ -128,7 +291,42 @@ class ApiPropertyRepository {
       rules: _rules(item),
       address: item['address']?.toString(),
       availableNow: item['availableNow'] == true,
+      availableFrom: item['availableFrom']?.toString(),
+      availableTo: item['availableTo']?.toString(),
+      latitude: _parseDouble(item['latitude']),
+      longitude: _parseDouble(item['longitude']),
+      rooms: _parseInt(item['rooms']) == 0 ? null : _parseInt(item['rooms']),
+      campusDistanceKm: _parseDouble(item['campusDistanceKm']),
+      roommateCount: _parseInt(item['roommateCount']) == 0
+          ? null
+          : _parseInt(item['roommateCount']),
+      preferredGender: item['preferredGender']?.toString() ?? 'any',
+      smokingAllowed: item['smokingAllowed'] == true,
+      petsAllowed: item['petsAllowed'] == true,
+      amenities: _amenities(item),
+      reviewCount: reviews.length,
     );
+  }
+
+  String _mapTypeToApi(String value) {
+    switch (value.toLowerCase()) {
+      case 'studio':
+        return 'studio';
+      case 'colocation':
+        return 'colocation';
+      case 'appartement':
+      case 'apartment':
+        return 'appartement';
+      default:
+        return value.toLowerCase();
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    final month = normalized.month.toString().padLeft(2, '0');
+    final day = normalized.day.toString().padLeft(2, '0');
+    return '${normalized.year}-$month-$day';
   }
 
   Map<String, String> _headers({String? token}) {
@@ -142,6 +340,14 @@ class ApiPropertyRepository {
     }
 
     return headers;
+  }
+
+  Future<AuthSession> _requireSession() async {
+    final session = await _authRepository.getSavedSession();
+    if (session == null) {
+      throw Exception('Session introuvable');
+    }
+    return session;
   }
 
   Map<String, dynamic> _decodeBody(http.Response response) {
@@ -179,6 +385,16 @@ class ApiPropertyRepository {
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
+  double? _parseDouble(dynamic value) {
+    if (value is double) {
+      return value;
+    }
+    if (value is num) {
+      return value.toDouble();
+    }
+    return double.tryParse(value?.toString() ?? '');
+  }
+
   double _averageRating(List<Map<String, dynamic>> reviews) {
     if (reviews.isEmpty) {
       return 0;
@@ -186,7 +402,8 @@ class ApiPropertyRepository {
 
     final total = reviews.fold<double>(
       0,
-      (sum, item) => sum + (double.tryParse(item['rating']?.toString() ?? '0') ?? 0),
+      (sum, item) =>
+          sum + (double.tryParse(item['rating']?.toString() ?? '0') ?? 0),
     );
     return total / reviews.length;
   }
@@ -206,6 +423,19 @@ class ApiPropertyRepository {
     }
 
     return '${AppSetting.baseUrl}${url.startsWith('/') ? '' : '/'}$url';
+  }
+
+  List<String> _imageUrls(List<Map<String, dynamic>> images) {
+    return images
+        .map((image) => image['url']?.toString() ?? '')
+        .where((url) => url.trim().isNotEmpty)
+        .map((url) {
+          if (url.startsWith('http://') || url.startsWith('https://')) {
+            return url;
+          }
+          return '${AppSetting.baseUrl}${url.startsWith('/') ? '' : '/'}$url';
+        })
+        .toList();
   }
 
   String _mapType(String? value) {
@@ -237,6 +467,7 @@ class ApiPropertyRepository {
 
   List<String> _facilities(Map<String, dynamic> item) {
     final facilities = <String>[];
+    facilities.addAll(_amenities(item));
 
     if (item['rooms'] != null) {
       facilities.add('${_parseInt(item['rooms'])} chambres');
@@ -259,8 +490,19 @@ class ApiPropertyRepository {
     return facilities;
   }
 
+  List<String> _amenities(Map<String, dynamic> item) {
+    final amenities = (item['amenities'] as List<dynamic>? ?? const [])
+        .map((entry) => entry?.toString().trim() ?? '')
+        .where((entry) => entry.isNotEmpty)
+        .toList();
+    return amenities;
+  }
+
   List<String> _rules(Map<String, dynamic> item) {
-    final rules = <String>[];
+    final rules = (item['houseRules'] as List<dynamic>? ?? const [])
+        .map((entry) => entry?.toString().trim() ?? '')
+        .where((entry) => entry.isNotEmpty)
+        .toList();
 
     if (item['smokingAllowed'] == false) {
       rules.add('Non fumeur');
@@ -275,4 +517,21 @@ class ApiPropertyRepository {
 
     return rules;
   }
+
+  PropertyReview _mapPropertyReview(Map<String, dynamic> item) {
+    final author =
+        item['users_permissions_user'] as Map<String, dynamic>? ?? const {};
+    final logement = item['logement'] as Map<String, dynamic>? ?? const {};
+    return PropertyReview(
+      id: _parseInt(item['id']),
+      rating: _parseInt(item['rating']),
+      authorName:
+          author['username']?.toString() ??
+          author['email']?.toString() ??
+          'Utilisateur',
+      logementId: _parseInt(logement['id']),
+      comment: item['comment']?.toString(),
+    );
+  }
 }
+

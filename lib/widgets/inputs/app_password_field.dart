@@ -34,18 +34,19 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
         filled: true,
         fillColor: AppColors.card,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadius.circular(18),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadius.circular(18),
           borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadius.circular(18),
           borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
         ),
       ),
     );
   }
 }
+

@@ -3,18 +3,19 @@ import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/home/property_details_page.dart';
 import 'package:smartstay/widgets/cards/property_card.dart';
 
-
 import '../../core/constants/app_color.dart';
 import '../navigation/navigator_screen.dart';
 
 class SavedPage extends StatelessWidget {
   final List<Property> produits;
   final Future<void> Function(Property) onFavoriteTap;
+  final Future<void> Function(Property property)? onPropertyOpened;
 
   const SavedPage({
     super.key,
     required this.produits,
     required this.onFavoriteTap,
+    this.onPropertyOpened,
   });
 
   @override
@@ -34,14 +35,14 @@ class SavedPage extends StatelessWidget {
                   ? const Center(
                       child: Text(
                         'Aucun logement sauvegarde',
-                        style: TextStyle(
+                        style: AppTextStyles.style(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     )
                   : Padding(
-                      padding: const EdgeInsets.symmetric(
+                      padding: const AppSpacingInsets.symmetric(
                         horizontal: 18,
                         vertical: 12,
                       ),
@@ -52,7 +53,7 @@ class SavedPage extends StatelessWidget {
                               crossAxisCount: 2,
                               crossAxisSpacing: 14,
                               mainAxisSpacing: 16,
-                              childAspectRatio: 0.63,
+                              childAspectRatio: 1.02,
                             ),
                         itemBuilder: (context, index) {
                           final property = savedProperties[index];
@@ -62,10 +63,12 @@ class SavedPage extends StatelessWidget {
                             primaryColor: AppColors.primary,
                             onFavoriteTap: () => onFavoriteTap(property),
                             onTap: () {
+                              onPropertyOpened?.call(property);
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => DetailsPage(property: property),
+                                  builder: (_) =>
+                                      DetailsPage(property: property),
                                 ),
                               );
                             },
@@ -82,12 +85,12 @@ class SavedPage extends StatelessWidget {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () {
                 final navigatorScreen = NavigatorScreen.of(context);
                 if (navigatorScreen != null) {
@@ -108,7 +111,7 @@ class SavedPage extends StatelessWidget {
           const Spacer(),
           const Text(
             'Saved',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -127,10 +130,10 @@ class SavedPage extends StatelessWidget {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -140,3 +143,4 @@ class SavedPage extends StatelessWidget {
     );
   }
 }
+

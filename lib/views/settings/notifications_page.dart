@@ -29,13 +29,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
         elevation: 0,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
+        padding: const AppSpacingInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
               'General',
-              style: TextStyle(
+              style: AppTextStyles.style(
                 color: AppColors.textSecondary,
                 fontWeight: FontWeight.w700,
               ),
@@ -59,7 +59,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             const SizedBox(height: 20),
             const Text(
               'Categories',
-              style: TextStyle(
+              style: AppTextStyles.style(
                 color: AppColors.textSecondary,
                 fontWeight: FontWeight.w700,
               ),
@@ -118,13 +118,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
     required ValueChanged<bool> onChanged,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const AppSpacingInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: AppRadius.circular(18),
         boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -136,8 +136,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
             height: 40,
             width: 40,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: AppRadius.circular(12),
             ),
             child: Icon(icon, color: AppColors.primary, size: 20),
           ),
@@ -148,7 +148,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
@@ -156,7 +156,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textSecondary,
                     fontSize: 12.5,
                   ),
@@ -167,10 +167,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
           ),
         ],
       ),
     );
   }
 }
+

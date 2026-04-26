@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/model/auth%202/domain/usecases/reset_password_use_case.dart';
-import 'package:smartstay/model/auth%202/domain/usecases/send_reset_code_use_case.dart';
-import 'package:smartstay/model/auth%202/domain/usecases/verify_reset_code_use_case.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/model/auth/domain/usecases/reset_password_use_case.dart';
+import 'package:smartstay/model/auth/domain/usecases/send_reset_code_use_case.dart';
+import 'package:smartstay/model/auth/domain/usecases/verify_reset_code_use_case.dart';
 
 import '../../core/constants/app_color.dart';
 import '../../core/theme/app_decoration.dart';
@@ -31,13 +31,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _codeCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
-  final SendResetCodeUseCase _sendResetCodeUseCase = SendResetCodeUseCase(
-    ApiAuthRepository(),
+  late final SendResetCodeUseCase _sendResetCodeUseCase = SendResetCodeUseCase(
+    _authRepository,
   );
-  final VerifyResetCodeUseCase _verifyResetCodeUseCase =
-      VerifyResetCodeUseCase(ApiAuthRepository());
-  final ResetPasswordUseCase _resetPasswordUseCase = ResetPasswordUseCase(
-    ApiAuthRepository(),
+  late final VerifyResetCodeUseCase _verifyResetCodeUseCase =
+      VerifyResetCodeUseCase(_authRepository);
+  late final ResetPasswordUseCase _resetPasswordUseCase = ResetPasswordUseCase(
+    _authRepository,
   );
   // contrôleurs des champs texte
   bool _hideNew = true;
@@ -138,9 +138,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(error.toString().replaceFirst('Exception: ', '')),
         ),
@@ -175,9 +173,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(error.toString().replaceFirst('Exception: ', '')),
         ),
@@ -201,9 +197,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       setState(() => _loading = false);
 
       if (ok) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Mot de passe modifié ✅")),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text("Mot de passe modifié ✅")));
         Navigator.pop(context);
       } else {
         ScaffoldMessenger.of(
@@ -213,9 +209,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(error.toString().replaceFirst('Exception: ', '')),
         ),
@@ -231,7 +225,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(
+      hintStyle: const AppTextStyles.style(
         color: AppColors.hint,
         fontSize: 14,
         fontWeight: FontWeight.w500,
@@ -240,14 +234,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       prefixIcon: Icon(icon, color: AppColors.hint),
       suffixIcon: suffix,
       filled: true,
-      fillColor: Colors.white.withOpacity(0.92),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(17)),
+      fillColor: AppColors.white.withValues(alpha: 0.92),
+      border: OutlineInputBorder(borderRadius: AppRadius.circular(17)),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(17),
+        borderRadius: AppRadius.circular(17),
         borderSide: const BorderSide(color: AppColors.softBorder, width: 2),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(17),
+        borderRadius: AppRadius.circular(17),
         borderSide: const BorderSide(color: AppColors.seed, width: 2),
       ),
     );
@@ -269,9 +263,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             onTap: () => FocusScope.of(context).unfocus(),
             child: SafeArea(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(0, 0, 0, bottomInset + 16),
+                padding: AppSpacingInsets.fromLTRB(0, 0, 0, bottomInset + 16),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  padding: const AppSpacingInsets.symmetric(horizontal: 22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -283,15 +277,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                             onPressed: _backStep,
                             icon: const Icon(
                               Icons.arrow_back_rounded,
-                              color: Color(0xFF0F172A),
+                              color: AppColors.hexFF0F172A,
                             ),
                           ),
                           Expanded(
                             child: Text(
                               _title,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Color(0xFF0F172A),
+                              style: const AppTextStyles.style(
+                                color: AppColors.hexFF0F172A,
                                 fontSize: 18,
                                 fontWeight: FontWeight.w900,
                                 fontFamily: 'Inter',
@@ -316,10 +310,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         child: Text(
                           _subtitle,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: const AppTextStyles.style(
                             fontSize: 14.5,
                             height: 1.2,
-                            color: Color(0xFF64748B),
+                            color: AppColors.hexFF64748B,
                             fontWeight: FontWeight.w700,
                             fontFamily: 'Inter',
                           ),
@@ -355,8 +349,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           children: [
             const Text(
               "Adresse email",
-              style: TextStyle(
-                color: Color(0xFF0F172A),
+              style: AppTextStyles.style(
+                color: AppColors.hexFF0F172A,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 fontFamily: 'Inter',
@@ -397,8 +391,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           children: [
             const Text(
               "Code",
-              style: TextStyle(
-                color: Color(0xFF0F172A),
+              style: AppTextStyles.style(
+                color: AppColors.hexFF0F172A,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 fontFamily: 'Inter',
@@ -431,10 +425,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 onPressed: _loading ? null : _onSendCode,
                 child: const Text(
                   "Renvoyer le code",
-                  style: TextStyle(
+                  style: AppTextStyles.style(
                     fontWeight: FontWeight.w900,
                     fontFamily: 'Inter',
-                    color: Color(0xFF2563EB),
+                    color: AppColors.hexFF2563EB,
                   ),
                 ),
               ),
@@ -456,8 +450,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           // Titre du champ "nouveau mot de passe"
           const Text(
             "Nouveau mot de passe",
-            style: TextStyle(
-              color: Color(0xFF0F172A),
+            style: AppTextStyles.style(
+              color: AppColors.hexFF0F172A,
               fontSize: 14,
               fontWeight: FontWeight.w600,
               fontFamily: 'Inter',
@@ -490,7 +484,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   _hideNew
                       ? Icons.visibility_off_rounded
                       : Icons.visibility_rounded,
-                  color: const Color(0xFF9CA3AF),
+                  color: AppColors.hexFF9CA3AF,
                 ),
               ),
             ),
@@ -499,8 +493,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           // Titre du champ confirmation mot de passe
           const Text(
             "Confirmer mot de passe",
-            style: TextStyle(
-              color: Color(0xFF0F172A),
+            style: AppTextStyles.style(
+              color: AppColors.hexFF0F172A,
               fontSize: 14,
               fontWeight: FontWeight.w600,
               fontFamily: 'Inter',
@@ -529,7 +523,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   _hideConfirm
                       ? Icons.visibility_off_rounded
                       : Icons.visibility_rounded,
-                  color: const Color(0xFF9CA3AF),
+                  color: AppColors.hexFF9CA3AF,
                 ),
               ),
             ),
@@ -554,10 +548,10 @@ class _GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      padding: const AppSpacingInsets.fromLTRB(16, 18, 16, 16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.92),
-        borderRadius: BorderRadius.circular(22),
+        color: AppColors.white.withValues(alpha: 0.92),
+        borderRadius: AppRadius.circular(22),
         border: Border.all(color: AppColors.border, width: 1.2),
         boxShadow: AppDecoration.cardShadow,
       ),
@@ -585,7 +579,7 @@ class _PrimaryButton extends StatelessWidget {
       height: 54,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(40),
+          borderRadius: AppRadius.circular(40),
           gradient: AppDecoration.authButtonGradient,
           boxShadow: AppDecoration.authButtonShadow,
         ),
@@ -593,10 +587,10 @@ class _PrimaryButton extends StatelessWidget {
           onPressed: onPressed,
           style: ElevatedButton.styleFrom(
             backgroundColor:
-                Colors.transparent, // fond transparent (car gradient derrière)
-            shadowColor: Colors.transparent, // supprime l'ombre native
+                AppColors.transparent, // fond transparent (car gradient derrière)
+            shadowColor: AppColors.transparent, // supprime l'ombre native
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(40),
+              borderRadius: AppRadius.circular(40),
             ),
           ),
           // contenu du bouton (texte + icône)
@@ -606,15 +600,15 @@ class _PrimaryButton extends StatelessWidget {
               // texte du bouton
               Text(
                 text,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: Colors.white,
+                  color: AppColors.white,
                   fontFamily: 'Inter',
                 ),
               ),
               const SizedBox(width: 10),
-              Icon(icon, color: Colors.white, size: 20),
+              Icon(icon, color: AppColors.white, size: 20),
             ],
           ),
         ),
@@ -622,3 +616,6 @@ class _PrimaryButton extends StatelessWidget {
     );
   }
 }
+
+
+  final _authRepository = InjectionContainer.I.authRepository;

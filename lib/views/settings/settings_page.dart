@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 
 import '../../core/constants/app_color.dart';
 import '../../widgets/cards/menu_card.dart';
 import '../../widgets/section_title.dart';
-import '../auth/login_screen.dart';
 import 'change_password_page.dart';
 import 'country_page.dart';
 import 'help_page.dart';
@@ -17,7 +17,7 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final authRepository = ApiAuthRepository();
+    final authRepository = InjectionContainer.I.authRepository;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -28,7 +28,7 @@ class SettingsPage extends StatelessWidget {
             _buildTopBar(context),
             const SizedBox(height: 20),
             const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
+              padding: AppSpacingInsets.symmetric(horizontal: 18),
               child: SectionTitle(
                 title: 'Manage settings',
                 subtitle:
@@ -39,7 +39,7 @@ class SettingsPage extends StatelessWidget {
             Expanded(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
                     MenuCard(
@@ -129,27 +129,25 @@ class SettingsPage extends StatelessWidget {
                       height: 52,
                       child: ElevatedButton.icon(
                         onPressed: () async {
-                          await authRepository.clearSession();
-                          if (!context.mounted) return;
-                          Navigator.pushAndRemoveUntil(
+                          await AuthFlow.logoutAndRedirectToLogin(
                             context,
-                            MaterialPageRoute(
-                              builder: (_) => const LoginScreen(),
-                            ),
-                            (route) => false,
+                            authRepository: authRepository,
                           );
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.card,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(26),
+                            borderRadius: AppRadius.circular(26),
                           ),
                         ),
-                        icon: const Icon(Icons.logout, color: AppColors.primary),
+                        icon: const Icon(
+                          Icons.logout,
+                          color: AppColors.primary,
+                        ),
                         label: const Text(
                           'Logout',
-                          style: TextStyle(
+                          style: AppTextStyles.style(
                             color: AppColors.textDark,
                             fontWeight: FontWeight.w700,
                           ),
@@ -168,12 +166,12 @@ class SettingsPage extends StatelessWidget {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
@@ -187,7 +185,7 @@ class SettingsPage extends StatelessWidget {
           const Spacer(),
           const Text(
             'Settings',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -211,10 +209,10 @@ class SettingsPage extends StatelessWidget {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -224,3 +222,5 @@ class SettingsPage extends StatelessWidget {
     );
   }
 }
+
+

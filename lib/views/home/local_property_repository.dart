@@ -1,5 +1,3 @@
-
-
 import 'package:smartstay/views/home/property.dart';
 
 class LocalPropertyRepository {

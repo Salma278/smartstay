@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
 
 import 'reservation_item.dart';
 
@@ -14,14 +14,23 @@ class ApiReservationRepository {
   final ApiAuthRepository _authRepository;
 
   Future<List<ReservationItem>> fetchMyReservations() async {
+    return _fetchReservations('/reservations/my-reservations?pageSize=100');
+  }
+
+  Future<List<ReservationItem>> fetchOwnerReservations() async {
+    return _fetchReservations('/reservations/owner-reservations?pageSize=100');
+  }
+
+  Future<List<ReservationItem>> _fetchReservations(String path) async {
     final session = await _requireSession();
 
     final response = await http.get(
-      Uri.parse(AppSetting.apiUrl('/reservations/my-reservations?pageSize=100')),
+      Uri.parse(AppSetting.apiUrl(path)),
       headers: _headers(session.token),
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
 
     final data = (body['data'] as List<dynamic>? ?? const [])
@@ -50,6 +59,7 @@ class ApiReservationRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
   }
 
@@ -76,6 +86,7 @@ class ApiReservationRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
   }
 
@@ -88,6 +99,71 @@ class ApiReservationRepository {
     );
 
     final body = _decodeBody(response);
+    await _handleAuthFailure(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> acceptReservation(
+    int reservationId, {
+    String? ownerResponseMessage,
+  }) async {
+    final session = await _requireSession();
+
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/reservations/$reservationId/accept')),
+      headers: _headers(session.token),
+      body: jsonEncode({'ownerResponseMessage': ownerResponseMessage?.trim()}),
+    );
+
+    final body = _decodeBody(response);
+    await _handleAuthFailure(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> rejectReservation(
+    int reservationId, {
+    String? ownerResponseMessage,
+  }) async {
+    final session = await _requireSession();
+
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/reservations/$reservationId/refuse')),
+      headers: _headers(session.token),
+      body: jsonEncode({'ownerResponseMessage': ownerResponseMessage?.trim()}),
+    );
+
+    final body = _decodeBody(response);
+    await _handleAuthFailure(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> completeReservation(int reservationId) async {
+    final session = await _requireSession();
+
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/reservations/$reservationId/complete')),
+      headers: _headers(session.token),
+    );
+
+    final body = _decodeBody(response);
+    await _handleAuthFailure(response);
+    _ensureSuccess(response, body);
+  }
+
+  Future<void> ownerCancelReservation(
+    int reservationId, {
+    String? reason,
+  }) async {
+    final session = await _requireSession();
+
+    final response = await http.put(
+      Uri.parse(AppSetting.apiUrl('/reservations/$reservationId/owner-cancel')),
+      headers: _headers(session.token),
+      body: jsonEncode({'ownerResponseMessage': reason?.trim()}),
+    );
+
+    final body = _decodeBody(response);
+    await _handleAuthFailure(response);
     _ensureSuccess(response, body);
   }
 
@@ -130,19 +206,34 @@ class ApiReservationRepository {
     throw Exception(message);
   }
 
+  Future<void> _handleAuthFailure(http.Response response) async {
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      await _authRepository.clearSession();
+      throw Exception('Session expirée, reconnecte-toi');
+    }
+  }
+
   ReservationItem _mapReservation(Map<String, dynamic> item) {
     final logement = item['logement'] as Map<String, dynamic>? ?? const {};
+    final student = item['student'] as Map<String, dynamic>? ?? const {};
+    final studentUser = student['user'] as Map<String, dynamic>? ?? const {};
+    final owner = logement['owner'] as Map<String, dynamic>? ?? const {};
+    final ownerUser = owner['user'] as Map<String, dynamic>? ?? const {};
 
     return ReservationItem(
       id: _parseInt(item['id']),
       type: item['type']?.toString() ?? 'visit',
       status: item['status']?.toString() ?? 'pending',
+      propertyId: _parseNullableInt(logement['id']),
       propertyTitle: logement['title']?.toString() ?? 'Logement',
-      location:
-          logement['city']?.toString().trim().isNotEmpty == true
-              ? logement['city'].toString()
-              : logement['location']?.toString() ?? 'Localisation indisponible',
+      location: logement['city']?.toString().trim().isNotEmpty == true
+          ? logement['city'].toString()
+          : logement['location']?.toString() ?? 'Localisation indisponible',
       requestedDate: _parseDate(item['requestedDate']),
+      studentName: _studentDisplayName(student, studentUser),
+      studentEmail: studentUser['email']?.toString(),
+      ownerName:
+          owner['agencyName']?.toString() ?? ownerUser['username']?.toString(),
       visitDate: _parseDate(item['visitDate']),
       startDate: item['startDate']?.toString(),
       endDate: item['endDate']?.toString(),
@@ -150,6 +241,22 @@ class ApiReservationRepository {
       message: item['message']?.toString(),
       ownerResponseMessage: item['ownerResponseMessage']?.toString(),
     );
+  }
+
+  String? _studentDisplayName(
+    Map<String, dynamic> student,
+    Map<String, dynamic> user,
+  ) {
+    final fullName = [
+      student['prenom']?.toString().trim(),
+      student['nom']?.toString().trim(),
+    ].whereType<String>().where((part) => part.isNotEmpty).join(' ');
+
+    if (fullName.isNotEmpty) {
+      return fullName;
+    }
+
+    return user['username']?.toString() ?? user['email']?.toString();
   }
 
   int _parseInt(dynamic value) {
@@ -175,3 +282,4 @@ class ApiReservationRepository {
     return DateTime.tryParse(text);
   }
 }
+

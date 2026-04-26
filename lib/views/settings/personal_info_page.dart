@@ -1,17 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
-import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
+import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
 import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
 
 import '../../core/constants/app_color.dart';
 
 class PersonalInfoPage extends StatefulWidget {
-  const PersonalInfoPage({
-    super.key,
-    this.session,
-    this.profile,
-  });
+  const PersonalInfoPage({super.key, this.session, this.profile});
 
   final AuthSession? session;
   final AccountProfile? profile;
@@ -21,8 +17,8 @@ class PersonalInfoPage extends StatefulWidget {
 }
 
 class _PersonalInfoPageState extends State<PersonalInfoPage> {
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
-  final ApiAccountRepository _profileRepository = ApiAccountRepository();
+  final _authRepository = InjectionContainer.I.authRepository;
+  final _profileRepository = InjectionContainer.I.accountRepository;
 
   late Future<_PersonalInfoViewData> _viewDataFuture;
 
@@ -61,13 +57,25 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
           }
 
           if (snapshot.hasError) {
+            if (AuthFlow.isSessionExpiredError(snapshot.error)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                AuthFlow.logoutAndRedirectToLogin(
+                  context,
+                  authRepository: _authRepository,
+                  message: 'Session expirée, reconnecte-toi',
+                );
+              });
+              return const Center(child: CircularProgressIndicator());
+            }
+
             return Center(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const AppSpacingInsets.symmetric(horizontal: 24),
                 child: Text(
                   snapshot.error.toString().replaceFirst('Exception: ', ''),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
@@ -82,17 +90,17 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
           }
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(18),
+            padding: const AppSpacingInsets.all(18),
             child: Column(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(20),
+                  padding: const AppSpacingInsets.all(20),
                   decoration: BoxDecoration(
                     color: AppColors.white,
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: AppRadius.circular(22),
                     boxShadow: [
-                      BoxShadow(
-                        color: AppColors.black.withOpacity(0.04),
+                      AppShadows.custom(
+                        color: AppColors.black.withValues(alpha: 0.04),
                         blurRadius: 14,
                         offset: const Offset(0, 6),
                       ),
@@ -102,7 +110,9 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                     children: [
                       CircleAvatar(
                         radius: 42,
-                        backgroundColor: AppColors.primary.withOpacity(0.12),
+                        backgroundColor: AppColors.primary.withValues(
+                          alpha: 0.12,
+                        ),
                         backgroundImage: data.profile.avatarUrl != null
                             ? NetworkImage(data.profile.avatarUrl!)
                             : null,
@@ -147,7 +157,8 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                         _infoTile(
                           icon: Icons.school_outlined,
                           label: 'Universite',
-                          value: data.profile.university?.trim().isNotEmpty == true
+                          value:
+                              data.profile.university?.trim().isNotEmpty == true
                               ? data.profile.university!
                               : 'Non renseigné',
                         ),
@@ -164,7 +175,9 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                           icon: Icons.location_city_outlined,
                           label: 'Localisation preferee',
                           value:
-                              data.profile.preferredLocation?.trim().isNotEmpty ==
+                              data.profile.preferredLocation
+                                      ?.trim()
+                                      .isNotEmpty ==
                                   true
                               ? data.profile.preferredLocation!
                               : 'Non renseigné',
@@ -174,7 +187,9 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                           icon: Icons.people_outline_rounded,
                           label: 'Preference colocation',
                           value:
-                              data.profile.roommatePreference?.trim().isNotEmpty ==
+                              data.profile.roommatePreference
+                                      ?.trim()
+                                      .isNotEmpty ==
                                   true
                               ? data.profile.roommatePreference!
                               : 'Non renseigné',
@@ -184,7 +199,8 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                         _infoTile(
                           icon: Icons.business_outlined,
                           label: 'Agence',
-                          value: data.profile.agencyName?.trim().isNotEmpty == true
+                          value:
+                              data.profile.agencyName?.trim().isNotEmpty == true
                               ? data.profile.agencyName!
                               : data.profile.displayName,
                         ),
@@ -228,10 +244,10 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
     bool successDot = false,
   }) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const AppSpacingInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         border: Border.all(color: AppColors.border),
       ),
       child: Row(
@@ -240,8 +256,8 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
             height: 38,
             width: 38,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(12),
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: AppRadius.circular(12),
             ),
             child: Icon(icon, color: AppColors.primary, size: 20),
           ),
@@ -252,7 +268,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textSecondary,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
@@ -261,7 +277,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                 const SizedBox(height: 4),
                 Text(
                   value,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textPrimary,
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
@@ -275,7 +291,7 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
               height: 10,
               width: 10,
               decoration: const BoxDecoration(
-                color: Colors.green,
+                color: AppColors.green,
                 shape: BoxShape.circle,
               ),
             ),
@@ -286,11 +302,10 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
 }
 
 class _PersonalInfoViewData {
-  const _PersonalInfoViewData({
-    required this.session,
-    required this.profile,
-  });
+  const _PersonalInfoViewData({required this.session, required this.profile});
 
   final AuthSession session;
   final AccountProfile profile;
 }
+
+

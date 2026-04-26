@@ -10,7 +10,7 @@ class AppDecoration {
   );
 
   static List<BoxShadow> authButtonShadow = const [
-    BoxShadow(
+    AppShadows.custom(
       color: AppColors.authShadow,
       blurRadius: 20,
       offset: Offset(0, 8),
@@ -18,17 +18,14 @@ class AppDecoration {
   ];
 
   static List<BoxShadow> cardShadow = const [
-    BoxShadow(
-      color: Color(0x14000000),
-      blurRadius: 18,
-      offset: Offset(0, 10),
-    ),
+    AppShadows.custom(color: AppColors.hex14000000, blurRadius: 18, offset: Offset(0, 10)),
   ];
 
   static OutlineInputBorder authBorder(Color color, {double width = 2}) {
     return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(17),
+      borderRadius: AppRadius.circular(17),
       borderSide: BorderSide(color: color, width: width),
     );
   }
 }
+
