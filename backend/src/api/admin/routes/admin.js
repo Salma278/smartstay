@@ -4,6 +4,15 @@ module.exports = {
   routes: [
     {
       method: "GET",
+      path: "/admin/me",
+      handler: "admin.me",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "GET",
       path: "/admin/stats",
       handler: "admin.stats",
       config: {
@@ -22,6 +31,33 @@ module.exports = {
     },
     {
       method: "GET",
+      path: "/admin/dashboard/stats",
+      handler: "admin.dashboardStats",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/admin/dashboard/evolution",
+      handler: "admin.dashboardEvolution",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/admin/dashboard/rejection-analysis",
+      handler: "admin.dashboardRejectionAnalysis",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "GET",
       path: "/admin/users",
       handler: "admin.getUsers",
       config: {
@@ -33,6 +69,15 @@ module.exports = {
       method: "GET",
       path: "/admin/audit-logs",
       handler: "admin.getAuditLogs",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "GET",
+      path: "/admin/activity",
+      handler: "admin.getActivity",
       config: {
         auth: false,
         policies: ["global::authMiddleware", "global::isAdmin"],

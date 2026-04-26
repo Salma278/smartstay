@@ -66,8 +66,25 @@
     },
     "user_role": {
       "type": "enumeration",
-      "enum": ["student", "owner", "admin"],
+      "enum": ["student", "owner", "admin", "super_admin"],
       "default": "student"
+    },
+    "admin_role": {
+      "type": "enumeration",
+      "enum": ["admin", "super_admin"],
+      "default": "admin"
+    },
+    "admin_zone": {
+      "type": "enumeration",
+      "enum": ["nord", "centre", "sud"]
+    },
+    "admin_status": {
+      "type": "enumeration",
+      "enum": ["active", "inactive"],
+      "default": "active"
+    },
+    "last_admin_activity_at": {
+      "type": "datetime"
     },
     "etudiant": {
       "type": "relation",
@@ -128,12 +145,6 @@
     },
     "fcmTokens": {
       "type": "json"
-    },
-    "aiConversations": {
-      "type": "relation",
-      "relation": "oneToMany",
-      "target": "api::ai-conversation.ai-conversation",
-      "mappedBy": "user"
     }
   }
 }

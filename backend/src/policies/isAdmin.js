@@ -1,6 +1,7 @@
 "use strict";
 
 const { UnauthorizedError, ForbiddenError } = require("@strapi/utils").errors;
+const { getAdminScope, ensureAdminAccountIsActive } = require("../utils/admin-rbac");
 
 module.exports = async (policyContext, config, { strapi }) => {
   const user = policyContext.state.user;
@@ -27,15 +28,21 @@ module.exports = async (policyContext, config, { strapi }) => {
   const normalizedUserRole = String(fullUser.user_role || "").trim().toLowerCase();
   const normalizedRoleName = String(fullUser.role?.name || "").trim().toLowerCase();
   const normalizedRoleType = String(fullUser.role?.type || "").trim().toLowerCase();
-  const hasAdminRole =
-    normalizedUserRole === "admin" ||
-    normalizedRoleName === "admin" ||
-    normalizedRoleType === "admin";
+
+  const hasAdminRoleByPlugin =
+    normalizedRoleName === "admin" || normalizedRoleType === "admin";
+  const hasAdminRoleByApp =
+    normalizedUserRole === "admin" || normalizedUserRole === "super_admin";
+  const hasAdminRole = hasAdminRoleByApp || hasAdminRoleByPlugin;
 
   if (!hasAdminRole) {
     throw new ForbiddenError("Accès réservé aux administrateurs");
   }
 
+  const scope = getAdminScope(fullUser);
+  ensureAdminAccountIsActive(scope);
+
   policyContext.state.user = fullUser;
+  policyContext.state.adminScope = scope;
   return true;
 };

@@ -5,6 +5,10 @@ module.exports = {
     try {
       const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
       const adminPassword = (process.env.ADMIN_PASSWORD || "").trim();
+      const adminRoleRaw = String(process.env.ADMIN_ROLE || "super_admin").trim().toLowerCase();
+      const adminRole = adminRoleRaw === "admin" ? "admin" : "super_admin";
+      const adminZoneRaw = String(process.env.ADMIN_ZONE || "nord").trim().toLowerCase();
+      const adminZone = ["nord", "centre", "sud"].includes(adminZoneRaw) ? adminZoneRaw : "nord";
       const shouldResetPassword =
         String(process.env.ADMIN_RESET_PASSWORD_ON_BOOT || "false").toLowerCase() === "true";
 
@@ -38,7 +42,10 @@ module.exports = {
           email: adminEmail,
           confirmed: true,
           blocked: false,
-          user_role: "admin",
+          user_role: adminRole,
+          admin_role: adminRole,
+          admin_zone: adminRole === "admin" ? adminZone : null,
+          admin_status: "active",
           role: authenticatedRole.id,
         };
         if (shouldResetPassword) {
@@ -63,7 +70,10 @@ module.exports = {
           role: authenticatedRole.id,
           confirmed: true,
           blocked: false,
-          user_role: "admin",
+          user_role: adminRole,
+          admin_role: adminRole,
+          admin_zone: adminRole === "admin" ? adminZone : null,
+          admin_status: "active",
         });
 
       strapi.log.info(

@@ -4,6 +4,7 @@ const axios = require("axios");
 const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
+const { deriveZoneFromGeo } = require("../../../utils/admin-zones");
 
 const LOGEMENT_POPULATE = ["owner", "images", "favorites", "reviews"];
 const PUBLICATION_ENTITY = "api::publication.publication";
@@ -112,6 +113,21 @@ const enrichLocationCoordinates = async (data) => {
     }
   }
 
+  return data;
+};
+
+const enrichZoneFromLocation = (data = {}) => {
+  const wilaya = String(data?.wilaya || "").trim().toLowerCase() || null;
+  const zone =
+    String(data?.zone || "").trim().toLowerCase() ||
+    deriveZoneFromGeo({
+      wilaya,
+      city: data?.city,
+      location: data?.location,
+    });
+
+  if (wilaya) data.wilaya = wilaya;
+  if (zone) data.zone = zone;
   return data;
 };
 
@@ -765,6 +781,7 @@ module.exports = {
     }
 
     await enrichLocationCoordinates(data);
+    enrichZoneFromLocation(data);
 
     const publication = await strapi.entityService.create(
       PUBLICATION_ENTITY,
@@ -791,6 +808,7 @@ module.exports = {
     const { logement } = await getLogementOwnedByUser(userId, logementId);
 
     await enrichLocationCoordinates(data);
+    enrichZoneFromLocation(data);
 
     await strapi.entityService.update(
       "api::logement.logement",

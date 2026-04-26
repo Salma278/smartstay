@@ -1,8 +1,38 @@
 "use strict";
 
 const { sendEmail } = require("../../../utils/email");
+const { ForbiddenError } = require("@strapi/utils").errors;
+const { getAdminScope, ensureAdminAccountIsActive } = require("../../../utils/admin-rbac");
+const { normalizeZone, deriveZoneFromGeo } = require("../../../utils/admin-zones");
 
 const OWNER_POPULATE = ["user", "main_image", "logements"];
+
+const getAdminScopeOrThrow = (options = {}) => {
+  const scope = getAdminScope(options.actorUser || {});
+  ensureAdminAccountIsActive(scope);
+  return scope;
+};
+
+const resolveOwnerZone = (data = {}, fallbackZone = null) =>
+  normalizeZone(data?.owner_zone) ||
+  normalizeZone(data?.admin_zone) ||
+  deriveZoneFromGeo({
+    wilaya: data?.wilaya,
+    city: data?.city,
+    location: data?.address,
+  }) ||
+  normalizeZone(fallbackZone);
+
+const ensureOwnerZoneAccess = (scope, ownerZone) => {
+  if (scope.isSuperAdmin) return true;
+  if (!scope.zone) {
+    throw new ForbiddenError("Aucune zone administrateur assignée");
+  }
+  if (!ownerZone || normalizeZone(ownerZone) !== scope.zone) {
+    throw new ForbiddenError("Accès interdit hors de votre zone");
+  }
+  return true;
+};
 
 const normalizeMediaFields = (data = {}) => {
   const normalized = { ...data };
@@ -63,13 +93,19 @@ const safeDeleteUploadFile = async (fileId) => {
 };
 
 module.exports = {
-  async find() {
+  async find(options = {}) {
+    const scope = getAdminScopeOrThrow(options);
+    const where = scope.isSuperAdmin ? {} : { owner_zone: scope.zone };
+
     return await strapi.db.query("api::owner.owner").findMany({
+      where,
       populate: OWNER_POPULATE,
     });
   },
 
-  async findOne(id) {
+  async findOne(id, options = {}) {
+    const scope = getAdminScopeOrThrow(options);
+
     const owner = await strapi.db.query("api::owner.owner").findOne({
       where: { id: Number(id) },
       populate: OWNER_POPULATE,
@@ -79,10 +115,13 @@ module.exports = {
       throw new Error("Owner introuvable");
     }
 
+    ensureOwnerZoneAccess(scope, owner.owner_zone);
+
     return owner;
   },
 
-  async create(data) {
+  async create(data, options = {}) {
+    const scope = getAdminScopeOrThrow(options);
     const normalizedData = normalizeMediaFields(data);
     const {
       username,
@@ -101,6 +140,12 @@ module.exports = {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const inferredZone = resolveOwnerZone(normalizedData, scope.zone);
+    const ownerZone = scope.isSuperAdmin ? inferredZone : scope.zone;
+
+    if (!ownerZone && !scope.isSuperAdmin) {
+      throw new Error("Zone owner introuvable. Merci de préciser une adresse/zone valide.");
+    }
 
     const existingEmail = await strapi.db
       .query("plugin::users-permissions.user")
@@ -161,6 +206,7 @@ module.exports = {
       const owner = await strapi.entityService.create("api::owner.owner", {
         data: {
           address: address || null,
+          owner_zone: ownerZone || null,
           phone: phone || null,
           verified: verified ?? false,
           agencyName: agencyName || null,
@@ -263,7 +309,8 @@ module.exports = {
     };
   },
 
-  async update(id, data) {
+  async update(id, data, options = {}) {
+    const scope = getAdminScopeOrThrow(options);
     const ownerId = Number(id);
     const normalizedData = normalizeMediaFields(data);
 
@@ -275,6 +322,8 @@ module.exports = {
     if (!owner) {
       throw new Error("Owner introuvable");
     }
+
+    ensureOwnerZoneAccess(scope, owner.owner_zone);
 
     const {
       username,
@@ -309,12 +358,16 @@ module.exports = {
       });
     }
 
+    const nextOwnerZone = resolveOwnerZone(normalizedData, owner.owner_zone);
+    ensureOwnerZoneAccess(scope, nextOwnerZone);
+
     const ownerData = {
       phone: phone ?? owner.phone,
       address: address ?? owner.address,
       verified: verified ?? owner.verified,
       agencyName: agencyName ?? owner.agencyName,
       description: description ?? owner.description,
+      owner_zone: nextOwnerZone,
     };
 
     if (main_image !== undefined) {
@@ -327,7 +380,8 @@ module.exports = {
     });
   },
 
-  async delete(id) {
+  async delete(id, options = {}) {
+    const scope = getAdminScopeOrThrow(options);
     const ownerId = Number(id);
 
     const owner = await strapi.db.query("api::owner.owner").findOne({
@@ -338,6 +392,8 @@ module.exports = {
     if (!owner) {
       throw new Error("Owner introuvable");
     }
+
+    ensureOwnerZoneAccess(scope, owner.owner_zone);
 
     const deletedOwner = await strapi.entityService.delete(
       "api::owner.owner",

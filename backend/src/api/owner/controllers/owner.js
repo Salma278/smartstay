@@ -1,6 +1,7 @@
 "use strict";
 
 const ownerService = require("../services/owner");
+const adminService = require("../../admin/services/admin");
 
 const parseRequestData = (ctx) => {
   try {
@@ -22,10 +23,53 @@ const parseRequestData = (ctx) => {
   }
 };
 
+const isAdminActor = (user) => {
+  const role = String(user?.user_role || "").trim().toLowerCase();
+  const adminRole = String(user?.admin_role || "").trim().toLowerCase();
+  return (
+    role === "admin" ||
+    role === "super_admin" ||
+    adminRole === "admin" ||
+    adminRole === "super_admin"
+  );
+};
+
+const getRequestMeta = (ctx) => {
+  const forwardedFor = ctx.request?.headers?.["x-forwarded-for"];
+  const ipAddress =
+    (Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor)?.split(",")[0]?.trim() ||
+    ctx.request?.ip ||
+    null;
+  return {
+    adminUserId: ctx.state?.user?.id ? Number(ctx.state.user.id) : null,
+    ipAddress,
+    userAgent: ctx.request?.headers?.["user-agent"] || null,
+  };
+};
+
+const writeAdminLog = async (ctx, payload) => {
+  try {
+    if (!isAdminActor(ctx.state?.user)) return;
+    const meta = getRequestMeta(ctx);
+    if (!meta.adminUserId) return;
+    await adminService.logAdminAction({
+      ...payload,
+      ...meta,
+    });
+  } catch (error) {
+    strapi.log.warn("Owner admin-log non enregistre", {
+      message: error?.message,
+      action: payload?.action,
+      targetType: payload?.targetType,
+      targetId: payload?.targetId,
+    });
+  }
+};
+
 module.exports = {
   async find(ctx) {
     try {
-      const result = await ownerService.find();
+      const result = await ownerService.find({ actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur find owner", err);
@@ -36,7 +80,7 @@ module.exports = {
   async findOne(ctx) {
     try {
       const { id } = ctx.params;
-      const result = await ownerService.findOne(id);
+      const result = await ownerService.findOne(id, { actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur findOne owner", err);
@@ -47,7 +91,17 @@ module.exports = {
   async create(ctx) {
     try {
       const data = parseRequestData(ctx);
-      const result = await ownerService.create(data);
+      const result = await ownerService.create(data, { actorUser: ctx.state?.user });
+      await writeAdminLog(ctx, {
+        action: "OWNER_CREATE",
+        targetType: "owner",
+        targetId: result?.id,
+        details: {
+          ownerEmail: result?.user?.email || data?.email || null,
+          ownerName: result?.agencyName || null,
+          ownerZone: result?.owner_zone || data?.owner_zone || null,
+        },
+      });
 
       ctx.body = {
         message: "Owner créé avec succès",
@@ -63,7 +117,17 @@ module.exports = {
     try {
       const { id } = ctx.params;
       const data = parseRequestData(ctx);
-      const result = await ownerService.update(id, data);
+      const result = await ownerService.update(id, data, { actorUser: ctx.state?.user });
+      await writeAdminLog(ctx, {
+        action: "OWNER_UPDATE",
+        targetType: "owner",
+        targetId: id,
+        details: {
+          updatedFields: Object.keys(data || {}),
+          ownerEmail: result?.user?.email || null,
+          ownerName: result?.agencyName || null,
+        },
+      });
 
       ctx.body = {
         message: "Owner mis à jour",
@@ -78,7 +142,12 @@ module.exports = {
   async delete(ctx) {
     try {
       const { id } = ctx.params;
-      const result = await ownerService.delete(id);
+      const result = await ownerService.delete(id, { actorUser: ctx.state?.user });
+      await writeAdminLog(ctx, {
+        action: "OWNER_DELETE",
+        targetType: "owner",
+        targetId: id,
+      });
 
       ctx.body = {
         message: "Owner supprimé",

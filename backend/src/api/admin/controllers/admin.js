@@ -35,9 +35,31 @@ const writeAdminLog = async (ctx, payload) => {
 };
 
 module.exports = {
+  async me(ctx) {
+    try {
+      const user = ctx.state?.user || null;
+      if (!user?.id) return ctx.unauthorized("Utilisateur non connecté");
+
+      ctx.body = {
+        data: {
+          id: user.id,
+          email: user.email,
+          username: user.username,
+          user_role: user.user_role,
+          admin_role: user.admin_role || (user.user_role === "super_admin" ? "super_admin" : "admin"),
+          admin_zone: user.admin_zone || null,
+          admin_status: user.admin_status || "active",
+        },
+      };
+    } catch (err) {
+      strapi.log.error("Erreur admin me", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération du profil admin");
+    }
+  },
+
   async stats(ctx) {
     try {
-      const result = await adminService.getStats();
+      const result = await adminService.getStats({ actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur admin stats", err);
@@ -47,7 +69,7 @@ module.exports = {
 
   async dashboard(ctx) {
     try {
-      const result = await adminService.getDashboard();
+      const result = await adminService.getDashboard(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur admin dashboard", err);
@@ -55,9 +77,41 @@ module.exports = {
     }
   },
 
+  async dashboardStats(ctx) {
+    try {
+      const result = await adminService.getDashboardStats(ctx.query, { actorUser: ctx.state?.user });
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin dashboard stats", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération des stats dashboard");
+    }
+  },
+
+  async dashboardEvolution(ctx) {
+    try {
+      const result = await adminService.getDashboardEvolution(ctx.query, { actorUser: ctx.state?.user });
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin dashboard evolution", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération de l evolution dashboard");
+    }
+  },
+
+  async dashboardRejectionAnalysis(ctx) {
+    try {
+      const result = await adminService.getDashboardRejectionAnalysis(ctx.query, {
+        actorUser: ctx.state?.user,
+      });
+      ctx.body = { data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin dashboard rejection-analysis", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération de l analyse des rejets");
+    }
+  },
+
   async getUsers(ctx) {
     try {
-      const result = await adminService.getUsers(ctx.query);
+      const result = await adminService.getUsers(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getUsers", err);
@@ -67,7 +121,7 @@ module.exports = {
 
   async getUser(ctx) {
     try {
-      const result = await adminService.getUser(ctx.params.id);
+      const result = await adminService.getUser(ctx.params.id, { actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur admin getUser", err);
@@ -77,7 +131,7 @@ module.exports = {
 
   async getAuditLogs(ctx) {
     try {
-      const result = await adminService.getAuditLogs(ctx.query);
+      const result = await adminService.getAuditLogs(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getAuditLogs", err);
@@ -85,10 +139,22 @@ module.exports = {
     }
   },
 
+  async getActivity(ctx) {
+    try {
+      const result = await adminService.getActivity(ctx.query, {
+        actorUser: ctx.state?.user,
+      });
+      ctx.body = { data: result.data, meta: result.meta };
+    } catch (err) {
+      strapi.log.error("Erreur admin getActivity", err);
+      ctx.badRequest(err.message || "Erreur lors de la récupération de l activité admin");
+    }
+  },
+
   async createUser(ctx) {
     try {
       const data = parseRequestData(ctx);
-      const result = await adminService.createUser(data);
+      const result = await adminService.createUser(data, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "USER_CREATE",
         targetType: "user",
@@ -97,15 +163,21 @@ module.exports = {
       });
       ctx.body = { message: "Utilisateur créé", data: result };
     } catch (err) {
-      strapi.log.error("Erreur admin createUser", err);
-      ctx.badRequest(err.message || "Erreur lors de la création de l'utilisateur");
+      strapi.log.error("Erreur admin createUser", {
+        message: err?.message,
+        details: err?.details,
+        errors: err?.errors,
+        stack: err?.stack,
+      });
+      const details = err?.details || err?.errors || null;
+      ctx.badRequest(err.message || "Erreur lors de la création de l'utilisateur", details);
     }
   },
 
   async updateUser(ctx) {
     try {
       const data = parseRequestData(ctx);
-      const result = await adminService.updateUser(ctx.params.id, data);
+      const result = await adminService.updateUser(ctx.params.id, data, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "USER_UPDATE",
         targetType: "user",
@@ -123,6 +195,7 @@ module.exports = {
     try {
       const result = await adminService.deleteUser(ctx.params.id, {
         actorUserId: ctx.state?.user?.id,
+        actorUser: ctx.state?.user,
       });
       await writeAdminLog(ctx, {
         action: "USER_DELETE",
@@ -146,7 +219,7 @@ module.exports = {
         return ctx.badRequest("Le champ 'blocked' est requis");
       }
 
-      const result = await adminService.setUserBlocked(targetUserId, !!blocked);
+      const result = await adminService.setUserBlocked(targetUserId, !!blocked, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: blocked ? "USER_BLOCK" : "USER_UNBLOCK",
         targetType: "user",
@@ -171,7 +244,7 @@ module.exports = {
         return ctx.badRequest("Le champ 'verified' est requis");
       }
 
-      const result = await adminService.verifyOwner(ctx.params.id, !!verified);
+      const result = await adminService.verifyOwner(ctx.params.id, !!verified, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: verified ? "OWNER_VERIFY" : "OWNER_UNVERIFY",
         targetType: "owner",
@@ -186,7 +259,7 @@ module.exports = {
 
   async getLogements(ctx) {
     try {
-      const result = await adminService.getLogements(ctx.query);
+      const result = await adminService.getLogements(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getLogements", err);
@@ -197,7 +270,7 @@ module.exports = {
   async createLogement(ctx) {
     try {
       const data = parseRequestData(ctx);
-      const result = await adminService.createLogement(data);
+      const result = await adminService.createLogement(data, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "LOGEMENT_CREATE",
         targetType: "logement",
@@ -213,7 +286,7 @@ module.exports = {
 
   async getLogement(ctx) {
     try {
-      const result = await adminService.getLogement(ctx.params.id);
+      const result = await adminService.getLogement(ctx.params.id, { actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur admin getLogement", err);
@@ -224,7 +297,7 @@ module.exports = {
   async updateLogement(ctx) {
     try {
       const data = parseRequestData(ctx);
-      const result = await adminService.updateLogement(ctx.params.id, data);
+      const result = await adminService.updateLogement(ctx.params.id, data, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "LOGEMENT_UPDATE",
         targetType: "logement",
@@ -240,11 +313,19 @@ module.exports = {
 
   async deleteLogement(ctx) {
     try {
-      const result = await adminService.deleteLogement(ctx.params.id);
+      const data = parseRequestData(ctx);
+      const queryReason = typeof ctx.query?.reason === "string" ? ctx.query.reason.trim() : "";
+      const bodyReason = typeof data?.reason === "string" ? data.reason.trim() : "";
+      const deleteReason = bodyReason || queryReason || null;
+      const result = await adminService.deleteLogement(ctx.params.id, {
+        actorUser: ctx.state?.user,
+        deleteReason,
+      });
       await writeAdminLog(ctx, {
         action: "LOGEMENT_DELETE",
         targetType: "logement",
         targetId: ctx.params.id,
+        details: deleteReason ? { reason: deleteReason } : undefined,
       });
       ctx.body = { message: "Logement supprimé", data: result };
     } catch (err) {
@@ -255,7 +336,9 @@ module.exports = {
 
   async validateLogement(ctx) {
     try {
-      const result = await adminService.validateLogement(ctx.params.id, true);
+      const result = await adminService.validateLogement(ctx.params.id, true, null, {
+        actorUser: ctx.state?.user,
+      });
       await writeAdminLog(ctx, {
         action: "PUBLICATION_APPROVE",
         targetType: "publication",
@@ -271,8 +354,13 @@ module.exports = {
   async rejectLogement(ctx) {
     try {
       const data = parseRequestData(ctx);
-      const reason = data?.reason || "Annonce refusée par l'administration";
-      const result = await adminService.validateLogement(ctx.params.id, false, reason);
+      const reason = data?.reason?.toString().trim();
+      if (!reason) {
+        return ctx.badRequest("Le motif de refus est obligatoire");
+      }
+      const result = await adminService.validateLogement(ctx.params.id, false, reason, {
+        actorUser: ctx.state?.user,
+      });
       await writeAdminLog(ctx, {
         action: "PUBLICATION_REJECT",
         targetType: "publication",
@@ -288,7 +376,7 @@ module.exports = {
 
   async getColocationRequests(ctx) {
     try {
-      const result = await adminService.getColocationRequests(ctx.query);
+      const result = await adminService.getColocationRequests(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getColocationRequests", err);
@@ -298,7 +386,7 @@ module.exports = {
 
   async deleteColocationRequest(ctx) {
     try {
-      const result = await adminService.deleteColocationRequest(ctx.params.id);
+      const result = await adminService.deleteColocationRequest(ctx.params.id, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "COLOCATION_DELETE",
         targetType: "colocation",
@@ -313,7 +401,7 @@ module.exports = {
 
   async getConversations(ctx) {
     try {
-      const result = await adminService.getConversations(ctx.query);
+      const result = await adminService.getConversations(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getConversations", err);
@@ -323,7 +411,7 @@ module.exports = {
 
   async deleteMessage(ctx) {
     try {
-      const result = await adminService.deleteMessage(ctx.params.id);
+      const result = await adminService.deleteMessage(ctx.params.id, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "MESSAGE_DELETE",
         targetType: "message",
@@ -338,7 +426,7 @@ module.exports = {
 
   async getReviews(ctx) {
     try {
-      const result = await adminService.getReviews(ctx.query);
+      const result = await adminService.getReviews(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getReviews", err);
@@ -348,7 +436,7 @@ module.exports = {
 
   async deleteReview(ctx) {
     try {
-      const result = await adminService.deleteReview(ctx.params.id);
+      const result = await adminService.deleteReview(ctx.params.id, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "REVIEW_DELETE",
         targetType: "review",
@@ -363,7 +451,7 @@ module.exports = {
 
   async getReports(ctx) {
     try {
-      const result = await adminService.getReports(ctx.query);
+      const result = await adminService.getReports(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getReports", err);
@@ -373,7 +461,7 @@ module.exports = {
 
   async resolveReport(ctx) {
     try {
-      const result = await adminService.resolveReport(ctx.params.id);
+      const result = await adminService.resolveReport(ctx.params.id, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "REPORT_RESOLVE",
         targetType: "report",
@@ -388,7 +476,7 @@ module.exports = {
 
   async closeReport(ctx) {
     try {
-      const result = await adminService.closeReport(ctx.params.id);
+      const result = await adminService.closeReport(ctx.params.id, { actorUser: ctx.state?.user });
       await writeAdminLog(ctx, {
         action: "REPORT_CLOSE",
         targetType: "report",
@@ -403,7 +491,7 @@ module.exports = {
 
   async getAgentIAInteractions(ctx) {
     try {
-      const result = await adminService.getAgentIAInteractions(ctx.query);
+      const result = await adminService.getAgentIAInteractions(ctx.query, { actorUser: ctx.state?.user });
       ctx.body = { data: result.data, meta: result.meta };
     } catch (err) {
       strapi.log.error("Erreur admin getAgentIAInteractions", err);
@@ -413,7 +501,7 @@ module.exports = {
 
   async getSettings(ctx) {
     try {
-      const result = await adminService.getSettings();
+      const result = await adminService.getSettings({ actorUser: ctx.state?.user });
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur admin getSettings", err);
