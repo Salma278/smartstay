@@ -334,6 +334,65 @@ module.exports = {
     }
   },
 
+  async getLogementDeleteRequests(ctx) {
+    try {
+      const result = await adminService.getLogementDeleteRequests(ctx.query, {
+        actorUser: ctx.state?.user,
+      });
+      ctx.body = { data: result.data, meta: result.meta };
+    } catch (err) {
+      strapi.log.error("Erreur admin getLogementDeleteRequests", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de la récupération des demandes de suppression"
+      );
+    }
+  },
+
+  async approveLogementDeleteRequest(ctx) {
+    try {
+      const result = await adminService.approveLogementDeleteRequest(ctx.params.id, {
+        actorUser: ctx.state?.user,
+      });
+      await writeAdminLog(ctx, {
+        action: "LOGEMENT_DELETE_REQUEST_APPROVE",
+        targetType: "logement_update",
+        targetId: ctx.params.id,
+      });
+      ctx.body = { message: "Demande de suppression approuvée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin approveLogementDeleteRequest", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de l'approbation de la demande de suppression"
+      );
+    }
+  },
+
+  async rejectLogementDeleteRequest(ctx) {
+    try {
+      const data = parseRequestData(ctx);
+      const reason = String(data?.reason || "").trim();
+      if (!reason) {
+        return ctx.badRequest("Le motif de refus est obligatoire");
+      }
+
+      const result = await adminService.rejectLogementDeleteRequest(ctx.params.id, reason, {
+        actorUser: ctx.state?.user,
+      });
+      await writeAdminLog(ctx, {
+        action: "LOGEMENT_DELETE_REQUEST_REJECT",
+        targetType: "logement_update",
+        targetId: ctx.params.id,
+        details: { reason },
+      });
+      ctx.body = { message: "Demande de suppression refusée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin rejectLogementDeleteRequest", err);
+      ctx.badRequest(
+        err.message || "Erreur lors du refus de la demande de suppression"
+      );
+    }
+  },
+
   async validateLogement(ctx) {
     try {
       const result = await adminService.validateLogement(ctx.params.id, true, null, {

@@ -257,10 +257,14 @@ module.exports = {
       }
 
       const { id } = ctx.params;
-      const result = await logementService.delete(user.id, id);
+      const data = parseRequestData(ctx);
+      const result = await logementService.requestDelete(user.id, id, data);
 
       ctx.body = {
-        message: "Logement supprimé avec succès",
+        message:
+          result?.mode === "direct_deleted"
+            ? "Logement supprimé avec succès"
+            : "Demande de suppression envoyée avec succès",
         data: result,
       };
     } catch (err) {
@@ -268,6 +272,34 @@ module.exports = {
         ctx,
         err,
         "Erreur lors de la suppression du logement"
+      );
+    }
+  },
+
+  async requestDelete(ctx) {
+    try {
+      const user = ctx.state.user;
+
+      if (!user) {
+        return ctx.unauthorized("Non connecté");
+      }
+
+      const { id } = ctx.params;
+      const data = parseRequestData(ctx);
+      const result = await logementService.requestDelete(user.id, id, data);
+
+      ctx.body = {
+        message:
+          result?.mode === "direct_deleted"
+            ? "Logement supprimé directement"
+            : "Demande de suppression envoyee. En attente de validation admin.",
+        data: result,
+      };
+    } catch (err) {
+      return handleControllerError(
+        ctx,
+        err,
+        "Erreur lors de la demande de suppression du logement"
       );
     }
   },

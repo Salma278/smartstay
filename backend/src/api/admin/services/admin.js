@@ -25,6 +25,7 @@ const RESERVATION_ENTITY = "api::reservation.reservation";
 const PUBLICATION_ENTITY = "api::publication.publication";
 const FAVORITE_ENTITY = "api::favorite.favorite";
 const ADMIN_LOG_ENTITY = "api::admin-log.admin-log";
+const LOGEMENT_UPDATE_ENTITY = "api::logement-update.logement-update";
 
 const parseBoolean = (value) => {
   if (typeof value === "boolean") return value;
@@ -1819,6 +1820,235 @@ module.exports = {
     ensureZoneAllowed(scope, logementZone);
 
     return await strapi.entityService.delete(LOGEMENT_ENTITY, Number(logementId));
+  },
+
+  async getLogementDeleteRequests(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const { limit, start, orderBy } = buildPagination(query);
+    const where = {
+      type: "delete",
+    };
+
+    if (query.status) {
+      where.status = String(query.status).trim().toLowerCase();
+    }
+
+    if (!scope.isSuperAdmin) {
+      where.zone = scope.zone;
+    }
+
+    if (query.search) {
+      const search = String(query.search).trim();
+      if (search) {
+        where.$or = [
+          { reason: { $containsi: search } },
+          { customReason: { $containsi: search } },
+          { logement: { title: { $containsi: search } } },
+          { logement: { city: { $containsi: search } } },
+        ];
+      }
+    }
+
+    const total = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).count({ where });
+    const data = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findMany({
+      where,
+      orderBy,
+      limit,
+      offset: start,
+      populate: {
+        logement: {
+          fields: ["id", "title", "city", "zone"],
+          populate: {
+            owner: {
+              fields: ["id", "agencyName"],
+              populate: {
+                user: {
+                  fields: ["id", "username", "email"],
+                },
+              },
+            },
+          },
+        },
+        owner: {
+          fields: ["id", "agencyName"],
+          populate: {
+            user: {
+              fields: ["id", "username", "email"],
+            },
+          },
+        },
+        processedBy: {
+          fields: ["id", "username", "email"],
+        },
+      },
+    });
+
+    return { data, meta: buildMeta(total, start, limit) };
+  },
+
+  async approveLogementDeleteRequest(requestId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const deleteRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
+      where: { id: Number(requestId), type: "delete" },
+      populate: {
+        logement: {
+          fields: ["id", "title", "zone", "city"],
+          populate: {
+            owner: {
+              fields: ["id"],
+              populate: {
+                user: {
+                  fields: ["id"],
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!deleteRequest) {
+      throw new Error("Demande de suppression introuvable");
+    }
+    if (deleteRequest.status !== "pending") {
+      throw new Error("Cette demande n'est plus en attente");
+    }
+
+    const targetZone = normalizeZone(deleteRequest.zone || deleteRequest.logement?.zone);
+    ensureZoneAllowed(scope, targetZone);
+
+    const logementId = Number(deleteRequest.logement?.id || deleteRequest.logement || 0);
+    if (logementId > 0) {
+      const existingLogement = await strapi.db.query(LOGEMENT_ENTITY).findOne({
+        where: { id: logementId },
+        select: ["id"],
+      });
+      if (existingLogement) {
+        await strapi.entityService.delete(LOGEMENT_ENTITY, logementId);
+      }
+    }
+
+    const updatedRequest = await strapi.entityService.update(
+      LOGEMENT_UPDATE_ENTITY,
+      Number(requestId),
+      {
+        data: {
+          status: "approved",
+          processedBy: Number(options?.actorUser?.id),
+          processedAt: new Date(),
+          adminComment: "Suppression approuvee par l'administration",
+        },
+      }
+    );
+
+    const ownerUserId = Number(
+      deleteRequest?.logement?.owner?.user?.id ||
+        deleteRequest?.owner?.user?.id ||
+        0
+    );
+    if (ownerUserId > 0) {
+      await strapi.entityService.create(NOTIFICATION_ENTITY, {
+        data: {
+          user: ownerUserId,
+          title: "Suppression approuvee",
+          message:
+            "Votre demande de suppression a ete approuvee. Le logement a ete supprime.",
+          type: "system",
+          priority: "high",
+          dataRefId: Number(requestId),
+          dataRefType: "logement_delete_request",
+          isRead: false,
+        },
+      });
+    }
+
+    return updatedRequest;
+  },
+
+  async rejectLogementDeleteRequest(requestId, reason, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const adminReason = String(reason || "").trim();
+    if (!adminReason) {
+      throw new Error("Le motif de refus est obligatoire");
+    }
+
+    const deleteRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
+      where: { id: Number(requestId), type: "delete" },
+      populate: {
+        logement: {
+          fields: ["id", "title", "zone"],
+          populate: {
+            owner: {
+              fields: ["id"],
+              populate: {
+                user: {
+                  fields: ["id"],
+                },
+              },
+            },
+          },
+        },
+        owner: {
+          fields: ["id"],
+          populate: {
+            user: {
+              fields: ["id"],
+            },
+          },
+        },
+      },
+    });
+
+    if (!deleteRequest) {
+      throw new Error("Demande de suppression introuvable");
+    }
+    if (deleteRequest.status !== "pending") {
+      throw new Error("Cette demande n'est plus en attente");
+    }
+
+    const targetZone = normalizeZone(deleteRequest.zone || deleteRequest.logement?.zone);
+    ensureZoneAllowed(scope, targetZone);
+
+    const updatedRequest = await strapi.entityService.update(
+      LOGEMENT_UPDATE_ENTITY,
+      Number(requestId),
+      {
+        data: {
+          status: "rejected",
+          processedBy: Number(options?.actorUser?.id),
+          processedAt: new Date(),
+          adminComment: adminReason,
+        },
+      }
+    );
+
+    const ownerUserId = Number(
+      deleteRequest?.logement?.owner?.user?.id ||
+        deleteRequest?.owner?.user?.id ||
+        0
+    );
+    if (ownerUserId > 0) {
+      await strapi.entityService.create(NOTIFICATION_ENTITY, {
+        data: {
+          user: ownerUserId,
+          title: "Suppression refusee",
+          message: `Votre demande de suppression a ete refusee. Motif: ${adminReason}`,
+          type: "system",
+          priority: "high",
+          dataRefId: Number(requestId),
+          dataRefType: "logement_delete_request",
+          isRead: false,
+        },
+      });
+    }
+
+    return updatedRequest;
   },
 
   async validateLogement(logementId, approved, reason, options = {}) {

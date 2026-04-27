@@ -41,6 +41,15 @@ module.exports = {
     },
     {
       method: "POST",
+      path: "/logements/:id/request-delete",
+      handler: "logement.requestDelete",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isOwner"],
+      },
+    },
+    {
+      method: "POST",
       path: "/logements/:id/images",
       handler: "logement.addImages",
       config: {

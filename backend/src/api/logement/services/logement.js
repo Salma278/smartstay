@@ -8,6 +8,18 @@ const { deriveZoneFromGeo } = require("../../../utils/admin-zones");
 
 const LOGEMENT_POPULATE = ["owner", "images", "favorites", "reviews"];
 const PUBLICATION_ENTITY = "api::publication.publication";
+const LOGEMENT_UPDATE_ENTITY = "api::logement-update.logement-update";
+const USER_ENTITY = "plugin::users-permissions.user";
+const RESERVATION_ENTITY = "api::reservation.reservation";
+const NOTIFICATION_ENTITY = "api::notification.notification";
+const OWNER_DELETE_REASONS = [
+  "no_longer_renting",
+  "price_changed",
+  "already_occupied",
+  "publication_issue",
+  "recreate_listing",
+  "other",
+];
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   const toRad = (value) => (value * Math.PI) / 180;
@@ -314,6 +326,87 @@ const normalizeFilterDate = (value, label) => {
   }
 
   return date.toISOString().slice(0, 10);
+};
+
+const normalizeDeleteReasonPayload = (payload = {}) => {
+  const reason = String(payload?.reason || "")
+    .trim()
+    .toLowerCase();
+  const customReason = String(payload?.customReason || "").trim();
+
+  if (!OWNER_DELETE_REASONS.includes(reason)) {
+    throw new Error("Raison de suppression invalide");
+  }
+  if (reason === "other" && !customReason) {
+    throw new Error("Le champ customReason est obligatoire pour la raison 'Autre'");
+  }
+
+  return {
+    reason,
+    customReason: customReason || null,
+  };
+};
+
+const hasActiveReservations = async (logementId) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const activeCount = await strapi.db.query(RESERVATION_ENTITY).count({
+    where: {
+      logement: Number(logementId),
+      status: { $in: ["pending", "accepted"] },
+      $or: [{ endDate: { $null: true } }, { endDate: { $gte: today } }],
+    },
+  });
+
+  return Number(activeCount || 0) > 0;
+};
+
+const listDeleteReviewers = async (zone) => {
+  const normalizedZone = String(zone || "")
+    .trim()
+    .toLowerCase();
+
+  const reviewers = await strapi.db.query(USER_ENTITY).findMany({
+    where: {
+      blocked: false,
+      admin_status: "active",
+      $or: [
+        { user_role: "super_admin" },
+        { admin_role: "super_admin" },
+        {
+          $and: [
+            { $or: [{ user_role: "admin" }, { admin_role: "admin" }] },
+            { admin_zone: normalizedZone },
+          ],
+        },
+      ],
+    },
+    select: ["id"],
+    limit: 500,
+  });
+
+  return reviewers
+    .map((item) => Number(item?.id || 0))
+    .filter((id) => id > 0);
+};
+
+const notifyDeleteReviewers = async ({ logement, request }) => {
+  const reviewerIds = await listDeleteReviewers(request.zone || logement.zone);
+  if (!reviewerIds.length) return;
+
+  for (const userId of reviewerIds) {
+    await strapi.entityService.create(NOTIFICATION_ENTITY, {
+      data: {
+        user: userId,
+        title: "Nouvelle demande de suppression",
+        message: `Demande de suppression pour "${logement.title || "Logement"}" en attente de validation.`,
+        type: "system",
+        priority: "high",
+        dataRefId: Number(request.id),
+        dataRefType: "logement_delete_request",
+        isRead: false,
+      },
+    });
+  }
 };
 
 module.exports = {
@@ -859,12 +952,93 @@ module.exports = {
   },
 
   async delete(userId, logementId) {
-    await getLogementOwnedByUser(userId, logementId);
+    return await this.requestDelete(userId, logementId, {
+      reason: "other",
+      customReason: "Suppression demandee par le proprietaire",
+    });
+  },
 
-    return await strapi.entityService.delete(
-      "api::logement.logement",
-      Number(logementId)
-    );
+  async requestDelete(userId, logementId, payload = {}) {
+    const { owner, logement } = await getLogementOwnedByUser(userId, logementId);
+    const normalizedZone =
+      String(logement?.zone || owner?.owner_zone || "")
+        .trim()
+        .toLowerCase() || null;
+
+    if (!normalizedZone) {
+      throw new Error("Zone du logement introuvable");
+    }
+
+    const { reason, customReason } = normalizeDeleteReasonPayload(payload);
+
+    const pendingRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
+      where: {
+        logement: Number(logementId),
+        type: "delete",
+        status: "pending",
+      },
+      select: ["id", "status"],
+    });
+
+    if (pendingRequest) {
+      throw new Error("Une demande de suppression est deja en attente pour ce logement");
+    }
+
+    const activeReservationExists = await hasActiveReservations(logementId);
+
+    if (!activeReservationExists) {
+      const approvedRequest = await strapi.entityService.create(LOGEMENT_UPDATE_ENTITY, {
+        data: {
+          logement: Number(logementId),
+          owner: Number(owner.id),
+          zone: normalizedZone,
+          type: "delete",
+          reason,
+          customReason,
+          status: "approved",
+          adminComment: "Suppression directe: aucune reservation active",
+          processedAt: new Date(),
+        },
+      });
+
+      await strapi.entityService.delete("api::logement.logement", Number(logementId));
+
+      return {
+        id: approvedRequest.id,
+        mode: "direct_deleted",
+        status: "approved",
+        logementId: Number(logementId),
+        reason,
+        customReason,
+      };
+    }
+
+    const deleteRequest = await strapi.entityService.create(LOGEMENT_UPDATE_ENTITY, {
+      data: {
+        logement: Number(logementId),
+        owner: Number(owner.id),
+        zone: normalizedZone,
+        type: "delete",
+        reason,
+        customReason,
+        status: "pending",
+      },
+      populate: ["logement", "owner"],
+    });
+
+    await notifyDeleteReviewers({
+      logement,
+      request: deleteRequest,
+    });
+
+    return {
+      id: deleteRequest.id,
+      mode: "review_required",
+      status: "pending",
+      logementId: Number(logementId),
+      reason,
+      customReason,
+    };
   },
 
   async getMyLogements(userId) {

@@ -183,6 +183,33 @@ module.exports = {
       },
     },
     {
+      method: "GET",
+      path: "/admin/logement-delete-requests",
+      handler: "admin.getLogementDeleteRequests",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/admin/logement-delete-requests/:id/approve",
+      handler: "admin.approveLogementDeleteRequest",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/admin/logement-delete-requests/:id/reject",
+      handler: "admin.rejectLogementDeleteRequest",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
       method: "PUT",
       path: "/admin/logements/:id/validate",
       handler: "admin.validateLogement",

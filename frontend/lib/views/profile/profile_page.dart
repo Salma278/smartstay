@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/auth_flow.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
-import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
 import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
 
 import '../../core/constants/app_color.dart';
@@ -17,6 +16,7 @@ import '../settings/notifications_page.dart';
 import '../settings/personal_info_page.dart';
 import '../settings/settings_page.dart';
 import 'edit_profile_page.dart';
+import 'my_logements_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -26,8 +26,8 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
-  final ApiAccountRepository _profileRepository = ApiAccountRepository();
+  final _authRepository = InjectionContainer.I.authRepository;
+  final _profileRepository = InjectionContainer.I.accountRepository;
 
   late Future<_ProfileViewData> _profileFuture;
 
@@ -89,7 +89,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
       return Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const AppSpacingInsets.symmetric(horizontal: 24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -102,7 +102,7 @@ class _ProfilePageState extends State<ProfilePage> {
               Text(
                 snapshot.error.toString().replaceFirst('Exception: ', ''),
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   color: AppColors.textDark,
                   fontWeight: FontWeight.w600,
                 ),
@@ -141,7 +141,7 @@ class _ProfilePageState extends State<ProfilePage> {
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
             ),
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            padding: const AppSpacingInsets.fromLTRB(16, 16, 16, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -179,11 +179,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       const SizedBox(width: 18),
                       Expanded(
                         flex: 5,
-                        child: _buildRightColumn(
-                          context,
-                          session,
-                          profile,
-                        ),
+                        child: _buildRightColumn(context, session, profile),
                       ),
                     ],
                   )
@@ -222,7 +218,7 @@ class _ProfilePageState extends State<ProfilePage> {
         const Spacer(),
         const Text(
           'My Profile',
-          style: TextStyle(
+          style: AppTextStyles.style(
             fontSize: 23,
             fontWeight: FontWeight.w800,
             color: AppColors.textDark,
@@ -244,13 +240,13 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _buildHeader() {
     return const Padding(
-      padding: EdgeInsets.only(left: 2),
+      padding: AppSpacingInsets.only(left: 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'Profile',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 34,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -259,7 +255,7 @@ class _ProfilePageState extends State<ProfilePage> {
           SizedBox(height: 8),
           Text(
             'Gere tes informations, tes preferences et les reglages de ton compte au meme endroit.',
-            style: TextStyle(
+            style: AppTextStyles.style(
               color: AppColors.textGrey,
               fontSize: 14.5,
               height: 1.5,
@@ -271,21 +267,18 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _iconButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
+  Widget _iconButton({required IconData icon, required VoidCallback onTap}) {
     return Material(
       color: AppColors.card,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: AppRadius.circular(16),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         onTap: onTap,
         child: Container(
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: AppRadius.circular(16),
             border: Border.all(color: AppColors.surfaceBorder),
           ),
           child: Icon(icon, color: AppColors.textDark, size: 20),
@@ -319,12 +312,12 @@ class _ProfilePageState extends State<ProfilePage> {
               foregroundColor: AppColors.card,
               elevation: 0,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: AppRadius.circular(16),
               ),
             ),
             child: const Text(
               'Edit Profile',
-              style: TextStyle(
+              style: AppTextStyles.style(
                 fontWeight: FontWeight.w700,
                 fontSize: 15,
               ),
@@ -345,12 +338,12 @@ class _ProfilePageState extends State<ProfilePage> {
               backgroundColor: AppColors.card,
               side: const BorderSide(color: AppColors.surfaceBorder),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: AppRadius.circular(16),
               ),
             ),
             child: const Text(
               'Settings',
-              style: TextStyle(
+              style: AppTextStyles.style(
                 color: AppColors.textDark,
                 fontWeight: FontWeight.w700,
                 fontSize: 15,
@@ -392,9 +385,7 @@ class _ProfilePageState extends State<ProfilePage> {
       title: 'Profile details',
       child: Column(
         children: [
-          ...items.map(
-            (item) => _buildSimpleInfoTile(item.key, item.value),
-          ),
+          ...items.map((item) => _buildSimpleInfoTile(item.key, item.value)),
           if (profile.bio?.trim().isNotEmpty == true)
             _buildSimpleInfoTile('Bio', profile.bio!, multiline: true),
         ],
@@ -444,9 +435,7 @@ class _ProfilePageState extends State<ProfilePage> {
       title: 'Owner details',
       child: Column(
         children: [
-          ...items.map(
-            (item) => _buildSimpleInfoTile(item.key, item.value),
-          ),
+          ...items.map((item) => _buildSimpleInfoTile(item.key, item.value)),
           if (profile.bio?.trim().isNotEmpty == true)
             _buildSimpleInfoTile('Description', profile.bio!, multiline: true),
         ],
@@ -467,19 +456,15 @@ class _ProfilePageState extends State<ProfilePage> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => PersonalInfoPage(
-                  session: session,
-                  profile: profile,
-                ),
+                builder: (_) =>
+                    PersonalInfoPage(session: session, profile: profile),
               ),
             );
           },
           onNotificationsTap: () {
             Navigator.push(
               context,
-              MaterialPageRoute(
-                builder: (_) => const NotificationsPage(),
-              ),
+              MaterialPageRoute(builder: (_) => const NotificationsPage()),
             );
           },
           onHelpTap: () {
@@ -501,9 +486,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => const FavoritesPage(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const FavoritesPage()),
                   );
                 },
               ),
@@ -516,13 +499,26 @@ class _ProfilePageState extends State<ProfilePage> {
                   onTap: () async {
                     final updated = await Navigator.push<bool>(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const LocationPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => const LocationPage()),
                     );
                     if (updated == true) {
                       _refreshProfile();
                     }
+                  },
+                ),
+              ] else if (profile.isOwner) ...[
+                const SizedBox(height: 12),
+                MenuCard(
+                  icon: Icons.home_work_outlined,
+                  title: 'Mes logements',
+                  subtitle: 'Modifier et supprimer tes annonces',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const MyLogementsPage(),
+                      ),
+                    );
                   },
                 ),
               ],
@@ -533,16 +529,13 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _buildSectionCard({
-    required String title,
-    required Widget child,
-  }) {
+  Widget _buildSectionCard({required String title, required Widget child}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const AppSpacingInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: AppRadius.circular(22),
         border: Border.all(color: AppColors.surfaceBorder),
       ),
       child: Column(
@@ -550,7 +543,7 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -563,21 +556,23 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _buildSimpleInfoTile(String label, String value, {bool multiline = false}) {
+  Widget _buildSimpleInfoTile(
+    String label,
+    String value, {
+    bool multiline = false,
+  }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 14),
+      padding: const AppSpacingInsets.symmetric(vertical: 14),
       decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.surfaceBorder),
-        ),
+        border: Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: AppColors.textGrey,
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -586,7 +581,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const SizedBox(height: 7),
           Text(
             value,
-            style: TextStyle(
+            style: AppTextStyles.style(
               color: AppColors.textDark,
               fontSize: 15.5,
               fontWeight: FontWeight.w700,
@@ -608,10 +603,7 @@ class _ProfilePageState extends State<ProfilePage> {
 }
 
 class _ProfileViewData {
-  const _ProfileViewData({
-    required this.session,
-    required this.profile,
-  });
+  const _ProfileViewData({required this.session, required this.profile});
 
   final AuthSession session;
   final AccountProfile profile;
