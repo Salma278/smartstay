@@ -17,6 +17,8 @@ import '../settings/personal_info_page.dart';
 import '../settings/settings_page.dart';
 import 'edit_profile_page.dart';
 import 'my_logements_page.dart';
+import 'my_publications_page.dart';
+import 'profile_details_page.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -26,8 +28,10 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  final _authRepository = InjectionContainer.I.authRepository;
-  final _profileRepository = InjectionContainer.I.accountRepository;
+  final _getSavedSessionUseCase =
+      InjectionContainer.I.auth.getSavedSessionUseCase;
+  final _fetchMyProfileUseCase =
+      InjectionContainer.I.profile.fetchMyProfileUseCase;
 
   late Future<_ProfileViewData> _profileFuture;
 
@@ -38,12 +42,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<_ProfileViewData> _loadProfile() async {
-    final session = await _authRepository.getSavedSession();
+    final session = await _getSavedSessionUseCase();
     if (session == null) {
-      throw Exception('Session expirée, reconnecte-toi');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
-    final profile = await _profileRepository.fetchMyProfile();
+    final profile = await _fetchMyProfileUseCase();
     return _ProfileViewData(session: session, profile: profile);
   }
 
@@ -80,8 +84,7 @@ class _ProfilePageState extends State<ProfilePage> {
           if (!mounted) return;
           AuthFlow.logoutAndRedirectToLogin(
             context,
-            authRepository: _authRepository,
-            message: 'Session expirée, reconnecte-toi',
+            message: 'Session expirée. Reconnecte-toi pour continuer.',
           );
         });
         return const Center(child: CircularProgressIndicator());
@@ -133,70 +136,31 @@ class _ProfilePageState extends State<ProfilePage> {
 
     return RefreshIndicator(
       onRefresh: _refreshProfile,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 1080;
-
-          return SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const AppSpacingInsets.fromLTRB(16, 16, 16, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildTopBar(context),
+            const SizedBox(height: 18),
+            _buildHeader(),
+            const SizedBox(height: 22),
+            ProfileCard(
+              name: profile.displayName,
+              username: profile.email,
+              role: roleLabel,
+              imageUrl: profile.avatarUrl,
+              verified: profile.verified,
             ),
-            padding: const AppSpacingInsets.fromLTRB(16, 16, 16, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildTopBar(context),
-                const SizedBox(height: 18),
-                _buildHeader(),
-                const SizedBox(height: 22),
-                ProfileCard(
-                  name: profile.displayName,
-                  username: profile.email,
-                  role: roleLabel,
-                  imageUrl: profile.avatarUrl,
-                  verified: profile.verified,
-                ),
-                const SizedBox(height: 16),
-                _buildMainActions(context, profile),
-                const SizedBox(height: 22),
-                if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 6,
-                        child: Column(
-                          children: [
-                            _buildIdentityCard(profile),
-                            const SizedBox(height: 18),
-                            if (profile.isStudent)
-                              _buildStudentHighlights(profile)
-                            else if (profile.isOwner)
-                              _buildOwnerHighlights(profile),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 18),
-                      Expanded(
-                        flex: 5,
-                        child: _buildRightColumn(context, session, profile),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _buildIdentityCard(profile),
-                  const SizedBox(height: 18),
-                  if (profile.isStudent)
-                    _buildStudentHighlights(profile)
-                  else if (profile.isOwner)
-                    _buildOwnerHighlights(profile),
-                  const SizedBox(height: 18),
-                  _buildRightColumn(context, session, profile),
-                ],
-              ],
-            ),
-          );
-        },
+            const SizedBox(height: 16),
+            _buildMainActions(context, profile, roleLabel),
+            const SizedBox(height: 22),
+            _buildRightColumn(context, session, profile),
+          ],
+        ),
       ),
     );
   }
@@ -287,11 +251,13 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _buildMainActions(BuildContext context, AccountProfile profile) {
+  Widget _buildMainActions(
+    BuildContext context,
+    AccountProfile profile,
+    String roleLabel,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 640;
-
         final editButton = SizedBox(
           height: 52,
           child: ElevatedButton(
@@ -318,6 +284,43 @@ class _ProfilePageState extends State<ProfilePage> {
             child: const Text(
               'Edit Profile',
               style: AppTextStyles.style(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
+            ),
+          ),
+        );
+
+        final detailsButton = SizedBox(
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProfileDetailsPage(
+                    profile: profile,
+                    roleLabel: roleLabel,
+                  ),
+                ),
+              );
+            },
+            style: OutlinedButton.styleFrom(
+              backgroundColor: AppColors.card,
+              side: const BorderSide(color: AppColors.surfaceBorder),
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadius.circular(16),
+              ),
+            ),
+            icon: const Icon(
+              Icons.badge_outlined,
+              color: AppColors.textDark,
+              size: 19,
+            ),
+            label: const Text(
+              'Voir mes informations',
+              style: AppTextStyles.style(
+                color: AppColors.textDark,
                 fontWeight: FontWeight.w700,
                 fontSize: 15,
               ),
@@ -352,94 +355,16 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         );
 
-        if (compact) {
-          return Column(
-            children: [
-              SizedBox(width: double.infinity, child: editButton),
-              const SizedBox(height: 10),
-              SizedBox(width: double.infinity, child: settingsButton),
-            ],
-          );
-        }
-
-        return Row(
+        return Column(
           children: [
-            Expanded(child: editButton),
-            const SizedBox(width: 12),
-            Expanded(child: settingsButton),
+            SizedBox(width: double.infinity, child: editButton),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: detailsButton),
+            const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: settingsButton),
           ],
         );
       },
-    );
-  }
-
-  Widget _buildIdentityCard(AccountProfile profile) {
-    final items = <MapEntry<String, String>>[
-      MapEntry('Name', profile.displayName),
-      MapEntry('Email', profile.email),
-      MapEntry('Phone', _orFallback(profile.phone, 'A renseigner')),
-      MapEntry('Address', _orFallback(profile.address, 'A renseigner')),
-    ];
-
-    return _buildSectionCard(
-      title: 'Profile details',
-      child: Column(
-        children: [
-          ...items.map((item) => _buildSimpleInfoTile(item.key, item.value)),
-          if (profile.bio?.trim().isNotEmpty == true)
-            _buildSimpleInfoTile('Bio', profile.bio!, multiline: true),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStudentHighlights(AccountProfile profile) {
-    final items = <MapEntry<String, String>>[
-      MapEntry('University', _orFallback(profile.university, 'A renseigner')),
-      MapEntry(
-        'Budget',
-        profile.budget != null ? '${profile.budget} TND' : 'A renseigner',
-      ),
-      MapEntry(
-        'Preferred area',
-        _orFallback(profile.preferredLocation, 'A renseigner'),
-      ),
-      MapEntry(
-        'Roommate',
-        _orFallback(profile.roommatePreference, 'A renseigner'),
-      ),
-    ];
-
-    return _buildSectionCard(
-      title: 'Housing preferences',
-      child: Column(
-        children: items
-            .map((item) => _buildSimpleInfoTile(item.key, item.value))
-            .toList(),
-      ),
-    );
-  }
-
-  Widget _buildOwnerHighlights(AccountProfile profile) {
-    final items = <MapEntry<String, String>>[
-      MapEntry('Agency', _orFallback(profile.agencyName, profile.displayName)),
-      MapEntry('Phone', _orFallback(profile.phone, 'A renseigner')),
-      MapEntry('Address', _orFallback(profile.address, 'A renseigner')),
-      MapEntry(
-        'Verification',
-        profile.verified ? 'Compte verifie' : 'Verification en attente',
-      ),
-    ];
-
-    return _buildSectionCard(
-      title: 'Owner details',
-      child: Column(
-        children: [
-          ...items.map((item) => _buildSimpleInfoTile(item.key, item.value)),
-          if (profile.bio?.trim().isNotEmpty == true)
-            _buildSimpleInfoTile('Description', profile.bio!, multiline: true),
-        ],
-      ),
     );
   }
 
@@ -493,6 +418,20 @@ class _ProfilePageState extends State<ProfilePage> {
               if (profile.isStudent) ...[
                 const SizedBox(height: 12),
                 MenuCard(
+                  icon: Icons.campaign_outlined,
+                  title: 'Mes publications',
+                  subtitle: 'Modifier et supprimer tes annonces colocation',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const MyPublicationsPage(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                MenuCard(
                   icon: Icons.location_on_outlined,
                   title: 'Location',
                   subtitle: 'Ajuste ta zone de recherche',
@@ -515,9 +454,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   onTap: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const MyLogementsPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => MyLogementsPage()),
                     );
                   },
                 ),
@@ -554,51 +491,6 @@ class _ProfilePageState extends State<ProfilePage> {
         ],
       ),
     );
-  }
-
-  Widget _buildSimpleInfoTile(
-    String label,
-    String value, {
-    bool multiline = false,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const AppSpacingInsets.symmetric(vertical: 14),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.surfaceBorder)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const AppTextStyles.style(
-              color: AppColors.textGrey,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            value,
-            style: AppTextStyles.style(
-              color: AppColors.textDark,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w700,
-              height: multiline ? 1.5 : 1.35,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _orFallback(String? value, String fallback) {
-    final trimmed = value?.trim();
-    if (trimmed == null || trimmed.isEmpty) {
-      return fallback;
-    }
-    return trimmed;
   }
 }
 

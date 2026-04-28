@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/core/network/api_auth_interceptor.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/profile/domain/entities/student_profile.dart';
 
 class ApiStudentProfileRepository {
@@ -14,7 +15,7 @@ class ApiStudentProfileRepository {
   Future<StudentProfile> fetchMyProfile() async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session introuvable');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
     final response = await http.get(
@@ -41,7 +42,7 @@ class ApiStudentProfileRepository {
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session introuvable');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
     final names = fullName
@@ -86,8 +87,9 @@ class ApiStudentProfileRepository {
     await _authRepository.saveSession(
       session.copyWith(
         email: email.trim(),
-        username:
-            username?.trim().isEmpty ?? true ? session.username : username!.trim(),
+        username: username?.trim().isEmpty ?? true
+            ? session.username
+            : username!.trim(),
       ),
     );
 
@@ -100,9 +102,13 @@ class ApiStudentProfileRepository {
   }
 
   Map<String, String> _headers(String token) => {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    'Authorization': 'Bearer $token',
+    ...ApiAuthInterceptor.withAuthorization(
+      headers: const {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      token: token,
+    ),
   };
 
   Map<String, dynamic> _decodeBody(http.Response response) {
@@ -119,6 +125,11 @@ class ApiStudentProfileRepository {
   }
 
   void _ensureSuccess(http.Response response, Map<String, dynamic> body) {
+    ApiAuthInterceptor.throwIfUnauthorized(
+      response,
+      authRepository: _authRepository,
+      requestedRoute: '/NavigatorScreen',
+    );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
     }

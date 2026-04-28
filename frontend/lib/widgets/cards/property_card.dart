@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:smartstay/views/home/property.dart';
+import 'package:smartstay/core/constants/app_color.dart';
 
 class PropertyCard extends StatelessWidget {
   const PropertyCard({
@@ -22,17 +23,17 @@ class PropertyCard extends StatelessWidget {
         : property.imageUrl;
 
     return Material(
-      color: Colors.transparent,
+      color: AppColors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: AppRadius.circular(26),
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(26),
+            color: AppColors.white,
+            borderRadius: AppRadius.circular(26),
             boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
+              AppShadows.custom(
+                color: AppColors.black.withValues(alpha: 0.05),
                 blurRadius: 18,
                 offset: const Offset(0, 8),
               ),
@@ -64,17 +65,17 @@ class PropertyCard extends StatelessWidget {
                       child: Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(
+                            padding: const AppSpacingInsets.symmetric(
                               horizontal: 10,
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.95),
-                              borderRadius: BorderRadius.circular(999),
+                              color: AppColors.white.withValues(alpha: 0.95),
+                              borderRadius: AppRadius.circular(999),
                             ),
                             child: Text(
                               property.type,
-                              style: TextStyle(
+                              style: AppTextStyles.style(
                                 color: primaryColor,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w800,
@@ -84,18 +85,20 @@ class PropertyCard extends StatelessWidget {
                           if (property.availableNow) ...[
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(
+                              padding: const AppSpacingInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF111827).withOpacity(0.84),
-                                borderRadius: BorderRadius.circular(999),
+                                color: AppColors.hexFF111827.withValues(
+                                  alpha: 0.84,
+                                ),
+                                borderRadius: AppRadius.circular(999),
                               ),
                               child: const Text(
                                 'Disponible',
-                                style: TextStyle(
-                                  color: Colors.white,
+                                style: AppTextStyles.style(
+                                  color: AppColors.white,
                                   fontSize: 11.3,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -109,19 +112,19 @@ class PropertyCard extends StatelessWidget {
                       top: 12,
                       right: 12,
                       child: Material(
-                        color: Colors.white.withOpacity(0.95),
+                        color: AppColors.white.withValues(alpha: 0.95),
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
                           onTap: onFavoriteTap,
                           child: Padding(
-                            padding: const EdgeInsets.all(8),
+                            padding: const AppSpacingInsets.all(8),
                             child: Icon(
                               property.favorite
                                   ? Icons.favorite_rounded
                                   : Icons.favorite_border_rounded,
                               color: property.favorite
-                                  ? Colors.redAccent
+                                  ? AppColors.redAccent
                                   : primaryColor,
                               size: 20,
                             ),
@@ -134,19 +137,19 @@ class PropertyCard extends StatelessWidget {
                       right: 12,
                       bottom: 12,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
+                        padding: const AppSpacingInsets.symmetric(
                           horizontal: 12,
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.46),
-                          borderRadius: BorderRadius.circular(16),
+                          color: AppColors.black.withValues(alpha: 0.46),
+                          borderRadius: AppRadius.circular(16),
                         ),
                         child: Row(
                           children: [
                             const Icon(
                               Icons.location_on_outlined,
-                              color: Colors.white,
+                              color: AppColors.white,
                               size: 15,
                             ),
                             const SizedBox(width: 4),
@@ -155,8 +158,8 @@ class PropertyCard extends StatelessWidget {
                                 property.lieu,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: const AppTextStyles.style(
+                                  color: AppColors.white,
                                   fontSize: 12.2,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -166,14 +169,14 @@ class PropertyCard extends StatelessWidget {
                             const Icon(
                               Icons.star_rounded,
                               size: 16,
-                              color: Color(0xFFFFC94D),
+                              color: AppColors.hexFFFFC94D,
                             ),
                             const SizedBox(width: 3),
                             if (property.reviewCount > 0) ...[
                               Text(
                                 property.note.toStringAsFixed(1),
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: const AppTextStyles.style(
+                                  color: AppColors.white,
                                   fontSize: 12.2,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -181,8 +184,8 @@ class PropertyCard extends StatelessWidget {
                               const SizedBox(width: 4),
                               Text(
                                 '(${property.reviewCount})',
-                                style: const TextStyle(
-                                  color: Colors.white70,
+                                style: const AppTextStyles.style(
+                                  color: AppColors.white70,
                                   fontSize: 11.2,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -190,8 +193,8 @@ class PropertyCard extends StatelessWidget {
                             ] else
                               const Text(
                                 'Nouveau',
-                                style: TextStyle(
-                                  color: Colors.white,
+                                style: AppTextStyles.style(
+                                  color: AppColors.white,
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -204,7 +207,7 @@ class PropertyCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                padding: const AppSpacingInsets.fromLTRB(14, 14, 14, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -213,10 +216,10 @@ class PropertyCard extends StatelessWidget {
                       property.nom,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: const AppTextStyles.style(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
-                        color: Color(0xFF111827),
+                        color: AppColors.hexFF111827,
                         height: 1.2,
                       ),
                     ),
@@ -225,8 +228,8 @@ class PropertyCard extends StatelessWidget {
                       property.distance,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF6B7280),
+                      style: const AppTextStyles.style(
+                        color: AppColors.hexFF6B7280,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
@@ -237,20 +240,20 @@ class PropertyCard extends StatelessWidget {
                       children: [
                         Text(
                           '${property.prix} dt',
-                          style: const TextStyle(
+                          style: const AppTextStyles.style(
                             fontSize: 17,
                             fontWeight: FontWeight.w900,
-                            color: Color(0xFF111827),
+                            color: AppColors.hexFF111827,
                           ),
                         ),
                         const SizedBox(width: 4),
                         const Padding(
-                          padding: EdgeInsets.only(bottom: 1),
+                          padding: AppSpacingInsets.only(bottom: 1),
                           child: Text(
                             '/ mois',
-                            style: TextStyle(
+                            style: AppTextStyles.style(
                               fontSize: 12.5,
-                              color: Color(0xFF6B7280),
+                              color: AppColors.hexFF6B7280,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -282,10 +285,7 @@ class _PropertyCardImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!_looksLikeRealImage(imageUrl)) {
-      return _PropertyImageFallback(
-        title: title,
-        primaryColor: primaryColor,
-      );
+      return _PropertyImageFallback(title: title, primaryColor: primaryColor);
     }
 
     return Image.network(
@@ -293,26 +293,21 @@ class _PropertyCardImage extends StatelessWidget {
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
       gaplessPlayback: true,
-      errorBuilder: (_, __, ___) => _PropertyImageFallback(
-        title: title,
-        primaryColor: primaryColor,
-      ),
+      errorBuilder: (_, _, _) =>
+          _PropertyImageFallback(title: title, primaryColor: primaryColor),
       loadingBuilder: (context, child, loadingProgress) {
         if (loadingProgress == null) return child;
         return Stack(
           fit: StackFit.expand,
           children: [
-            _PropertyImageFallback(
-              title: title,
-              primaryColor: primaryColor,
-            ),
+            _PropertyImageFallback(title: title, primaryColor: primaryColor),
             Center(
               child: Container(
                 width: 34,
                 height: 34,
-                padding: const EdgeInsets.all(7),
+                padding: const AppSpacingInsets.all(7),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.92),
+                  color: AppColors.white.withValues(alpha: 0.92),
                   shape: BoxShape.circle,
                 ),
                 child: CircularProgressIndicator(
@@ -352,7 +347,9 @@ class _PropertyImageFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = title.trim().isNotEmpty ? title.trim()[0].toUpperCase() : 'S';
+    final initial = title.trim().isNotEmpty
+        ? title.trim()[0].toUpperCase()
+        : 'S';
 
     return Container(
       decoration: BoxDecoration(
@@ -360,8 +357,8 @@ class _PropertyImageFallback extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            primaryColor.withOpacity(0.16),
-            primaryColor.withOpacity(0.08),
+            primaryColor.withValues(alpha: 0.16),
+            primaryColor.withValues(alpha: 0.08),
           ],
         ),
       ),
@@ -375,7 +372,7 @@ class _PropertyImageFallback extends StatelessWidget {
               width: 120,
               height: 120,
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.22),
+                color: AppColors.white.withValues(alpha: 0.22),
                 shape: BoxShape.circle,
               ),
             ),
@@ -388,13 +385,13 @@ class _PropertyImageFallback extends StatelessWidget {
                   width: 64,
                   height: 64,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.9),
+                    color: AppColors.white.withValues(alpha: 0.9),
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     initial,
-                    style: TextStyle(
+                    style: AppTextStyles.style(
                       color: primaryColor,
                       fontSize: 26,
                       fontWeight: FontWeight.w900,
@@ -404,8 +401,8 @@ class _PropertyImageFallback extends StatelessWidget {
                 const SizedBox(height: 10),
                 const Text(
                   'Photo indisponible',
-                  style: TextStyle(
-                    color: Color(0xFF1F2937),
+                  style: AppTextStyles.style(
+                    color: AppColors.hexFF1F2937,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),

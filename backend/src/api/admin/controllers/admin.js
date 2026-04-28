@@ -193,14 +193,20 @@ module.exports = {
 
   async deleteUser(ctx) {
     try {
+      const data = parseRequestData(ctx);
+      const queryReason = typeof ctx.query?.reason === "string" ? ctx.query.reason.trim() : "";
+      const bodyReason = typeof data?.reason === "string" ? data.reason.trim() : "";
+      const reason = bodyReason || queryReason || null;
       const result = await adminService.deleteUser(ctx.params.id, {
         actorUserId: ctx.state?.user?.id,
         actorUser: ctx.state?.user,
+        reason,
       });
       await writeAdminLog(ctx, {
         action: "USER_DELETE",
         targetType: "user",
         targetId: ctx.params.id,
+        details: reason ? { reason } : undefined,
       });
       ctx.body = { message: "Utilisateur supprimé", data: result };
     } catch (err) {
@@ -213,17 +219,25 @@ module.exports = {
     try {
       const data = parseRequestData(ctx);
       const blocked = data?.blocked;
+      const reason = typeof data?.reason === "string" ? data.reason.trim() : "";
       const targetUserId = ctx.params.id;
 
       if (blocked === undefined || blocked === null) {
         return ctx.badRequest("Le champ 'blocked' est requis");
       }
+      if (!!blocked && !reason) {
+        return ctx.badRequest("Le motif est obligatoire pour désactiver un compte");
+      }
 
-      const result = await adminService.setUserBlocked(targetUserId, !!blocked, { actorUser: ctx.state?.user });
+      const result = await adminService.setUserBlocked(targetUserId, !!blocked, {
+        actorUser: ctx.state?.user,
+        reason: reason || null,
+      });
       await writeAdminLog(ctx, {
         action: blocked ? "USER_BLOCK" : "USER_UNBLOCK",
         targetType: "user",
         targetId: targetUserId,
+        details: reason ? { reason } : undefined,
       });
       ctx.body = {
         message: `Compte ${blocked ? "bloqué" : "débloqué"} avec succès`,
@@ -389,6 +403,65 @@ module.exports = {
       strapi.log.error("Erreur admin rejectLogementDeleteRequest", err);
       ctx.badRequest(
         err.message || "Erreur lors du refus de la demande de suppression"
+      );
+    }
+  },
+
+  async getLogementUpdateRequests(ctx) {
+    try {
+      const result = await adminService.getLogementUpdateRequests(ctx.query, {
+        actorUser: ctx.state?.user,
+      });
+      ctx.body = { data: result.data, meta: result.meta };
+    } catch (err) {
+      strapi.log.error("Erreur admin getLogementUpdateRequests", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de la récupération des demandes de modification"
+      );
+    }
+  },
+
+  async approveLogementUpdateRequest(ctx) {
+    try {
+      const result = await adminService.approveLogementUpdateRequest(ctx.params.id, {
+        actorUser: ctx.state?.user,
+      });
+      await writeAdminLog(ctx, {
+        action: "LOGEMENT_UPDATE_REQUEST_APPROVE",
+        targetType: "logement_update",
+        targetId: ctx.params.id,
+      });
+      ctx.body = { message: "Demande de modification approuvée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin approveLogementUpdateRequest", err);
+      ctx.badRequest(
+        err.message || "Erreur lors de l'approbation de la demande de modification"
+      );
+    }
+  },
+
+  async rejectLogementUpdateRequest(ctx) {
+    try {
+      const data = parseRequestData(ctx);
+      const reason = String(data?.reason || "").trim();
+      if (!reason) {
+        return ctx.badRequest("Le motif de refus est obligatoire");
+      }
+
+      const result = await adminService.rejectLogementUpdateRequest(ctx.params.id, reason, {
+        actorUser: ctx.state?.user,
+      });
+      await writeAdminLog(ctx, {
+        action: "LOGEMENT_UPDATE_REQUEST_REJECT",
+        targetType: "logement_update",
+        targetId: ctx.params.id,
+        details: { reason },
+      });
+      ctx.body = { message: "Demande de modification refusée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur admin rejectLogementUpdateRequest", err);
+      ctx.badRequest(
+        err.message || "Erreur lors du refus de la demande de modification"
       );
     }
   },

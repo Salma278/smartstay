@@ -4,6 +4,7 @@ const REVIEW_ENTITY = "api::review.review";
 const RESERVATION_ENTITY = "api::reservation.reservation";
 const STUDENT_ENTITY = "api::etudiant.etudiant";
 const CONVERSATION_ENTITY = "api::conversation.conversation";
+const ROOMMATE_CHAT_ENTITY = "api::roommate-chat.roommate-chat";
 const REVIEW_POPULATE = [
   "users_permissions_user",
   "reviewedUser",
@@ -83,6 +84,33 @@ const getConversationById = async (conversationId) => {
   return await strapi.db.query(CONVERSATION_ENTITY).findOne({
     where: { id: Number(conversationId) },
     populate: ["student", "owner", "logement", "contactRequestedBy"],
+  });
+};
+
+const getAcceptedConversationBetweenUsers = async (userId, reviewedUserId) => {
+  return await strapi.db.query(CONVERSATION_ENTITY).findOne({
+    where: {
+      contactStatus: "accepted",
+      $or: [
+        { student: Number(userId), owner: Number(reviewedUserId) },
+        { student: Number(reviewedUserId), owner: Number(userId) },
+      ],
+    },
+    populate: ["student", "owner", "logement", "contactRequestedBy"],
+  });
+};
+
+const getAcceptedRoommateChatBetweenUsers = async (userId, reviewedUserId) => {
+  const participantKey = [Number(userId), Number(reviewedUserId)]
+    .sort((a, b) => a - b)
+    .join(":");
+
+  return await strapi.db.query(ROOMMATE_CHAT_ENTITY).findOne({
+    where: {
+      contactStatus: "accepted",
+      participantKey,
+    },
+    populate: ["users"],
   });
 };
 
@@ -192,29 +220,40 @@ module.exports = {
       const reviewedUserId = toNumber(data.reviewedUser || data.reviewedUserId);
       const conversationId = toNumber(data.conversation || data.conversationId);
 
-      if (!reviewedUserId || !conversationId) {
-        throw new Error("reviewedUserId et conversationId sont requis");
+      if (!reviewedUserId) {
+        throw new Error("reviewedUserId est requis");
       }
 
       if (Number(reviewedUserId) === Number(userId)) {
         throw new Error("Vous ne pouvez pas vous noter vous-même");
       }
 
-      const conversation = await getConversationById(conversationId);
-      if (!conversation) {
-        throw new Error("Conversation introuvable");
-      }
+      let conversation = null;
+      if (conversationId) {
+        conversation = await getConversationById(conversationId);
+        if (!conversation) {
+          throw new Error("Conversation introuvable");
+        }
 
-      if (conversation.contactStatus !== "accepted") {
-        throw new Error("La demande de contact doit être acceptée avant de laisser un avis");
-      }
+        if (conversation.contactStatus !== "accepted") {
+          throw new Error("La demande de contact doit être acceptée avant de laisser un avis");
+        }
 
-      if (!isConversationParticipant(conversation, userId)) {
-        throw new Error("Vous ne pouvez noter qu'un utilisateur avec qui vous avez discuté");
-      }
+        if (!isConversationParticipant(conversation, userId)) {
+          throw new Error("Vous ne pouvez noter qu'un utilisateur avec qui vous avez discuté");
+        }
 
-      if (!isConversationParticipant(conversation, reviewedUserId)) {
-        throw new Error("Utilisateur ciblé invalide pour cette conversation");
+        if (!isConversationParticipant(conversation, reviewedUserId)) {
+          throw new Error("Utilisateur ciblé invalide pour cette conversation");
+        }
+      } else {
+        conversation = await getAcceptedConversationBetweenUsers(userId, reviewedUserId);
+        const roommateChat = await getAcceptedRoommateChatBetweenUsers(userId, reviewedUserId);
+        if (!conversation && !roommateChat) {
+          throw new Error(
+            "Une conversation acceptée est requise avant de laisser un avis utilisateur"
+          );
+        }
       }
 
       const existingReview = await strapi.db.query(REVIEW_ENTITY).findOne({
@@ -222,7 +261,7 @@ module.exports = {
           reviewType: "user",
           users_permissions_user: Number(userId),
           reviewedUser: Number(reviewedUserId),
-          conversation: Number(conversationId),
+          ...(conversation?.id ? { conversation: Number(conversation.id) } : {}),
         },
       });
 
@@ -237,8 +276,8 @@ module.exports = {
           reviewType: "user",
           users_permissions_user: Number(userId),
           reviewedUser: Number(reviewedUserId),
-          conversation: Number(conversationId),
-          logement: conversation.logement?.id || conversation.logement || null,
+          conversation: conversation?.id ? Number(conversation.id) : null,
+          logement: conversation?.logement?.id || conversation?.logement || null,
         },
         populate: REVIEW_POPULATE,
       });

@@ -3,23 +3,24 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:smartstay/core/auth/auth_provider.dart';
+import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/auth_flow.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/views/home/api_property_repository.dart';
-import 'package:smartstay/views/home/add_listing_page.dart';
 import 'package:smartstay/views/home/home_page.dart';
 import 'package:smartstay/views/home/property_filter.dart';
 import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/home/saved_page.dart';
 import 'package:smartstay/views/assistant/assistant_memory_store.dart';
 import 'package:smartstay/views/assistant/assistant_page.dart';
-import 'package:smartstay/views/chat/api_chat_repository.dart';
+import 'package:smartstay/views/assistant/provider/assistant_provider.dart';
 import 'package:smartstay/views/chat/firebase_push_service.dart';
+import 'package:smartstay/model/chat/domain/entities/chat_models.dart';
+import 'package:smartstay/model/colocation/domain/entities/colocation_models.dart';
 
 import '../../core/constants/app_color.dart';
 import '../chat/message_page.dart';
 import '../profile/profile_page.dart';
-import '../reservations/reservations_page.dart';
 
 class NavigatorScreen extends StatefulWidget {
   const NavigatorScreen({super.key});
@@ -33,9 +34,15 @@ class NavigatorScreen extends StatefulWidget {
 }
 
 class NavigatorScreenState extends State<NavigatorScreen> {
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
-  final ApiPropertyRepository _propertyRepository = ApiPropertyRepository();
-  final ApiChatRepository _chatRepository = ApiChatRepository();
+  final _getSavedSessionUseCase =
+      InjectionContainer.I.auth.getSavedSessionUseCase;
+  final _fetchPropertiesUseCase =
+      InjectionContainer.I.property.fetchPropertiesUseCase;
+  final _toggleFavoriteUseCase = InjectionContainer.I.property.toggleFavoriteUseCase;
+  final _fetchConversationsUseCase =
+      InjectionContainer.I.chat.fetchConversationsUseCase;
+  final _fetchRoommateChatsUseCase =
+      InjectionContainer.I.colocation.fetchRoommateChatsUseCase;
   final FirebasePushService _pushService = FirebasePushService();
   final AssistantMemoryStore _assistantMemoryStore = AssistantMemoryStore();
 
@@ -48,7 +55,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
   int _chatUnreadCount = 0;
   Timer? _chatUnreadTimer;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-      _realtimeNotificationSub;
+  _realtimeNotificationSub;
 
   @override
   void initState() {
@@ -57,13 +64,16 @@ class NavigatorScreenState extends State<NavigatorScreen> {
   }
 
   Future<void> _bootstrap() async {
-    final session = await _authRepository.getSavedSession();
-    if (!mounted) return;
-
-    if (session == null) {
-      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    final authProvider = context.read<AuthProvider>();
+    final allowed = await AuthFlow.ensureAuthenticated(
+      context,
+      requestedRoute: '/NavigatorScreen',
+    );
+    if (!allowed || !mounted) {
       return;
     }
+    final session = authProvider.currentUser;
+    if (session == null) return;
 
     _isOwner = session.isOwner;
 
@@ -83,7 +93,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
     });
 
     try {
-      final data = await _propertyRepository.fetchProperties(filter: filter);
+      final data = await _fetchPropertiesUseCase(filter: filter);
       if (!mounted) return;
       setState(() {
         produits = data;
@@ -92,8 +102,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
       if (AuthFlow.isSessionExpiredError(error)) {
         await AuthFlow.logoutAndRedirectToLogin(
           context,
-          authRepository: _authRepository,
-          message: 'Session expirée, reconnecte-toi',
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
         );
         return;
       }
@@ -125,7 +134,10 @@ class NavigatorScreenState extends State<NavigatorScreen> {
     });
 
     try {
-      final updated = await _propertyRepository.toggleFavorite(previous);
+      if (property.isColocationPost) {
+        return;
+      }
+      final updated = await _toggleFavoriteUseCase(previous);
       if (!mounted) return;
       setState(() {
         produits[index] = updated;
@@ -134,8 +146,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
       if (AuthFlow.isSessionExpiredError(error)) {
         await AuthFlow.logoutAndRedirectToLogin(
           context,
-          authRepository: _authRepository,
-          message: 'Session expirée, reconnecte-toi',
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
         );
         return;
       }
@@ -145,9 +156,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            error.toString().replaceFirst('Exception: ', ''),
-          ),
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
         ),
       );
     }
@@ -173,8 +182,21 @@ class NavigatorScreenState extends State<NavigatorScreen> {
 
   Future<void> _loadUnreadChatCount() async {
     try {
-      final conversations = await _chatRepository.fetchConversations();
-      final total = conversations.fold<int>(0, (sum, item) => sum + item.unreadCount);
+      final results = await Future.wait([
+        _fetchConversationsUseCase(),
+        _fetchRoommateChatsUseCase(),
+      ]);
+      final conversations = results[0] as List<ChatConversationSummary>;
+      final roommateChats = results[1] as List<RoommateChatPreview>;
+      final ownerStudentUnread = conversations.fold<int>(
+        0,
+        (acc, item) => acc + item.unreadCount,
+      );
+      final roommateUnread = roommateChats.fold<int>(
+        0,
+        (acc, item) => acc + item.unreadCount,
+      );
+      final total = ownerStudentUnread + roommateUnread;
       if (!mounted) return;
       setState(() => _chatUnreadCount = total);
     } catch (_) {}
@@ -183,7 +205,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
   Future<void> _attachRealtimeNotificationListener() async {
     try {
       if (Firebase.apps.isEmpty) return;
-      final session = await _authRepository.getSavedSession();
+      final session = await _getSavedSessionUseCase();
       final userId = session?.userId;
       if (userId == null || userId <= 0) return;
 
@@ -193,9 +215,9 @@ class NavigatorScreenState extends State<NavigatorScreen> {
           .where('recipientId', isEqualTo: '$userId')
           .snapshots()
           .listen((_) {
-        if (!mounted) return;
-        _loadUnreadChatCount();
-      });
+            if (!mounted) return;
+            _loadUnreadChatCount();
+          });
     } catch (_) {}
   }
 
@@ -226,11 +248,13 @@ class NavigatorScreenState extends State<NavigatorScreen> {
   Future<void> _openAssistant() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => AssistantPage(
-          properties: produits,
-          activeFilter: _activeFilter,
-          memoryStore: _assistantMemoryStore,
-          onPropertyOpened: _recordViewedProperty,
+        builder: (_) => ChangeNotifierProvider<AssistantProvider>(
+          create: (_) => AssistantProvider(
+            properties: produits,
+            activeFilter: _activeFilter,
+            memoryStore: _assistantMemoryStore,
+          )..initialize(),
+          child: AssistantPage(onPropertyOpened: _recordViewedProperty),
         ),
       ),
     );
@@ -243,25 +267,78 @@ class NavigatorScreenState extends State<NavigatorScreen> {
 
   Future<void> _openCenterAction() async {
     if (!_isOwner) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => const ReservationsPage(),
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: AppColors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
+        builder: (context) {
+          return SafeArea(
+            child: Padding(
+              padding: const AppSpacingInsets.fromLTRB(20, 18, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(width: 56, child: Divider(thickness: 4)),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Actions étudiant',
+                    style: AppTextStyles.style(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.circular(18),
+                    ),
+                    tileColor: AppColors.hexFFF7F9FC,
+                    leading: const Icon(Icons.event_note_rounded),
+                    title: const Text('Mes réservations'),
+                    subtitle: const Text('Suivre visites et séjours'),
+                    onTap: () => Navigator.of(context).pop('reservations'),
+                  ),
+                  const SizedBox(height: 10),
+                  ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.circular(18),
+                    ),
+                    tileColor: AppColors.hexFFF7F9FC,
+                    leading: const Icon(Icons.groups_rounded),
+                    title: const Text('Espace Colocation'),
+                    subtitle: const Text('Publier une annonce'),
+                    onTap: () => Navigator.of(context).pop('colocation'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       );
+
+      if (!mounted || action == null) return;
+      if (action == 'reservations') {
+        await Navigator.of(context).pushNamed('/reservations');
+      } else if (action == 'colocation') {
+        await Navigator.of(context).pushNamed('/colocation/publish');
+      }
       await _loadProperties();
       return;
     }
 
     final action = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            padding: const AppSpacingInsets.fromLTRB(20, 18, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -269,7 +346,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
                 const SizedBox(height: 16),
                 const Text(
                   'Actions propriétaire',
-                  style: TextStyle(
+                  style: AppTextStyles.style(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textDark,
@@ -278,20 +355,22 @@ class NavigatorScreenState extends State<NavigatorScreen> {
                 const SizedBox(height: 18),
                 ListTile(
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: AppRadius.circular(18),
                   ),
-                  tileColor: const Color(0xFFF7F9FC),
+                  tileColor: AppColors.hexFFF7F9FC,
                   leading: const Icon(Icons.event_note_rounded),
                   title: const Text('Gérer les demandes'),
-                  subtitle: const Text('Accepter, refuser ou suivre les réservations'),
+                  subtitle: const Text(
+                    'Accepter, refuser ou suivre les réservations',
+                  ),
                   onTap: () => Navigator.of(context).pop('reservations'),
                 ),
                 const SizedBox(height: 10),
                 ListTile(
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: AppRadius.circular(18),
                   ),
-                  tileColor: const Color(0xFFF7F9FC),
+                  tileColor: AppColors.hexFFF7F9FC,
                   leading: const Icon(Icons.add_home_work_rounded),
                   title: const Text('Ajouter un logement'),
                   subtitle: const Text('Publier une nouvelle annonce'),
@@ -309,17 +388,9 @@ class NavigatorScreenState extends State<NavigatorScreen> {
     }
 
     if (action == 'reservations') {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => const ReservationsPage(),
-        ),
-      );
+      await Navigator.of(context).pushNamed('/reservations');
     } else if (action == 'listing') {
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => const AddListingPage(),
-        ),
-      );
+      await Navigator.of(context).pushNamed('/add-listing');
     }
 
     if (mounted) {
@@ -353,16 +424,16 @@ class NavigatorScreenState extends State<NavigatorScreen> {
       extendBody: true,
       body: _buildBody(pages),
       bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+        padding: const AppSpacingInsets.fromLTRB(14, 0, 14, 8),
         child: Container(
           height: 78,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const AppSpacingInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: AppColors.card,
-            borderRadius: BorderRadius.circular(26),
+            borderRadius: AppRadius.circular(26),
             boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.06),
+              AppShadows.custom(
+                color: AppColors.black.withValues(alpha: 0.06),
                 blurRadius: 18,
                 offset: const Offset(0, 6),
               ),
@@ -373,7 +444,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
               Expanded(
                 child: _NavButton(
                   icon: Icons.home_rounded,
-                  label: 'Home',
+                  label: 'Accueil',
                   selected: _selectedIndex == 0,
                   onTap: () async => _onTap(0),
                 ),
@@ -381,7 +452,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
               Expanded(
                 child: _NavButton(
                   icon: Icons.favorite_rounded,
-                  label: 'Saved',
+                  label: 'Favoris',
                   selected: _selectedIndex == 1,
                   onTap: () async => _onTap(1),
                 ),
@@ -389,6 +460,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
               const SizedBox(width: 8),
               _CenterActionButton(
                 icon: Icons.event_note_rounded,
+                label: 'Publier',
                 onTap: _openCenterAction,
               ),
               const SizedBox(width: 8),
@@ -404,7 +476,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
               Expanded(
                 child: _NavButton(
                   icon: Icons.person_rounded,
-                  label: 'Profile',
+                  label: 'Profil',
                   selected: _selectedIndex == 3,
                   onTap: () async => _onTap(3),
                 ),
@@ -424,7 +496,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
     if (_errorMessage != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const AppSpacingInsets.symmetric(horizontal: 24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -437,7 +509,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   color: AppColors.textDark,
                   fontWeight: FontWeight.w600,
                 ),
@@ -475,15 +547,15 @@ class _NavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadius.circular(18),
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const AppSpacingInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
+          color: AppColors.transparent,
+          borderRadius: AppRadius.circular(18),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -505,17 +577,20 @@ class _NavButton extends StatelessWidget {
                     right: -10,
                     top: -8,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                      padding: const AppSpacingInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: AppRadius.circular(999),
                       ),
                       child: Text(
                         badgeCount > 99 ? '99+' : '$badgeCount',
-                        style: const TextStyle(
+                        style: const AppTextStyles.style(
                           fontSize: 9,
                           fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                          color: AppColors.white,
                         ),
                       ),
                     ),
@@ -525,7 +600,7 @@ class _NavButton extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               label,
-              style: TextStyle(
+              style: AppTextStyles.style(
                 fontSize: 11,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: selected ? AppColors.primary : AppColors.hint,
@@ -538,7 +613,7 @@ class _NavButton extends StatelessWidget {
               width: selected ? 16 : 0,
               decoration: BoxDecoration(
                 color: AppColors.primary,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: AppRadius.circular(20),
               ),
             ),
           ],
@@ -551,10 +626,12 @@ class _NavButton extends StatelessWidget {
 class _CenterActionButton extends StatefulWidget {
   const _CenterActionButton({
     required this.icon,
+    required this.label,
     required this.onTap,
   });
 
   final IconData icon;
+  final String label;
   final Future<void> Function() onTap;
 
   @override
@@ -576,21 +653,38 @@ class _CenterActionButtonState extends State<_CenterActionButton> {
       child: AnimatedScale(
         scale: _pressed ? 0.92 : 1,
         duration: const Duration(milliseconds: 120),
-        child: Container(
-          width: 54,
-          height: 54,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: AppColors.primary,
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withOpacity(0.28),
-                blurRadius: 16,
-                offset: const Offset(0, 7),
+        child: SizedBox(
+          width: 70,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.primary,
+                  boxShadow: [
+                    AppShadows.custom(
+                      color: AppColors.primary.withValues(alpha: 0.24),
+                      blurRadius: 12,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Icon(widget.icon, color: AppColors.white, size: 24),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                widget.label,
+                style: const AppTextStyles.style(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
               ),
             ],
           ),
-          child: Icon(widget.icon, color: Colors.white, size: 28),
         ),
       ),
     );

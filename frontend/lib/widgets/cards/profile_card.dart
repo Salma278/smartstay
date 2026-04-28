@@ -28,10 +28,10 @@ class ProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+      padding: const AppSpacingInsets.fromLTRB(22, 24, 22, 24),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: AppRadius.circular(28),
         border: Border.all(color: AppColors.surfaceBorder),
       ),
       child: Column(
@@ -45,7 +45,7 @@ class ProfileCard extends StatelessWidget {
           Text(
             name,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 27,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -55,7 +55,7 @@ class ProfileCard extends StatelessWidget {
           Text(
             username,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 14.5,
               color: AppColors.textGrey,
               fontWeight: FontWeight.w500,
@@ -63,14 +63,17 @@ class ProfileCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            padding: const AppSpacingInsets.symmetric(
+              horizontal: 12,
+              vertical: 7,
+            ),
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(999),
+              color: AppColors.primary.withValues(alpha: 0.08),
+              borderRadius: AppRadius.circular(999),
             ),
             child: Text(
               role,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 color: AppColors.primary,
                 fontWeight: FontWeight.w700,
               ),
@@ -80,7 +83,7 @@ class ProfileCard extends StatelessWidget {
             const SizedBox(height: 10),
             const Text(
               'Compte verifie',
-              style: TextStyle(
+              style: AppTextStyles.style(
                 color: AppColors.primary,
                 fontWeight: FontWeight.w700,
               ),
@@ -99,7 +102,7 @@ class ProfileCard extends StatelessWidget {
         width: 84,
         height: 84,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _fallbackAvatar(),
+        errorBuilder: (_, _, _) => _fallbackAvatar(),
       );
     }
 
@@ -110,7 +113,7 @@ class ProfileCard extends StatelessWidget {
         width: 84,
         height: 84,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _fallbackAvatar(),
+        errorBuilder: (_, _, _) => _fallbackAvatar(),
       );
     }
 

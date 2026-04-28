@@ -32,11 +32,28 @@ abstract class OwnerListingRepository {
   Future<Map<String, dynamic>> updateListing({
     required int logementId,
     required Map<String, dynamic> data,
+    List<PickedImageData> selectedImages,
   });
 
   Future<Map<String, dynamic>> requestDeleteListing({
     required int logementId,
     required String reason,
     String? customReason,
+  });
+
+  Future<Map<String, dynamic>> addListingImages({
+    required int logementId,
+    required List<PickedImageData> images,
+  });
+
+  Future<Map<String, dynamic>> replaceListingImage({
+    required int logementId,
+    required int imageId,
+    required PickedImageData image,
+  });
+
+  Future<Map<String, dynamic>> deleteListingImage({
+    required int logementId,
+    required int imageId,
   });
 }

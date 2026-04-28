@@ -104,26 +104,43 @@ class AssistantEngine {
     final maxBudget = _extractBudget(lowerQuery);
     final requestedType = _extractType(lowerQuery);
     final requestedCity = _extractCity(lowerQuery, properties);
-    final wantsImmediate = _containsAny(
-      lowerQuery,
-      ['maintenant', 'immediat', 'immédiat', 'disponible'],
-    );
-    final wantsNearCampus = _containsAny(
-      lowerQuery,
-      ['universite', 'université', 'campus', 'proche'],
-    );
+    final wantsImmediate = _containsAny(lowerQuery, [
+      'maintenant',
+      'immediat',
+      'immédiat',
+      'disponible',
+    ]);
+    final wantsNearCampus = _containsAny(lowerQuery, [
+      'universite',
+      'université',
+      'campus',
+      'proche',
+    ]);
 
     final favoriteProperties = properties
-        .where((property) => memory.favoritePropertyIds.contains(property.logementId))
+        .where(
+          (property) =>
+              memory.favoritePropertyIds.contains(property.logementId),
+        )
         .toList();
     final viewedProperties = properties
-        .where((property) => memory.viewedPropertyIds.contains(property.logementId))
+        .where(
+          (property) => memory.viewedPropertyIds.contains(property.logementId),
+        )
         .toList();
 
-    final favoriteTypes = favoriteProperties.map((p) => p.type.toLowerCase()).toList();
-    final favoriteCities = favoriteProperties.map((p) => p.lieu.toLowerCase()).toList();
-    final viewedTypes = viewedProperties.map((p) => p.type.toLowerCase()).toList();
-    final viewedCities = viewedProperties.map((p) => p.lieu.toLowerCase()).toList();
+    final favoriteTypes = favoriteProperties
+        .map((p) => p.type.toLowerCase())
+        .toList();
+    final favoriteCities = favoriteProperties
+        .map((p) => p.lieu.toLowerCase())
+        .toList();
+    final viewedTypes = viewedProperties
+        .map((p) => p.type.toLowerCase())
+        .toList();
+    final viewedCities = viewedProperties
+        .map((p) => p.lieu.toLowerCase())
+        .toList();
 
     final ranked = <AssistantRecommendation>[];
 
@@ -174,11 +191,10 @@ class AssistantEngine {
         }
       }
 
-      if (activeFilter.selectedCategory != null &&
-          activeFilter.selectedCategory != 'All' &&
+      if (activeFilter.selectedCategory != 'All' &&
           property.type.toLowerCase().contains(
-                activeFilter.selectedCategory!.toLowerCase(),
-              )) {
+            activeFilter.selectedCategory.toLowerCase(),
+          )) {
         score += 10;
       }
 
@@ -260,7 +276,12 @@ class AssistantEngine {
     if (city != null) {
       criteria.add('la ville "$city"');
     }
-    if (_containsAny(query, ['maintenant', 'disponible', 'immediat', 'immédiat'])) {
+    if (_containsAny(query, [
+      'maintenant',
+      'disponible',
+      'immediat',
+      'immédiat',
+    ])) {
       criteria.add('la disponibilité immédiate');
     }
     if (_containsAny(query, ['universite', 'université', 'campus', 'proche'])) {
@@ -280,7 +301,9 @@ class AssistantEngine {
       parts.add('Tu as déjà ${memory.favoritePropertyIds.length} favori(s)');
     }
     if (memory.viewedPropertyIds.isNotEmpty) {
-      parts.add('et ${memory.viewedPropertyIds.length} logement(s) consulté(s)');
+      parts.add(
+        'et ${memory.viewedPropertyIds.length} logement(s) consulté(s)',
+      );
     }
     if (activeFilter.maxPrice < 1000 || activeFilter.minPrice > 0) {
       parts.add(

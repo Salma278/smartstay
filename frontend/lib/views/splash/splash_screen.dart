@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:smartstay/admin/domain/pages/admin_dashbord.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/core/auth/auth_provider.dart';
 
 import '../../core/constants/app_color.dart';
 
@@ -18,7 +19,6 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
   Timer? _timer;
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
 
   late final AnimationController _logoCtrl = AnimationController(
     vsync: this,
@@ -50,9 +50,11 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _bootstrap() async {
     if (!mounted) return;
 
+    final authProvider = context.read<AuthProvider>();
     final prefs = await SharedPreferences.getInstance();
     final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
-    final session = await _authRepository.restoreSession();
+    await authProvider.loadSession();
+    final session = authProvider.currentUser;
 
     if (!mounted) return;
 
@@ -65,9 +67,14 @@ class _SplashScreenState extends State<SplashScreen>
     }
 
     if (session.isAdmin) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const AdminDashboardPage()),
-      );
+      if (kIsWeb) {
+        Navigator.pushReplacementNamed(context, '/admin/dashboard');
+        return;
+      }
+
+      await authProvider.clearSession();
+      if (!mounted) return;
+      Navigator.pushReplacementNamed(context, '/login');
       return;
     }
 
@@ -87,10 +94,7 @@ class _SplashScreenState extends State<SplashScreen>
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
 
-    final pop = CurvedAnimation(
-      parent: _logoCtrl,
-      curve: Curves.elasticOut,
-    );
+    final pop = CurvedAnimation(parent: _logoCtrl, curve: Curves.elasticOut);
 
     final fadeIn = CurvedAnimation(
       parent: _logoCtrl,
@@ -106,7 +110,7 @@ class _SplashScreenState extends State<SplashScreen>
             child: Center(
               child: AnimatedBuilder(
                 animation: Listenable.merge([_logoCtrl, _floatCtrl, _glowCtrl]),
-                builder: (_, __) {
+                builder: (_, child) {
                   final floatY = (1 - _floatCtrl.value) * 10;
                   final tiltX = 0.10 * math.sin(_floatCtrl.value * math.pi * 2);
                   final tiltY = 0.10 * math.cos(_floatCtrl.value * math.pi * 2);
@@ -121,7 +125,12 @@ class _SplashScreenState extends State<SplashScreen>
                           ..setEntry(3, 2, 0.0016)
                           ..rotateX(tiltX)
                           ..rotateY(tiltY)
-                          ..scale(0.90 + (0.10 * pop.value)),
+                          ..scaleByDouble(
+                            0.90 + (0.10 * pop.value),
+                            0.90 + (0.10 * pop.value),
+                            1.0,
+                            1.0,
+                          ),
                         child: Semantics(
                           label: 'Logo SmartStay',
                           image: true,

@@ -3,6 +3,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 const { ForbiddenError } = require("@strapi/utils").errors;
+const { sendSmartStayEmail } = require("../../../utils/email");
 const {
   getAdminScope,
   ensureAdminAccountIsActive,
@@ -10,6 +11,9 @@ const {
   ensureZoneAllowed,
 } = require("../../../utils/admin-rbac");
 const { deriveZoneFromGeo, normalizeZone, WILAYAS_BY_ZONE } = require("../../../utils/admin-zones");
+const {
+  validatePasswordOrThrow,
+} = require("../../../utils/password-policy");
 
 const USER_ENTITY = "plugin::users-permissions.user";
 const ETUDIANT_ENTITY = "api::etudiant.etudiant";
@@ -26,6 +30,7 @@ const PUBLICATION_ENTITY = "api::publication.publication";
 const FAVORITE_ENTITY = "api::favorite.favorite";
 const ADMIN_LOG_ENTITY = "api::admin-log.admin-log";
 const LOGEMENT_UPDATE_ENTITY = "api::logement-update.logement-update";
+const COLOCATION_POST_ENTITY = "api::colocation-post.colocation-post";
 
 const parseBoolean = (value) => {
   if (typeof value === "boolean") return value;
@@ -125,12 +130,27 @@ const ACTIVITY_ACTIONS = [
   "ADMIN_DEACTIVATE",
   "PUBLICATION_APPROVE",
   "PUBLICATION_REJECT",
+  "COLOCATION_PUBLICATION_APPROVE",
+  "COLOCATION_PUBLICATION_REJECT",
 ];
+
+const normalizeActionReason = (reason) => {
+  const normalized = String(reason || "").trim();
+  if (!normalized) {
+    throw new Error("Le motif est obligatoire");
+  }
+  if (normalized.length < 6) {
+    throw new Error("Le motif doit contenir au moins 6 caractères");
+  }
+  return normalized;
+};
 
 const normalizeActivityAction = (action) => {
   const normalized = String(action || "").trim().toUpperCase();
   if (normalized === "PUBLICATION_APPROVE") return "LOGEMENT_APPROVE";
   if (normalized === "PUBLICATION_REJECT") return "LOGEMENT_REJECT";
+  if (normalized === "COLOCATION_PUBLICATION_APPROVE") return "LOGEMENT_APPROVE";
+  if (normalized === "COLOCATION_PUBLICATION_REJECT") return "LOGEMENT_REJECT";
   return normalized;
 };
 
@@ -510,6 +530,147 @@ const buildSmartInsights = ({
   return insights;
 };
 
+const sendAdminCreationEmail = async (user, plainPassword) => {
+  const email = String(user?.email || "").trim().toLowerCase();
+  if (!email || !plainPassword) return;
+
+  const displayName = user?.username || email;
+  const adminZone = user?.admin_zone ? `Zone: ${user.admin_zone}` : "Toutes zones";
+  const adminRole = String(user?.user_role || "").toLowerCase() === "super_admin"
+    ? "Super Admin"
+    : "Admin";
+
+  await sendSmartStayEmail({
+    to: email,
+    subject: "Votre compte admin SmartStay a été créé",
+    preheader: "Identifiants administrateur SmartStay",
+    badge: "Administration SmartStay",
+    title: "Compte administrateur prêt",
+    greeting: `Bonjour ${displayName},`,
+    intro: `Votre compte ${adminRole} SmartStay est prêt. Connectez-vous puis modifiez votre mot de passe dès que possible.`,
+    highlights: [`Email: ${email}`, `Mot de passe temporaire: ${plainPassword}`, adminZone],
+    note: "Pour des raisons de sécurité, changez ce mot de passe immédiatement après la première connexion.",
+    footer: "SmartStay • Console d'administration",
+  });
+};
+
+const sendAccountStatusEmail = async ({
+  user,
+  blocked,
+  changedByRole = null,
+  reason = null,
+}) => {
+  const email = String(user?.email || "").trim().toLowerCase();
+  if (!email) return;
+
+  const isAdmin = isAdminLikeRole(user?.user_role) || isAdminLikeRole(user?.admin_role);
+  const accountType = isAdmin ? "administrateur" : "utilisateur";
+  const statusLabel = blocked ? "désactivé" : "réactivé";
+  const changedBySuperAdmin = String(changedByRole || "").toLowerCase() === "super_admin";
+  const normalizedReason = reason ? String(reason).trim() : "";
+
+  if (isAdmin && changedBySuperAdmin) {
+    const adminAction = blocked ? "désactivé" : "activé";
+    await sendSmartStayEmail({
+      to: email,
+      subject: `Compte admin ${adminAction} - SmartStay`,
+      preheader: `Votre compte admin a été ${adminAction}`,
+      badge: "Sécurité Admin",
+      title: `Compte admin ${adminAction}`,
+      greeting: `Bonjour ${user?.username || email},`,
+      intro: `Votre compte administrateur SmartStay a été ${adminAction} par le Super Admin.`,
+      highlights: normalizedReason ? [`Motif: ${normalizedReason}`] : [],
+      note: "Si vous pensez qu'il s'agit d'une erreur, contactez le support SmartStay.",
+      footer: "SmartStay • Sécurité administration",
+    });
+    return;
+  }
+
+  await sendSmartStayEmail({
+    to: email,
+    subject: `Compte ${statusLabel} - SmartStay`,
+    preheader: `Mise à jour du statut de votre compte ${accountType}`,
+    badge: "Sécurité Compte",
+    title: `Compte ${statusLabel}`,
+    greeting: `Bonjour ${user?.username || email},`,
+    intro: `Votre compte ${accountType} SmartStay a été ${statusLabel}.`,
+    highlights: normalizedReason ? [`Motif: ${normalizedReason}`] : [],
+    note: "Si vous pensez qu'il s'agit d'une erreur, contactez le support SmartStay.",
+    footer: "SmartStay • Sécurité des comptes",
+  });
+};
+
+const sendAccountDeletionEmail = async ({ user, reason }) => {
+  const email = String(user?.email || "").trim().toLowerCase();
+  if (!email) return;
+
+  const normalizedReason = normalizeActionReason(reason);
+  const isAdmin = isAdminLikeRole(user?.user_role) || isAdminLikeRole(user?.admin_role);
+  const accountType = isAdmin ? "administrateur" : "utilisateur";
+
+  await sendSmartStayEmail({
+    to: email,
+    subject: "Compte supprimé - SmartStay",
+    preheader: "Notification de suppression de compte",
+    badge: "Administration SmartStay",
+    title: "Compte supprimé",
+    greeting: `Bonjour ${user?.username || email},`,
+    intro: `Votre compte ${accountType} SmartStay a été supprimé par l'administration.`,
+    highlights: [`Motif: ${normalizedReason}`],
+    note: "Si vous pensez qu'il s'agit d'une erreur, contactez le support SmartStay.",
+    footer: "SmartStay • Gouvernance & conformité",
+  });
+};
+
+const sendAccountUpdatedEmail = async ({ previousUser, updatedUser }) => {
+  const email = String(updatedUser?.email || previousUser?.email || "").trim().toLowerCase();
+  if (!email) return;
+
+  const role = String(updatedUser?.user_role || previousUser?.user_role || "").trim().toLowerCase();
+  const accountType =
+    role === "owner"
+      ? "propriétaire"
+      : role === "student"
+      ? "étudiant"
+      : role === "admin" || role === "super_admin"
+      ? "administrateur"
+      : "utilisateur";
+
+  const highlights = [];
+  if (updatedUser?.username && updatedUser.username !== previousUser?.username) {
+    highlights.push(`Nouveau nom d'utilisateur: ${updatedUser.username}`);
+  }
+  if (updatedUser?.email && updatedUser.email !== previousUser?.email) {
+    highlights.push(`Nouvel email: ${updatedUser.email}`);
+  }
+  if (updatedUser?.phone && updatedUser.phone !== previousUser?.phone) {
+    highlights.push(`Nouveau téléphone: ${updatedUser.phone}`);
+  }
+  if (updatedUser?.address && updatedUser.address !== previousUser?.address) {
+    highlights.push(`Nouvelle adresse: ${updatedUser.address}`);
+  }
+  if (
+    (role === "admin" || role === "super_admin") &&
+    updatedUser?.admin_zone &&
+    updatedUser.admin_zone !== previousUser?.admin_zone
+  ) {
+    highlights.push(`Nouvelle zone admin: ${updatedUser.admin_zone}`);
+  }
+
+  await sendSmartStayEmail({
+    to: email,
+    subject: "Compte mis à jour - SmartStay",
+    preheader: "Vos informations de compte ont été modifiées",
+    badge: "Sécurité Compte",
+    title: "Mise à jour de compte",
+    greeting: `Bonjour ${updatedUser?.username || previousUser?.username || email},`,
+    intro: `Les informations de votre compte ${accountType} SmartStay ont été mises à jour.`,
+    highlights: highlights.length ? highlights : ["Des informations de profil ont été modifiées."],
+    note: "Si vous n'êtes pas à l'origine de cette modification, contactez immédiatement le support.",
+    footer: "SmartStay • Sécurité des comptes",
+  });
+};
+
 const DASHBOARD_CACHE_TTL_MS = 60 * 1000;
 const dashboardCache = new Map();
 
@@ -841,6 +1002,8 @@ module.exports = {
       recentLogements,
       pendingOwnerPublications,
       pendingColocationRequests,
+      pendingLogementUpdateRequests,
+      pendingLogementDeleteRequests,
     ] = await Promise.all([
       noManagedData ? Promise.resolve(0) : strapi.db.query(USER_ENTITY).count({ where: userScopeWhere }),
       noManagedData ? Promise.resolve(0) : strapi.db.query(USER_ENTITY).count({ where: activeUsersWhere }),
@@ -966,15 +1129,98 @@ module.exports = {
           images: true,
         },
       }),
-      scope.isSuperAdmin
-        ? strapi.db.query(COLOCATION_ENTITY).findMany({
-            where: { status: "pending" },
-            limit: 5,
-            orderBy: { createdAt: "desc" },
-            populate: ["requester", "receiver", "logement"],
-          })
-        : Promise.resolve([]),
+      strapi.db.query(COLOCATION_POST_ENTITY).findMany({
+        where: { status: "pending" },
+        limit: 30,
+        orderBy: { createdAt: "desc" },
+        populate: {
+          user: {
+            fields: ["id", "username", "email"],
+          },
+          student: {
+            fields: ["id", "nom", "prenom"],
+          },
+        },
+      }),
+      strapi.db.query(LOGEMENT_UPDATE_ENTITY).findMany({
+        where: {
+          status: "pending",
+          type: "update",
+          ...(scope.isSuperAdmin ? {} : { zone: scope.zone || null }),
+        },
+        limit: 10,
+        orderBy: { createdAt: "desc" },
+        populate: {
+          logement: {
+            fields: ["id", "title", "city", "zone"],
+            populate: {
+              owner: {
+                fields: ["id", "agencyName"],
+                populate: {
+                  user: {
+                    fields: ["id", "username", "email"],
+                  },
+                },
+              },
+            },
+          },
+          owner: {
+            fields: ["id", "agencyName"],
+            populate: {
+              user: {
+                fields: ["id", "username", "email"],
+              },
+            },
+          },
+          newImage: {
+            fields: ["id", "url"],
+          },
+        },
+      }),
+      strapi.db.query(LOGEMENT_UPDATE_ENTITY).findMany({
+        where: {
+          status: "pending",
+          type: "delete",
+          ...(scope.isSuperAdmin ? {} : { zone: scope.zone || null }),
+        },
+        limit: 10,
+        orderBy: { createdAt: "desc" },
+        populate: {
+          logement: {
+            fields: ["id", "title", "city", "zone"],
+            populate: {
+              owner: {
+                fields: ["id", "agencyName"],
+                populate: {
+                  user: {
+                    fields: ["id", "username", "email"],
+                  },
+                },
+              },
+            },
+          },
+          owner: {
+            fields: ["id", "agencyName"],
+            populate: {
+              user: {
+                fields: ["id", "username", "email"],
+              },
+            },
+          },
+        },
+      }),
     ]);
+
+    const pendingStudentPublications = pendingColocationRequests
+      .filter((publication) => {
+        if (scope.isSuperAdmin) return true;
+        const publicationZone = deriveZoneFromGeo({
+          wilaya: publication?.wilaya,
+          city: publication?.city,
+        });
+        return !!scope.zone && publicationZone === scope.zone;
+      })
+      .slice(0, 12);
 
     const totalModerated = Number(approvedLogements || 0) + Number(rejectedLogements || 0);
     const approvalRate = computeRatePercent(approvedLogements, totalModerated);
@@ -1269,7 +1515,9 @@ module.exports = {
       recentUsers,
       recentLogements,
       pendingOwnerPublications,
-      pendingColocationRequests,
+      pendingColocationRequests: pendingStudentPublications,
+      pendingLogementUpdateRequests,
+      pendingLogementDeleteRequests,
       kpiTrends: {
         usersDeltaWeek: usersDelta,
         studentsDeltaWeek: 0,
@@ -1445,6 +1693,7 @@ module.exports = {
     if (!data.password) {
       throw new Error("Le mot de passe est requis pour créer un utilisateur");
     }
+    data.password = validatePasswordOrThrow(data.password);
 
     const nextUserRole = String(data?.user_role || "").trim().toLowerCase();
     if (nextUserRole === "super_admin") {
@@ -1468,9 +1717,20 @@ module.exports = {
       ...data,
     };
 
-    return await strapi.entityService.create(USER_ENTITY, {
+    const createdUser = await strapi.entityService.create(USER_ENTITY, {
       data: payload,
     });
+
+    try {
+      const createdRole = String(createdUser?.user_role || "").toLowerCase();
+      if (createdRole === "admin" || createdRole === "super_admin") {
+        await sendAdminCreationEmail(createdUser, data.password);
+      }
+    } catch (emailError) {
+      strapi.log.error("Erreur envoi email création admin", emailError);
+    }
+
+    return createdUser;
   },
 
   async updateUser(userId, data, options = {}) {
@@ -1483,6 +1743,9 @@ module.exports = {
     await ensureUserCanBeManagedByScope(scope, existingUser);
 
     const payload = filterDataByAttributes(USER_ENTITY, data);
+    if (Object.prototype.hasOwnProperty.call(payload, "password")) {
+      payload.password = validatePasswordOrThrow(payload.password);
+    }
     if (!scope.isSuperAdmin) {
       delete payload.user_role;
       delete payload.admin_role;
@@ -1505,12 +1768,22 @@ module.exports = {
       throw new Error("Utilisateur introuvable");
     }
 
+    try {
+      await sendAccountUpdatedEmail({
+        previousUser: existingUser,
+        updatedUser: user,
+      });
+    } catch (emailError) {
+      strapi.log.error("Erreur email mise à jour compte", emailError);
+    }
+
     return user;
   },
 
   async deleteUser(userId, options = {}) {
     const scope = getScopeOrThrow(options.actorUser);
     ensureAdminAccountIsActive(scope);
+    const reason = normalizeActionReason(options?.reason);
 
     const targetUserId = Number(userId);
     const actorUserId = Number(options?.actorUserId || 0);
@@ -1579,12 +1852,20 @@ module.exports = {
       await strapi.entityService.delete(OWNER_ENTITY, ownerProfile.id);
     }
 
+    try {
+      await sendAccountDeletionEmail({ user, reason });
+    } catch (emailError) {
+      strapi.log.error("Erreur email suppression compte", emailError);
+    }
+
     return await strapi.entityService.delete(USER_ENTITY, targetUserId);
   },
 
   async setUserBlocked(userId, blocked, options = {}) {
     const scope = getScopeOrThrow(options.actorUser);
     ensureAdminAccountIsActive(scope);
+    const normalizedBlocked = !!blocked;
+    const reason = normalizedBlocked ? normalizeActionReason(options?.reason) : null;
 
     const user = await strapi.db.query(USER_ENTITY).findOne({
       where: { id: Number(userId) },
@@ -1597,12 +1878,35 @@ module.exports = {
 
     const normalizedRole = String(user.user_role || "").trim().toLowerCase();
     if (normalizedRole === "admin" || normalizedRole === "super_admin") {
-      return await updateEntity(USER_ENTITY, userId, {
-        admin_status: blocked ? "inactive" : "active",
+      ensureSuperAdmin(scope);
+      const updated = await updateEntity(USER_ENTITY, userId, {
+        admin_status: normalizedBlocked ? "inactive" : "active",
       });
+      try {
+        await sendAccountStatusEmail({
+          user: { ...user, ...updated },
+          blocked: normalizedBlocked,
+          changedByRole: scope.isSuperAdmin ? "super_admin" : "admin",
+          reason,
+        });
+      } catch (emailError) {
+        strapi.log.error("Erreur email statut compte admin", emailError);
+      }
+      return updated;
     }
 
-    return await updateEntity(USER_ENTITY, userId, { blocked: !!blocked });
+    const updated = await updateEntity(USER_ENTITY, userId, { blocked: normalizedBlocked });
+    try {
+      await sendAccountStatusEmail({
+        user: { ...user, ...updated },
+        blocked: normalizedBlocked,
+        changedByRole: scope.isSuperAdmin ? "super_admin" : "admin",
+        reason,
+      });
+    } catch (emailError) {
+      strapi.log.error("Erreur email statut compte utilisateur", emailError);
+    }
+    return updated;
   },
 
   async verifyOwner(userId, verified, options = {}) {
@@ -1635,6 +1939,8 @@ module.exports = {
     const where = {};
 
     if (query.city) where.city = query.city;
+    if (query.wilaya) where.wilaya = query.wilaya;
+    if (query.zone) where.zone = normalizeZone(query.zone);
     if (query.details) where.details = query.details;
     if (query.owner) where.owner = Number(query.owner);
     if (query.moderationStatus) where.moderationStatus = query.moderationStatus;
@@ -1644,7 +1950,11 @@ module.exports = {
     }
 
     if (query.search) {
-      Object.assign(where, buildSearchFilter(query.search, ["title", "description", "city", "location"]) || {});
+      Object.assign(
+        where,
+        buildSearchFilter(query.search, ["title", "description", "city", "location", "wilaya", "zone"]) ||
+            {}
+      );
     }
 
     const scopedWhere = withZoneConstraint(scope, where);
@@ -2051,6 +2361,298 @@ module.exports = {
     return updatedRequest;
   },
 
+  async getLogementUpdateRequests(query = {}, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const { limit, start, orderBy } = buildPagination(query);
+    const where = {
+      type: "update",
+    };
+
+    if (query.status) {
+      where.status = String(query.status).trim().toLowerCase();
+    }
+
+    if (!scope.isSuperAdmin) {
+      where.zone = scope.zone;
+    }
+
+    if (query.search) {
+      const search = String(query.search).trim();
+      if (search) {
+        where.$or = [
+          { logement: { title: { $containsi: search } } },
+          { logement: { city: { $containsi: search } } },
+          { changes: { title: { $containsi: search } } },
+          { changes: { city: { $containsi: search } } },
+        ];
+      }
+    }
+
+    const total = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).count({ where });
+    const data = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findMany({
+      where,
+      orderBy,
+      limit,
+      offset: start,
+      populate: {
+        logement: {
+          fields: ["id", "title", "city", "price", "details", "description", "zone"],
+          populate: {
+            images: {
+              fields: ["id", "url"],
+            },
+            owner: {
+              fields: ["id", "agencyName"],
+              populate: {
+                user: {
+                  fields: ["id", "username", "email"],
+                },
+              },
+            },
+          },
+        },
+        owner: {
+          fields: ["id", "agencyName"],
+          populate: {
+            user: {
+              fields: ["id", "username", "email"],
+            },
+          },
+        },
+        newImage: {
+          fields: ["id", "url"],
+        },
+        processedBy: {
+          fields: ["id", "username", "email"],
+        },
+      },
+    });
+
+    return { data, meta: buildMeta(total, start, limit) };
+  },
+
+  async approveLogementUpdateRequest(requestId, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const updateRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
+      where: { id: Number(requestId), type: "update" },
+      populate: {
+        logement: {
+          fields: ["id", "title", "zone", "city", "location", "wilaya"],
+          populate: {
+            owner: {
+              fields: ["id"],
+              populate: {
+                user: {
+                  fields: ["id"],
+                },
+              },
+            },
+            images: {
+              fields: ["id", "url"],
+            },
+          },
+        },
+        owner: {
+          fields: ["id"],
+          populate: {
+            user: {
+              fields: ["id"],
+            },
+          },
+        },
+        newImage: {
+          fields: ["id", "url"],
+        },
+      },
+    });
+
+    if (!updateRequest) {
+      throw new Error("Demande de modification introuvable");
+    }
+    if (updateRequest.status !== "pending") {
+      throw new Error("Cette demande n'est plus en attente");
+    }
+
+    const targetZone = normalizeZone(updateRequest.zone || updateRequest.logement?.zone);
+    ensureZoneAllowed(scope, targetZone);
+
+    const logementId = Number(updateRequest.logement?.id || updateRequest.logement || 0);
+    if (logementId <= 0) {
+      throw new Error("Logement cible introuvable");
+    }
+
+    const rawChanges =
+      updateRequest.changes && typeof updateRequest.changes === "object"
+        ? updateRequest.changes
+        : {};
+    const allowedFields = ["title", "city", "location", "price", "details", "description"];
+    const updateData = {};
+    for (const field of allowedFields) {
+      if (!Object.prototype.hasOwnProperty.call(rawChanges, field)) continue;
+      updateData[field] = rawChanges[field];
+    }
+
+    const imageIdsFromChanges = Array.isArray(rawChanges.newImageIds)
+      ? rawChanges.newImageIds
+          .map((value) => Number(value))
+          .filter((value) => !Number.isNaN(value) && value > 0)
+      : [];
+
+    if (imageIdsFromChanges.length) {
+      updateData.images = imageIdsFromChanges;
+    } else if (updateRequest.newImage?.id) {
+      updateData.images = [Number(updateRequest.newImage.id)];
+    } else if (Array.isArray(updateRequest.newImage)) {
+      const requestMediaIds = updateRequest.newImage
+        .map((item) => Number(item?.id || 0))
+        .filter((id) => id > 0);
+      if (requestMediaIds.length) {
+        updateData.images = requestMediaIds;
+      }
+    }
+
+    const existing = await strapi.db.query(LOGEMENT_ENTITY).findOne({
+      where: { id: logementId },
+      select: ["id", "city", "location", "wilaya", "zone"],
+    });
+    if (!existing) {
+      throw new Error("Logement introuvable");
+    }
+
+    const zoneData = computeZoneAndWilaya(updateData, existing);
+    if (zoneData.wilaya) updateData.wilaya = zoneData.wilaya;
+    if (zoneData.zone) updateData.zone = zoneData.zone;
+
+    updateData.moderationStatus = "approved";
+    updateData.adminComment = null;
+
+    await strapi.entityService.update(LOGEMENT_ENTITY, logementId, {
+      data: updateData,
+    });
+
+    const updatedRequest = await strapi.entityService.update(
+      LOGEMENT_UPDATE_ENTITY,
+      Number(requestId),
+      {
+        data: {
+          status: "approved",
+          processedBy: Number(options?.actorUser?.id),
+          processedAt: new Date(),
+          adminComment: "Modification approuvee par l'administration",
+        },
+      }
+    );
+
+    const ownerUserId = Number(
+      updateRequest?.logement?.owner?.user?.id ||
+        updateRequest?.owner?.user?.id ||
+        0
+    );
+    if (ownerUserId > 0) {
+      await strapi.entityService.create(NOTIFICATION_ENTITY, {
+        data: {
+          user: ownerUserId,
+          title: "Modification approuvee",
+          message:
+            "Votre demande de modification a ete approuvee et publiee.",
+          type: "system",
+          priority: "high",
+          dataRefId: Number(requestId),
+          dataRefType: "logement_update_request",
+          isRead: false,
+        },
+      });
+    }
+
+    return updatedRequest;
+  },
+
+  async rejectLogementUpdateRequest(requestId, reason, options = {}) {
+    const scope = getScopeOrThrow(options.actorUser);
+    ensureAdminAccountIsActive(scope);
+
+    const adminReason = String(reason || "").trim();
+    if (!adminReason) {
+      throw new Error("Le motif de refus est obligatoire");
+    }
+
+    const updateRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
+      where: { id: Number(requestId), type: "update" },
+      populate: {
+        logement: {
+          fields: ["id", "title", "zone"],
+          populate: {
+            owner: {
+              fields: ["id"],
+              populate: {
+                user: {
+                  fields: ["id"],
+                },
+              },
+            },
+          },
+        },
+        owner: {
+          fields: ["id"],
+          populate: {
+            user: {
+              fields: ["id"],
+            },
+          },
+        },
+      },
+    });
+
+    if (!updateRequest) {
+      throw new Error("Demande de modification introuvable");
+    }
+    if (updateRequest.status !== "pending") {
+      throw new Error("Cette demande n'est plus en attente");
+    }
+
+    const targetZone = normalizeZone(updateRequest.zone || updateRequest.logement?.zone);
+    ensureZoneAllowed(scope, targetZone);
+
+    const updatedRequest = await strapi.entityService.update(
+      LOGEMENT_UPDATE_ENTITY,
+      Number(requestId),
+      {
+        data: {
+          status: "rejected",
+          processedBy: Number(options?.actorUser?.id),
+          processedAt: new Date(),
+          adminComment: adminReason,
+        },
+      }
+    );
+
+    const ownerUserId = Number(
+      updateRequest?.logement?.owner?.user?.id ||
+        updateRequest?.owner?.user?.id ||
+        0
+    );
+    if (ownerUserId > 0) {
+      await strapi.entityService.create(NOTIFICATION_ENTITY, {
+        data: {
+          user: ownerUserId,
+          title: "Modification refusee",
+          message: `Votre demande de modification a ete refusee. Motif: ${adminReason}`,
+          type: "system",
+          priority: "high",
+          dataRefId: Number(requestId),
+          dataRefType: "logement_update_request",
+          isRead: false,
+        },
+      });
+    }
+
+    return updatedRequest;
+  },
+
   async validateLogement(logementId, approved, reason, options = {}) {
     const scope = getScopeOrThrow(options.actorUser);
 
@@ -2131,6 +2733,39 @@ module.exports = {
     }
 
     await strapi.entityService.create(NOTIFICATION_ENTITY, { data: notificationPayload });
+
+    const ownerEmail = String(publication?.owner?.user?.email || "").trim().toLowerCase();
+    if (ownerEmail) {
+      try {
+        await sendSmartStayEmail({
+          to: ownerEmail,
+          subject: approved
+            ? "Publication logement acceptée - SmartStay"
+            : "Publication logement refusée - SmartStay",
+          preheader: approved
+            ? "Votre publication a été acceptée"
+            : "Votre publication a été refusée",
+          badge: "Modération publication",
+          title: approved ? "Publication acceptée" : "Publication refusée",
+          greeting: `Bonjour ${publication?.owner?.user?.username || "propriétaire"},`,
+          intro: approved
+            ? "Votre demande de publication logement a été acceptée par l'administration."
+            : "Votre demande de publication logement a été refusée par l'administration.",
+          highlights: approved
+            ? [`Logement: ${publication?.title || "Sans titre"}`]
+            : [
+                `Logement: ${publication?.title || "Sans titre"}`,
+                `Motif: ${normalizedReason}`,
+              ],
+          note: approved
+            ? "Votre logement est désormais visible sur SmartStay."
+            : "Vous pouvez corriger la publication puis soumettre une nouvelle demande.",
+          footer: "SmartStay • Validation des publications",
+        });
+      } catch (emailError) {
+        strapi.log.error("Erreur email validation publication owner", emailError);
+      }
+    }
 
     return approved ? createdLogement : { id: Number(logementId), status: "rejected" };
   },

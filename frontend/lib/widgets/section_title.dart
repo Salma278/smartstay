@@ -23,7 +23,7 @@ class SectionTitle extends StatelessWidget {
           children: [
             Text(
               title,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 fontSize: 23,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textDark,
@@ -33,7 +33,7 @@ class SectionTitle extends StatelessWidget {
             if (trailingText != null)
               Text(
                 trailingText!,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   color: AppColors.textGrey,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
@@ -45,7 +45,7 @@ class SectionTitle extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             subtitle!,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 14,
               color: AppColors.textGrey,
               height: 1.6,

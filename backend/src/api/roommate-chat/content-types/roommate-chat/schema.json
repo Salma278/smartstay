@@ -1,0 +1,68 @@
+{
+  "kind": "collectionType",
+  "collectionName": "roommate_chats",
+  "info": {
+    "singularName": "roommate-chat",
+    "pluralName": "roommate-chats",
+    "displayName": "Roommate Chat",
+    "description": "Chat entre étudiants pour les publications de colocation"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "participantKey": {
+      "type": "string",
+      "required": true
+    },
+    "users": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "plugin::users-permissions.user"
+    },
+    "colocationPost": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::colocation-post.colocation-post"
+    },
+    "lastMessage": {
+      "type": "text"
+    },
+    "lastMessageAt": {
+      "type": "datetime"
+    },
+    "contactStatus": {
+      "type": "enumeration",
+      "enum": ["pending", "accepted", "rejected"],
+      "default": "pending",
+      "required": true
+    },
+    "contactRequestedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "contactRequestMessage": {
+      "type": "text"
+    },
+    "contactResponseMessage": {
+      "type": "text"
+    },
+    "contactRespondedAt": {
+      "type": "datetime"
+    },
+    "blockedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "blockedUser": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "blockedAt": {
+      "type": "datetime"
+    }
+  }
+}

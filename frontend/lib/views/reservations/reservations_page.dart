@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/auth_flow.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/model/auth%202/domain/entities/auth_session.dart';
-import 'package:smartstay/views/home/add_listing_page.dart';
-import 'package:smartstay/views/reservations/api_reservation_repository.dart';
-import 'package:smartstay/views/reservations/reservation_item.dart';
+import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
+import 'package:smartstay/model/reservations/domain/entities/reservation_item.dart';
 
 import '../../core/constants/app_color.dart';
 
@@ -16,9 +14,12 @@ class ReservationsPage extends StatefulWidget {
 }
 
 class _ReservationsPageState extends State<ReservationsPage> {
-  final ApiReservationRepository _reservationRepository =
-      ApiReservationRepository();
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
+  final _fetchReservationsUseCase =
+      InjectionContainer.I.reservations.fetchReservationsUseCase;
+  final _manageReservationUseCase =
+      InjectionContainer.I.reservations.manageReservationUseCase;
+  final _getSavedSessionUseCase =
+      InjectionContainer.I.auth.getSavedSessionUseCase;
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -32,10 +33,11 @@ class _ReservationsPageState extends State<ReservationsPage> {
       _reservations.where((item) => item.status == 'pending').length;
   int get _acceptedCount =>
       _reservations.where((item) => item.status == 'accepted').length;
-  int get _historyCount =>
-      _reservations
-          .where((item) => ['completed', 'cancelled', 'rejected'].contains(item.status))
-          .length;
+  int get _historyCount => _reservations
+      .where(
+        (item) => ['completed', 'cancelled', 'rejected'].contains(item.status),
+      )
+      .length;
 
   List<ReservationItem> get _filteredReservations {
     final items = _reservations.where((reservation) {
@@ -71,20 +73,26 @@ class _ReservationsPageState extends State<ReservationsPage> {
   }
 
   Future<void> _loadReservations() async {
+    final allowed = await AuthFlow.ensureAuthenticated(
+      context,
+      requestedRoute: '/reservations',
+    );
+    if (!allowed) return;
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final session = await _authRepository.getSavedSession();
+      final session = await _getSavedSessionUseCase();
       if (session == null) {
-        throw Exception('Session expirée, reconnecte-toi');
+        throw Exception('Session expirée. Reconnecte-toi pour continuer.');
       }
 
       final data = session.isOwner
-          ? await _reservationRepository.fetchOwnerReservations()
-          : await _reservationRepository.fetchMyReservations();
+          ? await _fetchReservationsUseCase.ownerReservations()
+          : await _fetchReservationsUseCase.myReservations();
 
       if (!mounted) return;
       setState(() {
@@ -96,8 +104,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
         if (!mounted) return;
         await AuthFlow.logoutAndRedirectToLogin(
           context,
-          authRepository: _authRepository,
-          message: 'Session expirée, reconnecte-toi',
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
         );
         return;
       }
@@ -126,28 +133,25 @@ class _ReservationsPageState extends State<ReservationsPage> {
     }
 
     try {
-      await _reservationRepository.cancelReservation(reservation.id);
+      await _manageReservationUseCase.cancel(reservation.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Réservation annulée')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Réservation annulée')));
       await _loadReservations();
     } catch (error) {
       if (AuthFlow.isSessionExpiredError(error)) {
         if (!mounted) return;
         await AuthFlow.logoutAndRedirectToLogin(
           context,
-          authRepository: _authRepository,
-          message: 'Session expirée, reconnecte-toi',
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
         );
         return;
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_prettyError(error)),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_prettyError(error))));
     }
   }
 
@@ -192,22 +196,22 @@ class _ReservationsPageState extends State<ReservationsPage> {
     try {
       switch (action) {
         case 'accept':
-          await _reservationRepository.acceptReservation(
+          await _manageReservationUseCase.accept(
             reservation.id,
             ownerResponseMessage: ownerMessage,
           );
           break;
         case 'reject':
-          await _reservationRepository.rejectReservation(
+          await _manageReservationUseCase.reject(
             reservation.id,
             ownerResponseMessage: ownerMessage,
           );
           break;
         case 'complete':
-          await _reservationRepository.completeReservation(reservation.id);
+          await _manageReservationUseCase.complete(reservation.id);
           break;
         case 'cancel':
-          await _reservationRepository.ownerCancelReservation(
+          await _manageReservationUseCase.ownerCancel(
             reservation.id,
             reason: ownerMessage,
           );
@@ -221,8 +225,147 @@ class _ReservationsPageState extends State<ReservationsPage> {
         'complete' => 'Réservation terminée',
         _ => 'Réservation annulée',
       };
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(label)));
+      await _loadReservations();
+    } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_prettyError(error))));
+    }
+  }
+
+  Future<void> _proposeAlternativeTime(ReservationItem reservation) async {
+    DateTime selectedDate = reservation.visitDate ?? DateTime.now();
+    TimeOfDay selectedTime = reservation.visitDate != null
+        ? TimeOfDay.fromDateTime(reservation.visitDate!.toLocal())
+        : const TimeOfDay(hour: 10, minute: 0);
+    final messageController = TextEditingController();
+
+    final payload =
+        await showDialog<({DateTime date, TimeOfDay time, String? message})>(
+          context: context,
+          builder: (dialogContext) {
+            return StatefulBuilder(
+              builder: (context, setLocalState) {
+                Future<void> pickDate() async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime(DateTime.now().year + 2),
+                    initialDate: selectedDate,
+                  );
+                  if (picked == null) return;
+                  setLocalState(() => selectedDate = picked);
+                }
+
+                Future<void> pickTime() async {
+                  final picked = await showTimePicker(
+                    context: context,
+                    initialTime: selectedTime,
+                  );
+                  if (picked == null) return;
+                  setLocalState(() => selectedTime = picked);
+                }
+
+                return AlertDialog(
+                  title: const Text('Proposer un autre horaire'),
+                  content: SizedBox(
+                    width: 420,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextButton.icon(
+                          onPressed: pickDate,
+                          icon: const Icon(Icons.calendar_today_rounded),
+                          label: Text(
+                            'Date: ${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: pickTime,
+                          icon: const Icon(Icons.access_time_rounded),
+                          label: Text(
+                            'Heure: ${selectedTime.hour.toString().padLeft(2, '0')}:${selectedTime.minute.toString().padLeft(2, '0')}',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: messageController,
+                          maxLines: 3,
+                          decoration: InputDecoration(
+                            hintText: 'Message optionnel pour l’étudiant',
+                            border: OutlineInputBorder(
+                              borderRadius: AppRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(null),
+                      child: const Text('Retour'),
+                    ),
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.of(dialogContext).pop((
+                          date: selectedDate,
+                          time: selectedTime,
+                          message: messageController.text.trim().isEmpty
+                              ? null
+                              : messageController.text.trim(),
+                        ));
+                      },
+                      child: const Text('Envoyer la proposition'),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        );
+
+    messageController.dispose();
+    if (payload == null || !mounted) return;
+
+    final totalMinutes = (payload.time.hour * 60) + payload.time.minute;
+    if (totalMinutes < 8 * 60 || totalMinutes > 20 * 60) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(label)),
+        const SnackBar(
+          content: Text(
+            'Horaire invalide: choisis une heure entre 08:00 et 20:00',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final visitTime =
+        '${payload.time.hour.toString().padLeft(2, '0')}:${payload.time.minute.toString().padLeft(2, '0')}';
+
+    try {
+      await _manageReservationUseCase.proposeVisitTime(
+        reservation.id,
+        visitDate: payload.date,
+        visitTime: visitTime,
+        ownerResponseMessage: payload.message,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nouvel horaire proposé à l’étudiant')),
       );
       await _loadReservations();
     } catch (error) {
@@ -230,17 +373,14 @@ class _ReservationsPageState extends State<ReservationsPage> {
         if (!mounted) return;
         await AuthFlow.logoutAndRedirectToLogin(
           context,
-          authRepository: _authRepository,
-          message: 'Session expirée, reconnecte-toi',
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
         );
         return;
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_prettyError(error)),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_prettyError(error))));
     }
   }
 
@@ -260,9 +400,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
             maxLines: 4,
             decoration: InputDecoration(
               hintText: hint,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+              border: OutlineInputBorder(borderRadius: AppRadius.circular(14)),
             ),
           ),
           actions: [
@@ -307,9 +445,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
             ),
             FilledButton(
               style: destructive
-                  ? FilledButton.styleFrom(
-                      backgroundColor: AppColors.error,
-                    )
+                  ? FilledButton.styleFrom(backgroundColor: AppColors.error)
                   : null,
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(confirmLabel),
@@ -341,9 +477,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
             IconButton(
               tooltip: 'Ajouter un logement',
               onPressed: () async {
-                await Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const AddListingPage()),
-                );
+                await Navigator.of(context).pushNamed('/add-listing');
               },
               icon: const Icon(Icons.add_home_work_rounded),
             ),
@@ -361,7 +495,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
     if (_errorMessage != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const AppSpacingInsets.symmetric(horizontal: 24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -371,10 +505,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
                 color: AppColors.primary,
               ),
               const SizedBox(height: 12),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-              ),
+              Text(_errorMessage!, textAlign: TextAlign.center),
               const SizedBox(height: 12),
               ElevatedButton(
                 onPressed: _loadReservations,
@@ -390,7 +521,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
       onRefresh: _loadReservations,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+        padding: const AppSpacingInsets.fromLTRB(18, 10, 18, 24),
         children: [
           _buildHeroCard(),
           const SizedBox(height: 16),
@@ -403,7 +534,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
           else
             ..._filteredReservations.map(
               (reservation) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const AppSpacingInsets.only(bottom: 12),
                 child: _ReservationCard(
                   reservation: reservation,
                   isOwner: _isOwner,
@@ -411,16 +542,12 @@ class _ReservationsPageState extends State<ReservationsPage> {
                       ? () => _cancelReservation(reservation)
                       : null,
                   onAccept: reservation.canOwnerAccept
-                      ? () => _respondToReservation(
-                          reservation,
-                          action: 'accept',
-                        )
+                      ? () =>
+                            _respondToReservation(reservation, action: 'accept')
                       : null,
                   onReject: reservation.canOwnerReject
-                      ? () => _respondToReservation(
-                          reservation,
-                          action: 'reject',
-                        )
+                      ? () =>
+                            _respondToReservation(reservation, action: 'reject')
                       : null,
                   onComplete: reservation.canOwnerComplete
                       ? () => _respondToReservation(
@@ -429,10 +556,12 @@ class _ReservationsPageState extends State<ReservationsPage> {
                         )
                       : null,
                   onOwnerCancel: reservation.canOwnerCancel
-                      ? () => _respondToReservation(
-                          reservation,
-                          action: 'cancel',
-                        )
+                      ? () =>
+                            _respondToReservation(reservation, action: 'cancel')
+                      : null,
+                  onProposeTime:
+                      reservation.isVisit && reservation.canOwnerAccept
+                      ? () => _proposeAlternativeTime(reservation)
                       : null,
                 ),
               ),
@@ -452,17 +581,17 @@ class _ReservationsPageState extends State<ReservationsPage> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const AppSpacingInsets.all(18),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF1E40AF), Color(0xFF2563EB)],
+          colors: [AppColors.hexFF1E40AF, AppColors.hexFF2563EB],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: AppRadius.circular(24),
         boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withOpacity(0.18),
+          AppShadows.custom(
+            color: AppColors.primary.withValues(alpha: 0.18),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -475,19 +604,19 @@ class _ReservationsPageState extends State<ReservationsPage> {
             height: 44,
             width: 44,
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.14),
-              borderRadius: BorderRadius.circular(14),
+              color: AppColors.white.withValues(alpha: 0.14),
+              borderRadius: AppRadius.circular(14),
             ),
             child: Icon(
               _isOwner ? Icons.approval_rounded : Icons.calendar_month_rounded,
-              color: Colors.white,
+              color: AppColors.white,
             ),
           ),
           const SizedBox(height: 14),
           Text(
             title,
-            style: const TextStyle(
-              color: Colors.white,
+            style: const AppTextStyles.style(
+              color: AppColors.white,
               fontWeight: FontWeight.w900,
               fontSize: 20,
               height: 1.2,
@@ -496,8 +625,8 @@ class _ReservationsPageState extends State<ReservationsPage> {
           const SizedBox(height: 8),
           Text(
             subtitle,
-            style: const TextStyle(
-              color: Color(0xFFD9E6FF),
+            style: const AppTextStyles.style(
+              color: AppColors.hexFFD9E6FF,
               fontWeight: FontWeight.w500,
               height: 1.5,
             ),
@@ -513,19 +642,19 @@ class _ReservationsPageState extends State<ReservationsPage> {
         title: 'En attente',
         value: '$_pendingCount',
         icon: Icons.hourglass_top_rounded,
-        color: const Color(0xFFF59E0B),
+        color: AppColors.hexFFF59E0B,
       ),
       _SummaryData(
         title: 'Confirmées',
         value: '$_acceptedCount',
         icon: Icons.check_circle_rounded,
-        color: const Color(0xFF16A34A),
+        color: AppColors.hexFF16A34A,
       ),
       _SummaryData(
         title: 'Historique',
         value: '$_historyCount',
         icon: Icons.history_rounded,
-        color: const Color(0xFF2563EB),
+        color: AppColors.hexFF2563EB,
       ),
     ];
 
@@ -534,7 +663,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
           .map(
             (card) => Expanded(
               child: Padding(
-                padding: EdgeInsets.only(
+                padding: AppSpacingInsets.only(
                   right: card == cards.last ? 0 : 10,
                 ),
                 child: _SummaryCard(data: card),
@@ -564,10 +693,13 @@ class _ReservationsPageState extends State<ReservationsPage> {
             onTap: () => setState(() => _statusFilter = filter.$1),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              padding: const AppSpacingInsets.symmetric(
+                horizontal: 16,
+                vertical: 10,
+              ),
               decoration: BoxDecoration(
-                color: selected ? AppColors.primary : Colors.white,
-                borderRadius: BorderRadius.circular(999),
+                color: selected ? AppColors.primary : AppColors.white,
+                borderRadius: AppRadius.circular(999),
                 border: Border.all(
                   color: selected ? AppColors.primary : AppColors.softBorder,
                 ),
@@ -576,27 +708,27 @@ class _ReservationsPageState extends State<ReservationsPage> {
                 children: [
                   Text(
                     filter.$2,
-                    style: TextStyle(
-                      color: selected ? Colors.white : AppColors.textDark,
+                    style: AppTextStyles.style(
+                      color: selected ? AppColors.white : AppColors.textDark,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(
+                    padding: const AppSpacingInsets.symmetric(
                       horizontal: 8,
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
                       color: selected
-                          ? Colors.white.withOpacity(0.18)
-                          : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(999),
+                          ? AppColors.white.withValues(alpha: 0.18)
+                          : AppColors.hexFFF1F5F9,
+                      borderRadius: AppRadius.circular(999),
                     ),
                     child: Text(
                       '${filter.$3}',
-                      style: TextStyle(
-                        color: selected ? Colors.white : AppColors.textGrey,
+                      style: AppTextStyles.style(
+                        color: selected ? AppColors.white : AppColors.textGrey,
                         fontWeight: FontWeight.w700,
                         fontSize: 12,
                       ),
@@ -607,7 +739,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
             ),
           );
         },
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemCount: filters.length,
       ),
     );
@@ -615,24 +747,27 @@ class _ReservationsPageState extends State<ReservationsPage> {
 
   Widget _buildEmptyState() {
     final label = switch (_statusFilter) {
-      'pending' => _isOwner
-          ? 'Aucune demande en attente pour le moment'
-          : 'Tu n’as aucune demande en attente',
-      'confirmed' => _isOwner
-          ? 'Aucune réservation confirmée'
-          : 'Aucune réservation confirmée',
+      'pending' =>
+        _isOwner
+            ? 'Aucune demande en attente pour le moment'
+            : 'Tu n’as aucune demande en attente',
+      'confirmed' =>
+        _isOwner
+            ? 'Aucune réservation confirmée'
+            : 'Aucune réservation confirmée',
       'history' => 'Aucun historique disponible pour le moment',
-      _ => _isOwner
-          ? 'Aucune demande de réservation reçue'
-          : 'Tu n’as encore effectué aucune réservation',
+      _ =>
+        _isOwner
+            ? 'Aucune demande de réservation reçue'
+            : 'Tu n’as encore effectué aucune réservation',
     };
 
     return Container(
-      margin: const EdgeInsets.only(top: 12),
-      padding: const EdgeInsets.all(26),
+      margin: const AppSpacingInsets.only(top: 12),
+      padding: const AppSpacingInsets.all(26),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(24),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -646,7 +781,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
               fontSize: 16,
@@ -658,7 +793,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
                 ? 'Les nouvelles demandes apparaîtront ici dès qu’un étudiant réservera un de tes logements.'
                 : 'Explore les logements, envoie une visite ou une réservation, puis retrouve le suivi ici.',
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: AppColors.textGrey,
               height: 1.5,
             ),
@@ -678,6 +813,7 @@ class _ReservationCard extends StatelessWidget {
     this.onReject,
     this.onComplete,
     this.onOwnerCancel,
+    this.onProposeTime,
   });
 
   final ReservationItem reservation;
@@ -687,20 +823,21 @@ class _ReservationCard extends StatelessWidget {
   final VoidCallback? onReject;
   final VoidCallback? onComplete;
   final VoidCallback? onOwnerCancel;
+  final VoidCallback? onProposeTime;
 
   @override
   Widget build(BuildContext context) {
     final accentColor = _statusColor(reservation.status);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(22),
         border: Border.all(color: AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -716,8 +853,8 @@ class _ReservationCard extends StatelessWidget {
                 height: 46,
                 width: 46,
                 decoration: BoxDecoration(
-                  color: accentColor.withOpacity(0.10),
-                  borderRadius: BorderRadius.circular(14),
+                  color: accentColor.withValues(alpha: 0.10),
+                  borderRadius: AppRadius.circular(14),
                 ),
                 child: Icon(
                   reservation.isVisit
@@ -733,7 +870,7 @@ class _ReservationCard extends StatelessWidget {
                   children: [
                     Text(
                       reservation.propertyTitle,
-                      style: const TextStyle(
+                      style: const AppTextStyles.style(
                         fontWeight: FontWeight.w800,
                         fontSize: 16,
                         color: AppColors.textDark,
@@ -742,7 +879,7 @@ class _ReservationCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       reservation.location,
-                      style: const TextStyle(
+                      style: const AppTextStyles.style(
                         color: AppColors.textGrey,
                         fontWeight: FontWeight.w600,
                       ),
@@ -767,7 +904,8 @@ class _ReservationCard extends StatelessWidget {
               if (reservation.requestedDate != null)
                 _InfoPill(
                   icon: Icons.schedule_rounded,
-                  label: 'Demandée le ${_dateLabel(reservation.requestedDate)!}',
+                  label:
+                      'Demandée le ${_dateLabel(reservation.requestedDate)!}',
                 ),
             ],
           ),
@@ -797,10 +935,11 @@ class _ReservationCard extends StatelessWidget {
             label: reservation.isVisit ? 'Date de visite' : 'Période',
             value: reservation.isVisit
                 ? (_dateLabel(reservation.visitDate, includeTime: true) ??
-                    'À confirmer')
+                      'À confirmer')
                 : _bookingLabel(reservation),
           ),
-          if (reservation.numberOfMonths != null && reservation.numberOfMonths! > 0)
+          if (reservation.numberOfMonths != null &&
+              reservation.numberOfMonths! > 0)
             _MetaRow(
               icon: Icons.timelapse_rounded,
               label: 'Durée',
@@ -833,6 +972,12 @@ class _ReservationCard extends StatelessWidget {
                     onPressed: onReject,
                     icon: const Icon(Icons.close_rounded, size: 18),
                     label: const Text('Refuser'),
+                  ),
+                if (onProposeTime != null)
+                  OutlinedButton.icon(
+                    onPressed: onProposeTime,
+                    icon: const Icon(Icons.schedule_send_rounded, size: 18),
+                    label: const Text('Proposer horaire'),
                   ),
                 if (onComplete != null)
                   OutlinedButton.icon(
@@ -870,11 +1015,11 @@ class _ReservationCard extends StatelessWidget {
 
   static Color _statusColor(String status) {
     return switch (status) {
-      'accepted' => const Color(0xFF16A34A),
-      'rejected' => const Color(0xFFDC2626),
-      'cancelled' => const Color(0xFF6B7280),
-      'completed' => const Color(0xFF2563EB),
-      _ => const Color(0xFFF59E0B),
+      'accepted' => AppColors.hexFF16A34A,
+      'rejected' => AppColors.hexFFDC2626,
+      'cancelled' => AppColors.hexFF6B7280,
+      'completed' => AppColors.hexFF2563EB,
+      _ => AppColors.hexFFF59E0B,
     };
   }
 
@@ -912,10 +1057,10 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const AppSpacingInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(20),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -925,15 +1070,15 @@ class _SummaryCard extends StatelessWidget {
             height: 34,
             width: 34,
             decoration: BoxDecoration(
-              color: data.color.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(12),
+              color: data.color.withValues(alpha: 0.12),
+              borderRadius: AppRadius.circular(12),
             ),
             child: Icon(data.icon, color: data.color, size: 18),
           ),
           const SizedBox(height: 12),
           Text(
             data.value,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 22,
               fontWeight: FontWeight.w900,
               color: AppColors.textDark,
@@ -942,7 +1087,7 @@ class _SummaryCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             data.title,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: AppColors.textGrey,
               fontWeight: FontWeight.w600,
             ),
@@ -967,7 +1112,7 @@ class _MetaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const AppSpacingInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -976,7 +1121,7 @@ class _MetaRow extends StatelessWidget {
             width: 30,
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: AppRadius.circular(10),
             ),
             child: Icon(icon, size: 16, color: AppColors.primary),
           ),
@@ -987,7 +1132,7 @@ class _MetaRow extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textGrey,
                     fontWeight: FontWeight.w700,
                     fontSize: 12.5,
@@ -996,7 +1141,7 @@ class _MetaRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: AppColors.textDark,
                     fontWeight: FontWeight.w700,
                     height: 1.35,
@@ -1012,10 +1157,7 @@ class _MetaRow extends StatelessWidget {
 }
 
 class _MessageBox extends StatelessWidget {
-  const _MessageBox({
-    required this.title,
-    required this.message,
-  });
+  const _MessageBox({required this.title, required this.message});
 
   final String title;
   final String message;
@@ -1024,18 +1166,18 @@ class _MessageBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(12),
+      margin: const AppSpacingInsets.only(top: 8),
+      padding: const AppSpacingInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF7F9FC),
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.hexFFF7F9FC,
+        borderRadius: AppRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
             ),
@@ -1043,7 +1185,7 @@ class _MessageBox extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             message,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: AppColors.textGrey,
               height: 1.45,
             ),
@@ -1055,10 +1197,7 @@ class _MessageBox extends StatelessWidget {
 }
 
 class _InfoPill extends StatelessWidget {
-  const _InfoPill({
-    required this.icon,
-    required this.label,
-  });
+  const _InfoPill({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
@@ -1066,10 +1205,10 @@ class _InfoPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1078,7 +1217,7 @@ class _InfoPill extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: AppColors.textDark,
               fontWeight: FontWeight.w700,
               fontSize: 12.5,
@@ -1098,11 +1237,11 @@ class _StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (status) {
-      'accepted' => const Color(0xFF16A34A),
-      'rejected' => const Color(0xFFDC2626),
-      'cancelled' => const Color(0xFF6B7280),
-      'completed' => const Color(0xFF2563EB),
-      _ => const Color(0xFFF59E0B),
+      'accepted' => AppColors.hexFF16A34A,
+      'rejected' => AppColors.hexFFDC2626,
+      'cancelled' => AppColors.hexFF6B7280,
+      'completed' => AppColors.hexFF2563EB,
+      _ => AppColors.hexFFF59E0B,
     };
 
     final label = switch (status) {
@@ -1114,14 +1253,14 @@ class _StatusBadge extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(999),
+        color: color.withValues(alpha: 0.12),
+        borderRadius: AppRadius.circular(999),
       ),
       child: Text(
         label,
-        style: TextStyle(color: color, fontWeight: FontWeight.w800),
+        style: AppTextStyles.style(color: color, fontWeight: FontWeight.w800),
       ),
     );
   }

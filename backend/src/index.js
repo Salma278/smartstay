@@ -1,5 +1,7 @@
 "use strict";
 
+const { validatePasswordOrThrow } = require("./utils/password-policy");
+
 module.exports = {
   async bootstrap({ strapi }) {
     try {
@@ -18,6 +20,8 @@ module.exports = {
         );
         return;
       }
+
+      const normalizedAdminPassword = validatePasswordOrThrow(adminPassword);
 
       const existingAdmin = await strapi.db
         .query("plugin::users-permissions.user")
@@ -49,7 +53,7 @@ module.exports = {
           role: authenticatedRole.id,
         };
         if (shouldResetPassword) {
-          updatePayload.password = adminPassword;
+          updatePayload.password = normalizedAdminPassword;
         }
 
         await strapi.plugins["users-permissions"].services.user.edit(existingAdmin.id, updatePayload);
@@ -66,7 +70,7 @@ module.exports = {
         await strapi.plugins["users-permissions"].services.user.add({
           username: "admin",
           email: adminEmail,
-          password: adminPassword,
+          password: normalizedAdminPassword,
           role: authenticatedRole.id,
           confirmed: true,
           blocked: false,

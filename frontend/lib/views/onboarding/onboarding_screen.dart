@@ -22,7 +22,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       title1: "Bienvenue sur",
       title2: "SmartStay",
       title1Color: AppColors.authGradientStart,
-      title2Color: Color(0xFFDC1616),
+      title2Color: AppColors.hexFFDC1616,
       subtitle:
           "Trouve ton logement étudiant rapidement et facilement en Tunisie.",
     ),
@@ -31,7 +31,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       title1: "Logements",
       title2: "Fiables",
       title1Color: AppColors.authGradientStart,
-      title2Color: Color(0xFFDC1616),
+      title2Color: AppColors.hexFFDC1616,
       subtitle: "Une expérience moderne, rapide et agréable.",
     ),
     _OnbItem(
@@ -39,7 +39,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       title1: "Contact",
       title2: "Facile",
       title1Color: AppColors.authGradientStart,
-      title2Color: Color(0xFFDC1616),
+      title2Color: AppColors.hexFFDC1616,
       subtitle: "Discute et réserve ton logement en quelques clics.",
     ),
   ];
@@ -85,7 +85,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
+                padding: const AppSpacingInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,
                 ),
@@ -99,7 +99,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         },
                         child: const Text(
                           "Passer",
-                          style: TextStyle(
+                          style: AppTextStyles.style(
                             fontWeight: FontWeight.w700,
                             color: AppColors.seed,
                           ),
@@ -129,14 +129,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   //creation automatiquement de list d'element et utilise une boucle automatique
                   return AnimatedContainer(
                     duration: const Duration(milliseconds: 250),
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    margin: const AppSpacingInsets.symmetric(horizontal: 4),
                     width: i == _index ? 20 : 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: AppRadius.circular(20),
                       color: i == _index
                           ? AppColors.seed
-                          : Colors.grey.shade300,
+                          : AppColors.grey.shade300,
                     ),
                   );
                 }),
@@ -144,7 +144,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               const SizedBox(height: 20),
               Padding(
                 //bouton principale
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const AppSpacingInsets.symmetric(horizontal: 20),
                 child: _OnboardingPrimaryButton(
                   text: _isLast ? "Commencer" : "Suivant",
                   icon: Icons.arrow_forward_rounded,
@@ -170,7 +170,7 @@ class _OnbPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 30),
+      padding: const AppSpacingInsets.symmetric(horizontal: 30),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -180,7 +180,7 @@ class _OnbPage extends StatelessWidget {
               "assets/logo.jpeg",
               height: 230,
               errorBuilder:
-                  (_, __, ___) => //si l'image n'existe pas
+                  (_, _, _) => //si l'image n'existe pas
                       const Icon(Icons.home_rounded, size: 100),
             )
           else
@@ -190,15 +190,18 @@ class _OnbPage extends StatelessWidget {
             //titre avec deux couleurs
             textAlign: TextAlign.center,
             text: TextSpan(
-              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+              style: const AppTextStyles.style(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+              ),
               children: [
                 TextSpan(
                   text: "${item.title1} ",
-                  style: TextStyle(color: item.title1Color),
+                  style: AppTextStyles.style(color: item.title1Color),
                 ),
                 TextSpan(
                   text: item.title2,
-                  style: TextStyle(color: item.title2Color),
+                  style: AppTextStyles.style(color: item.title2Color),
                 ),
               ],
             ),
@@ -208,7 +211,10 @@ class _OnbPage extends StatelessWidget {
             //sous-titre
             item.subtitle,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, color: Colors.black54),
+            style: const AppTextStyles.style(
+              fontSize: 15,
+              color: AppColors.black54,
+            ),
           ),
         ],
       ),
@@ -255,33 +261,31 @@ class _OnboardingPrimaryButton extends StatelessWidget {
       height: 54,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(40),
+          borderRadius: AppRadius.circular(40),
           gradient: AppDecoration.authButtonGradient,
           boxShadow: AppDecoration.authButtonShadow,
         ),
         child: ElevatedButton(
           onPressed: onPressed,
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(40),
-            ),
+            backgroundColor: AppColors.transparent,
+            shadowColor: AppColors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: AppRadius.circular(40)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
                 text,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: Colors.white,
+                  color: AppColors.white,
                   fontFamily: 'Inter',
                 ),
               ),
               const SizedBox(width: 10),
-              Icon(icon, color: Colors.white, size: 20),
+              Icon(icon, color: AppColors.white, size: 20),
             ],
           ),
         ),

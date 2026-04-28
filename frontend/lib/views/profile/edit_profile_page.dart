@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/core/utils/image_picker_service.dart';
-import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
 import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
 
 import '../../core/constants/app_color.dart';
@@ -30,7 +31,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
   late final TextEditingController preferredLocationController;
   late final TextEditingController roommatePreferenceController;
   late final TextEditingController bioController;
-  final ApiAccountRepository _profileRepository = ApiAccountRepository();
+  final _updateMyProfileUseCase =
+      InjectionContainer.I.profile.updateMyProfileUseCase;
+  final _uploadProfilePhotoUseCase =
+      InjectionContainer.I.profile.uploadProfilePhotoUseCase;
 
   bool _isSaving = false;
   bool _isUploadingPhoto = false;
@@ -86,7 +90,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     int maxLines = 1,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const AppSpacingInsets.only(bottom: 12),
       child: AppTextField(
         controller: controller,
         hint: hint,
@@ -109,7 +113,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         return;
       }
 
-      final updated = await _profileRepository.uploadProfilePhoto(
+      final updated = await _uploadProfilePhotoUseCase(
         bytes: pickedImage.bytes,
         fileName: pickedImage.fileName,
         mimeType: pickedImage.mimeType,
@@ -122,6 +126,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
       _showMessage('Photo de profil mise a jour');
     } catch (error) {
       if (!mounted) return;
+      if (AuthFlow.isSessionExpiredError(error)) {
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
       _showMessage(error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
@@ -159,7 +170,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     setState(() => _isSaving = true);
 
     try {
-      await _profileRepository.updateMyProfile(
+      await _updateMyProfileUseCase(
         displayName: nameController.text,
         email: email,
         username: usernameController.text,
@@ -177,6 +188,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
+      if (AuthFlow.isSessionExpiredError(error)) {
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
       _showMessage(error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) {
@@ -186,9 +204,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -202,7 +220,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             _buildTopBar(context),
             const SizedBox(height: 20),
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18),
+              padding: AppSpacingInsets.symmetric(horizontal: 18),
               child: SectionTitle(
                 title: 'Edit your profile',
                 subtitle: widget.profile.isOwner
@@ -214,7 +232,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
             Expanded(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
                     SectionCard(
@@ -281,10 +299,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
                           ),
                           if (!kIsWeb)
                             const Padding(
-                              padding: EdgeInsets.only(top: 6),
+                              padding: AppSpacingInsets.only(top: 6),
                               child: Text(
                                 'Le changement de photo est actuellement activé sur la version web.',
-                                style: TextStyle(
+                                style: AppTextStyles.style(
                                   color: AppColors.textGrey,
                                   fontSize: 12.5,
                                 ),
@@ -312,12 +330,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget _buildAvatarEditor() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(22),
+        color: AppColors.primary.withValues(alpha: 0.05),
+        borderRadius: AppRadius.circular(22),
         border: Border.all(
-          color: AppColors.primary.withOpacity(0.18),
+          color: AppColors.primary.withValues(alpha: 0.18),
           width: 1.4,
         ),
       ),
@@ -325,7 +343,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         children: [
           const Text(
             'Photo de profil',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 16,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -337,7 +355,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 ? 'Ajoute une photo visible dans ton profil et dans Strapi.'
                 : 'Ajoute le logo ou la photo principale de ton compte owner.',
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: AppColors.textGrey,
               fontWeight: FontWeight.w500,
             ),
@@ -349,22 +367,23 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 height: 116,
                 width: 116,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(34),
+                  borderRadius: AppRadius.circular(34),
                   boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
+                    AppShadows.custom(
+                      color: AppColors.black.withValues(alpha: 0.08),
                       blurRadius: 14,
                       offset: const Offset(0, 6),
                     ),
                   ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(34),
-                  child: _currentAvatarUrl != null && _currentAvatarUrl!.isNotEmpty
+                  borderRadius: AppRadius.circular(34),
+                  child:
+                      _currentAvatarUrl != null && _currentAvatarUrl!.isNotEmpty
                       ? Image.network(
                           _currentAvatarUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildAvatarFallback(),
+                          errorBuilder: (_, _, _) => _buildAvatarFallback(),
                         )
                       : _buildAvatarFallback(),
                 ),
@@ -401,31 +420,33 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   _isUploadingPhoto
                       ? Icons.sync_rounded
                       : Icons.add_a_photo_rounded,
-                  color: Colors.white,
+                  color: AppColors.white,
                 ),
                 label: Text(
-                  _isUploadingPhoto ? 'Upload en cours...' : 'Ajouter ou changer la photo',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  _isUploadingPhoto
+                      ? 'Upload en cours...'
+                      : 'Ajouter ou changer la photo',
+                  style: const AppTextStyles.style(
+                    color: AppColors.white,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const AppSpacingInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: AppRadius.circular(16),
                   ),
                 ),
               ),
             ),
           if (!kIsWeb)
             const Padding(
-              padding: EdgeInsets.only(top: 6),
+              padding: AppSpacingInsets.only(top: 6),
               child: Text(
                 'Le changement de photo est activé sur la version web.',
-                style: TextStyle(
+                style: AppTextStyles.style(
                   color: AppColors.textGrey,
                   fontSize: 12.5,
                 ),
@@ -438,12 +459,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
@@ -457,7 +478,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
           const Spacer(),
           const Text(
             'Edit Profile',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -484,10 +505,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -499,7 +520,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Widget _buildAvatarFallback() {
     return Container(
-      color: AppColors.primary.withOpacity(0.08),
+      color: AppColors.primary.withValues(alpha: 0.08),
       child: const Icon(
         Icons.person_rounded,
         color: AppColors.primary,

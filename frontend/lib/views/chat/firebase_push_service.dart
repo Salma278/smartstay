@@ -2,13 +2,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:smartstay/views/chat/api_notification_repository.dart';
+import 'package:smartstay/core/di/injection_container.dart';
 
 class FirebasePushService {
-  FirebasePushService({ApiNotificationRepository? repository})
-      : _repository = repository ?? ApiNotificationRepository();
+  FirebasePushService();
 
-  final ApiNotificationRepository _repository;
+  final _registerTokenUseCase = InjectionContainer.I.notification.registerTokenUseCase;
+  final _unregisterTokenUseCase =
+      InjectionContainer.I.notification.unregisterTokenUseCase;
 
   bool _initialized = false;
   String? _lastToken;
@@ -25,7 +26,8 @@ class FirebasePushService {
       provisional: false,
     );
 
-    final authorized = settings.authorizationStatus == AuthorizationStatus.authorized ||
+    final authorized =
+        settings.authorizationStatus == AuthorizationStatus.authorized ||
         settings.authorizationStatus == AuthorizationStatus.provisional;
     if (!authorized) {
       return;
@@ -39,7 +41,7 @@ class FirebasePushService {
       );
       if (token != null && token.trim().isNotEmpty) {
         _lastToken = token.trim();
-        await _repository.registerDeviceToken(_lastToken!);
+        await _registerTokenUseCase(_lastToken!);
       }
     } catch (_) {}
 
@@ -48,7 +50,7 @@ class FirebasePushService {
       if (cleaned.isEmpty) return;
       _lastToken = cleaned;
       try {
-        await _repository.registerDeviceToken(cleaned);
+        await _registerTokenUseCase(cleaned);
       } catch (_) {}
     });
 
@@ -59,7 +61,7 @@ class FirebasePushService {
     final token = _lastToken;
     if (token == null || token.isEmpty) return;
     try {
-      await _repository.unregisterDeviceToken(token);
+      await _unregisterTokenUseCase(token);
     } catch (_) {}
   }
 
@@ -67,6 +69,7 @@ class FirebasePushService {
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       final ctx = navKey.currentContext;
       if (ctx == null) return;
+      if (!ctx.mounted) return;
 
       final title = message.notification?.title?.trim().isNotEmpty == true
           ? message.notification!.title!.trim()
@@ -75,10 +78,9 @@ class FirebasePushService {
           ? message.notification!.body!.trim()
           : 'Nouveau message';
 
-      ScaffoldMessenger.of(ctx).showSnackBar(
-        SnackBar(content: Text('$title: $body')),
-      );
+      ScaffoldMessenger.of(
+        ctx,
+      ).showSnackBar(SnackBar(content: Text('$title: $body')));
     });
   }
 }
-

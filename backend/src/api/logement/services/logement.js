@@ -20,6 +20,14 @@ const OWNER_DELETE_REASONS = [
   "recreate_listing",
   "other",
 ];
+const OWNER_UPDATE_ALLOWED_FIELDS = [
+  "title",
+  "city",
+  "location",
+  "price",
+  "details",
+  "description",
+];
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   const toRad = (value) => (value * Math.PI) / 180;
@@ -347,6 +355,65 @@ const normalizeDeleteReasonPayload = (payload = {}) => {
   };
 };
 
+const normalizeUpdatePayload = (payload = {}) => {
+  const normalized = {};
+
+  for (const field of OWNER_UPDATE_ALLOWED_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(payload, field)) {
+      continue;
+    }
+
+    if (field === "price") {
+      const rawPrice = payload[field];
+      if (rawPrice === null || rawPrice === undefined || rawPrice === "") {
+        throw new Error("Le prix est obligatoire");
+      }
+      const parsed = Number(rawPrice);
+      if (Number.isNaN(parsed) || parsed <= 0) {
+        throw new Error("Prix invalide");
+      }
+      normalized.price = parsed;
+      continue;
+    }
+
+    const value = String(payload[field] ?? "").trim();
+    if (field === "title" || field === "city") {
+      if (!value) {
+        throw new Error(
+          field === "title" ? "Le titre est obligatoire" : "La ville est obligatoire"
+        );
+      }
+    }
+    if (field === "details") {
+      if (!["studio", "appartement", "colocation"].includes(value.toLowerCase())) {
+        throw new Error("Type de logement invalide");
+      }
+      normalized.details = value.toLowerCase();
+      continue;
+    }
+    normalized[field] = value;
+  }
+
+  return normalized;
+};
+
+const normalizeImagesBase64Payload = (payload = {}) => {
+  const rawImages = Array.isArray(payload?.imagesBase64) ? payload.imagesBase64 : [];
+  const normalized = [];
+
+  for (const image of rawImages) {
+    const imageBase64 = String(image?.imageBase64 || "").trim();
+    if (!imageBase64) continue;
+    normalized.push({
+      fileName: String(image?.fileName || "logement.png").trim() || "logement.png",
+      mimeType: String(image?.mimeType || "image/png").trim() || "image/png",
+      imageBase64,
+    });
+  }
+
+  return normalized;
+};
+
 const hasActiveReservations = async (logementId) => {
   const today = new Date().toISOString().slice(0, 10);
   const activeCount = await strapi.db.query(RESERVATION_ENTITY).count({
@@ -360,7 +427,7 @@ const hasActiveReservations = async (logementId) => {
   return Number(activeCount || 0) > 0;
 };
 
-const listDeleteReviewers = async (zone) => {
+const listLogementReviewers = async (zone) => {
   const normalizedZone = String(zone || "")
     .trim()
     .toLowerCase();
@@ -390,7 +457,7 @@ const listDeleteReviewers = async (zone) => {
 };
 
 const notifyDeleteReviewers = async ({ logement, request }) => {
-  const reviewerIds = await listDeleteReviewers(request.zone || logement.zone);
+  const reviewerIds = await listLogementReviewers(request.zone || logement.zone);
   if (!reviewerIds.length) return;
 
   for (const userId of reviewerIds) {
@@ -407,6 +474,89 @@ const notifyDeleteReviewers = async ({ logement, request }) => {
       },
     });
   }
+};
+
+const notifyUpdateReviewers = async ({ logement, request }) => {
+  const reviewerIds = await listLogementReviewers(request.zone || logement.zone);
+  if (!reviewerIds.length) return;
+
+  for (const userId of reviewerIds) {
+    await strapi.entityService.create(NOTIFICATION_ENTITY, {
+      data: {
+        user: userId,
+        title: "Nouvelle demande de modification",
+        message: `Demande de modification pour "${logement.title || "Logement"}" en attente de validation.`,
+        type: "system",
+        priority: "high",
+        dataRefId: Number(request.id),
+        dataRefType: "logement_update_request",
+        isRead: false,
+      },
+    });
+  }
+};
+
+const uploadImagesForUpdateRequest = async ({
+  requestId,
+  files = null,
+  imagesBase64 = [],
+}) => {
+  const imageInput = getImageInputFromFiles(files);
+  const imageFiles = normalizeFiles(imageInput);
+
+  const uploadedFromFiles = imageFiles.length
+    ? await strapi.plugin("upload").service("upload").upload({
+        data: {
+          refId: Number(requestId),
+          ref: LOGEMENT_UPDATE_ENTITY,
+          field: "newImage",
+        },
+        files: imageFiles,
+      })
+    : [];
+
+  const uploadedFromBase64 = [];
+  const normalizedBase64 = normalizeImagesBase64Payload({ imagesBase64 });
+  for (const image of normalizedBase64) {
+    const cleanedBase64 = image.imageBase64.replace(/^data:[^;]+;base64,/, "");
+    const buffer = Buffer.from(cleanedBase64, "base64");
+    if (!buffer.length) continue;
+
+    const fileId = await createLocalMediaFromBase64({
+      buffer,
+      fileName: image.fileName,
+      mimeType: image.mimeType,
+    });
+
+    const fileRecord = await strapi.db.connection("files").where({ id: Number(fileId) }).first();
+    const fileUrl = String(fileRecord?.url || "").trim();
+    if (!fileUrl) continue;
+
+    uploadedFromBase64.push({
+      id: Number(fileId),
+      url: fileUrl,
+    });
+  }
+
+  const normalizedFromFiles = (Array.isArray(uploadedFromFiles) ? uploadedFromFiles : [])
+    .map((entry) => {
+      const id = Number(entry?.id || 0);
+      const url = String(entry?.url || "").trim();
+      if (id <= 0 || !url) return null;
+      return { id, url };
+    })
+    .filter((entry) => entry !== null);
+
+  const normalizedFromBase64 = uploadedFromBase64
+    .map((entry) => {
+      const id = Number(entry?.id || 0);
+      const url = String(entry?.url || "").trim();
+      if (id <= 0 || !url) return null;
+      return { id, url };
+    })
+    .filter((entry) => entry !== null);
+
+  return [...normalizedFromFiles, ...normalizedFromBase64];
 };
 
 module.exports = {
@@ -898,32 +1048,92 @@ module.exports = {
   },
 
   async update(userId, logementId, data, files = null) {
-    const { logement } = await getLogementOwnedByUser(userId, logementId);
+    return await this.requestUpdate(userId, logementId, data, files);
+  },
 
-    await enrichLocationCoordinates(data);
-    enrichZoneFromLocation(data);
+  async requestUpdate(userId, logementId, payload = {}, files = null) {
+    const { owner, logement } = await getLogementOwnedByUser(userId, logementId);
+    const normalizedZone =
+      String(logement?.zone || owner?.owner_zone || "")
+        .trim()
+        .toLowerCase() || null;
+    if (!normalizedZone) {
+      throw new Error("Zone du logement introuvable");
+    }
 
-    await strapi.entityService.update(
-      "api::logement.logement",
-      Number(logementId),
-      {
-        data: {
-          ...data,
-          moderationStatus: "pending",
-          adminComment:
-            logement.moderationStatus === "rejected"
-              ? logement.adminComment || null
-              : null,
-        },
-      }
-    );
-
-    await uploadImagesForLogement(Number(logementId), files);
-
-    return await strapi.db.query("api::logement.logement").findOne({
-      where: { id: Number(logementId) },
-      populate: LOGEMENT_POPULATE,
+    const pendingRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
+      where: {
+        logement: Number(logementId),
+        status: "pending",
+        type: { $in: ["delete", "update"] },
+      },
+      select: ["id", "type", "status"],
     });
+    if (pendingRequest) {
+      throw new Error("Une demande est deja en attente pour ce logement");
+    }
+
+    const imagesBase64 = normalizeImagesBase64Payload(payload);
+    if (Object.prototype.hasOwnProperty.call(payload, "imagesBase64")) {
+      delete payload.imagesBase64;
+    }
+
+    const changes = normalizeUpdatePayload(payload);
+    const hasImage =
+      normalizeFiles(getImageInputFromFiles(files)).length > 0 || imagesBase64.length > 0;
+    if (!Object.keys(changes).length && !hasImage) {
+      throw new Error("Aucune modification detectee");
+    }
+
+    const createdRequest = await strapi.entityService.create(LOGEMENT_UPDATE_ENTITY, {
+      data: {
+        logement: Number(logementId),
+        owner: Number(owner.id),
+        zone: normalizedZone,
+        type: "update",
+        changes,
+        status: "pending",
+      },
+      populate: ["logement", "owner"],
+    });
+
+    let nextChanges = { ...changes };
+    const uploadedImages = await uploadImagesForUpdateRequest({
+      requestId: createdRequest.id,
+      files,
+      imagesBase64,
+    });
+    if (uploadedImages.length) {
+      nextChanges = {
+        ...nextChanges,
+        imageUrl: String(uploadedImages[0].url),
+        imageUrls: uploadedImages.map((item) => String(item.url)),
+        newImageIds: uploadedImages
+          .map((item) => Number(item.id))
+          .filter((id) => id > 0),
+      };
+      await strapi.entityService.update(LOGEMENT_UPDATE_ENTITY, Number(createdRequest.id), {
+        data: {
+          changes: nextChanges,
+        },
+      });
+    }
+
+    await notifyUpdateReviewers({
+      logement,
+      request: {
+        ...createdRequest,
+        changes: nextChanges,
+      },
+    });
+
+    return {
+      id: createdRequest.id,
+      mode: "review_required",
+      status: "pending",
+      logementId: Number(logementId),
+      changes: nextChanges,
+    };
   },
 
   async addImages(userId, logementId, files = null) {
@@ -974,14 +1184,14 @@ module.exports = {
     const pendingRequest = await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findOne({
       where: {
         logement: Number(logementId),
-        type: "delete",
         status: "pending",
+        type: { $in: ["delete", "update"] },
       },
-      select: ["id", "status"],
+      select: ["id", "status", "type"],
     });
 
     if (pendingRequest) {
-      throw new Error("Une demande de suppression est deja en attente pour ce logement");
+      throw new Error("Une demande est deja en attente pour ce logement");
     }
 
     const activeReservationExists = await hasActiveReservations(logementId);
@@ -1044,10 +1254,51 @@ module.exports = {
   async getMyLogements(userId) {
     const owner = await getOwnerByUser(userId);
 
-    return await strapi.db.query("api::logement.logement").findMany({
+    const logements = await strapi.db.query("api::logement.logement").findMany({
       where: { owner: owner.id },
       populate: LOGEMENT_POPULATE,
       orderBy: { createdAt: "desc" },
+    });
+
+    const logementIds = logements.map((item) => Number(item.id)).filter((id) => id > 0);
+    const pendingRequests = logementIds.length
+      ? await strapi.db.query(LOGEMENT_UPDATE_ENTITY).findMany({
+          where: {
+            logement: { $in: logementIds },
+            status: "pending",
+            type: { $in: ["delete", "update"] },
+          },
+          select: ["id", "type", "status", "createdAt"],
+          populate: {
+            logement: {
+              select: ["id"],
+            },
+          },
+          limit: 500,
+        })
+      : [];
+
+    const pendingByLogement = new Map();
+    for (const request of pendingRequests) {
+      const id = Number(request?.logement?.id || request?.logement || 0);
+      if (!id) continue;
+      pendingByLogement.set(id, {
+        requestId: Number(request.id),
+        type: String(request.type || ""),
+        status: String(request.status || "pending"),
+        createdAt: request.createdAt || null,
+      });
+    }
+
+    return logements.map((item) => {
+      const pending = pendingByLogement.get(Number(item.id));
+      return {
+        ...item,
+        hasPendingUpdate: pending?.type === "update" && pending?.status === "pending",
+        hasPendingDelete: pending?.type === "delete" && pending?.status === "pending",
+        ownerUpdateStatus: pending?.status ?? null,
+        ownerUpdateType: pending?.type ?? null,
+      };
     });
   },
 

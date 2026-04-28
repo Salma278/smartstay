@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:smartstay/core/constants/app_color.dart';
+import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/error_formatter.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/views/chat/api_chat_repository.dart';
+import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/views/chat/message_page.dart';
-import 'package:smartstay/views/home/api_property_repository.dart';
 import 'package:smartstay/views/home/property.dart';
-import 'package:smartstay/views/reservations/api_reservation_repository.dart';
 import 'package:smartstay/widgets/cards/facility_chip.dart';
 import 'package:smartstay/widgets/cards/property_ui_constants.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -23,7 +21,8 @@ class DetailsPage extends StatefulWidget {
 }
 
 class _DetailsPageState extends State<DetailsPage> {
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
+  final _getSavedSessionUseCase =
+      InjectionContainer.I.auth.getSavedSessionUseCase;
   late double _displayRating;
   bool _isOwnerSession = false;
 
@@ -35,7 +34,7 @@ class _DetailsPageState extends State<DetailsPage> {
   }
 
   Future<void> _loadSession() async {
-    final session = await _authRepository.getSavedSession();
+    final session = await _getSavedSessionUseCase();
     if (!mounted) return;
     setState(() {
       _isOwnerSession = session?.isOwner == true;
@@ -43,21 +42,29 @@ class _DetailsPageState extends State<DetailsPage> {
   }
 
   Future<void> _openConversation(BuildContext context) async {
+    final allowed = await AuthFlow.ensureAuthenticated(
+      context,
+      requestedRoute: '/NavigatorScreen',
+    );
+    if (!allowed) return;
+    if (!context.mounted) return;
+
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final messageController = TextEditingController();
-    final chatRepository = ApiChatRepository();
+    final createOrGetConversationUseCase =
+        InjectionContainer.I.chat.createOrGetConversationUseCase;
 
     final initialMessage = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetContext) {
         return Padding(
-          padding: EdgeInsets.fromLTRB(
+          padding: AppSpacingInsets.fromLTRB(
             20,
             20,
             20,
@@ -73,15 +80,15 @@ class _DetailsPageState extends State<DetailsPage> {
               const SizedBox(height: 16),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(18),
+                padding: const AppSpacingInsets.all(18),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFFE9F0FF), Color(0xFFF8FBFF)],
+                    colors: [AppColors.hexFFE9F0FF, AppColors.hexFFF8FBFF],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: const Color(0xFFDDE7FF)),
+                  borderRadius: AppRadius.circular(24),
+                  border: Border.all(color: AppColors.hexFFDDE7FF),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,8 +99,8 @@ class _DetailsPageState extends State<DetailsPage> {
                           height: 52,
                           width: 52,
                           decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
+                            color: AppColors.white,
+                            borderRadius: AppRadius.circular(16),
                           ),
                           child: const Icon(
                             Icons.mark_chat_unread_rounded,
@@ -107,7 +114,7 @@ class _DetailsPageState extends State<DetailsPage> {
                             children: [
                               const Text(
                                 'Demande de contact',
-                                style: TextStyle(
+                                style: AppTextStyles.style(
                                   fontSize: 20,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -117,7 +124,7 @@ class _DetailsPageState extends State<DetailsPage> {
                                 widget.property.nom,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: const AppTextStyles.style(
                                   color: PropertyUiConstants.textGrey,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -130,7 +137,7 @@ class _DetailsPageState extends State<DetailsPage> {
                     const SizedBox(height: 14),
                     const Text(
                       'Le propriétaire recevra ton invitation, pourra consulter ton profil, puis accepter ou refuser avant l’ouverture du chat.',
-                      style: TextStyle(height: 1.6),
+                      style: AppTextStyles.style(height: 1.6),
                     ),
                     const SizedBox(height: 12),
                     Wrap(
@@ -157,14 +164,14 @@ class _DetailsPageState extends State<DetailsPage> {
                   hintText:
                       'Présente-toi, explique ton besoin et propose éventuellement une visite...',
                   filled: true,
-                  fillColor: const Color(0xFFF9FBFF),
+                  fillColor: AppColors.hexFFF9FBFF,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: const BorderSide(color: Color(0xFFE1E8F7)),
+                    borderRadius: AppRadius.circular(16),
+                    borderSide: const BorderSide(color: AppColors.hexFFE1E8F7),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: const BorderSide(color: Color(0xFFE1E8F7)),
+                    borderRadius: AppRadius.circular(16),
+                    borderSide: const BorderSide(color: AppColors.hexFFE1E8F7),
                   ),
                 ),
               ),
@@ -174,23 +181,32 @@ class _DetailsPageState extends State<DetailsPage> {
                 height: 54,
                 child: ElevatedButton(
                   onPressed: () {
-                    Navigator.of(sheetContext).pop(messageController.text.trim());
+                    Navigator.of(
+                      sheetContext,
+                    ).pop(messageController.text.trim());
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: PropertyUiConstants.primaryColor,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: AppRadius.circular(18),
                     ),
                   ),
                   child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                      Icon(
+                        Icons.send_rounded,
+                        color: AppColors.white,
+                        size: 18,
+                      ),
                       SizedBox(width: 8),
                       Text(
                         'Envoyer la demande',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                        style: AppTextStyles.style(
+                          color: AppColors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ],
                   ),
@@ -208,7 +224,7 @@ class _DetailsPageState extends State<DetailsPage> {
     }
 
     try {
-      final conversation = await chatRepository.createOrGetConversation(
+      final conversation = await createOrGetConversationUseCase(
         logementId: widget.property.logementId,
         initialMessage: initialMessage,
       );
@@ -217,7 +233,9 @@ class _DetailsPageState extends State<DetailsPage> {
       if (conversation.isPending) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text('Demande envoyée. Le propriétaire doit maintenant répondre.'),
+            content: Text(
+              'Demande envoyée. Le propriétaire doit maintenant répondre.',
+            ),
           ),
         );
       }
@@ -228,10 +246,15 @@ class _DetailsPageState extends State<DetailsPage> {
       );
     } catch (error) {
       if (!context.mounted) return;
+      if (AuthFlow.isSessionExpiredError(error)) {
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(ErrorFormatter.message(error)),
-        ),
+        SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     }
   }
@@ -241,7 +264,9 @@ class _DetailsPageState extends State<DetailsPage> {
     final property = widget.property;
     final gallery = property.imageUrls.isNotEmpty
         ? property.imageUrls
-        : (property.imageUrl.isNotEmpty ? [property.imageUrl] : const <String>[]);
+        : (property.imageUrl.isNotEmpty
+              ? [property.imageUrl]
+              : const <String>[]);
 
     return Scaffold(
       backgroundColor: PropertyUiConstants.bgColor,
@@ -250,14 +275,14 @@ class _DetailsPageState extends State<DetailsPage> {
           SliverAppBar(
             expandedHeight: 320,
             pinned: true,
-            backgroundColor: Colors.white,
+            backgroundColor: AppColors.white,
             leading: Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const AppSpacingInsets.all(8),
               child: Material(
-                color: Colors.white.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(14),
+                color: AppColors.white.withValues(alpha: 0.92),
+                borderRadius: AppRadius.circular(14),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: AppRadius.circular(14),
                   onTap: () => Navigator.pop(context),
                   child: const Icon(
                     Icons.arrow_back_ios_new_rounded,
@@ -273,7 +298,7 @@ class _DetailsPageState extends State<DetailsPage> {
           ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 20, 18, 30),
+              padding: const AppSpacingInsets.fromLTRB(18, 20, 18, 30),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -286,7 +311,7 @@ class _DetailsPageState extends State<DetailsPage> {
                           children: [
                             Text(
                               property.nom,
-                              style: const TextStyle(
+                              style: const AppTextStyles.style(
                                 fontSize: 26,
                                 fontWeight: FontWeight.w800,
                                 color: PropertyUiConstants.textDark,
@@ -305,7 +330,7 @@ class _DetailsPageState extends State<DetailsPage> {
                                 Expanded(
                                   child: Text(
                                     property.lieu,
-                                    style: const TextStyle(
+                                    style: const AppTextStyles.style(
                                       fontWeight: FontWeight.w600,
                                       color: PropertyUiConstants.textGrey,
                                     ),
@@ -316,7 +341,7 @@ class _DetailsPageState extends State<DetailsPage> {
                             const SizedBox(height: 8),
                             Text(
                               property.distance,
-                              style: const TextStyle(
+                              style: const AppTextStyles.style(
                                 fontWeight: FontWeight.w600,
                                 color: PropertyUiConstants.textGrey,
                               ),
@@ -325,27 +350,27 @@ class _DetailsPageState extends State<DetailsPage> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(
+                        padding: const AppSpacingInsets.symmetric(
                           horizontal: 12,
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF1F4FF),
-                          borderRadius: BorderRadius.circular(16),
+                          color: AppColors.hexFFF1F4FF,
+                          borderRadius: AppRadius.circular(16),
                         ),
                         child: Row(
                           children: [
                             const Icon(
                               Icons.star_rounded,
                               size: 18,
-                              color: Color(0xFFFFB800),
+                              color: AppColors.hexFFFFB800,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               _displayRating > 0
                                   ? _displayRating.toStringAsFixed(1)
                                   : 'Nouveau',
-                              style: const TextStyle(
+                              style: const AppTextStyles.style(
                                 fontWeight: FontWeight.w800,
                                 color: PropertyUiConstants.textDark,
                               ),
@@ -377,7 +402,7 @@ class _DetailsPageState extends State<DetailsPage> {
                   const SizedBox(height: 24),
                   const Text(
                     'Description',
-                    style: TextStyle(
+                    style: AppTextStyles.style(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: PropertyUiConstants.textDark,
@@ -386,7 +411,7 @@ class _DetailsPageState extends State<DetailsPage> {
                   const SizedBox(height: 10),
                   Text(
                     property.description,
-                    style: const TextStyle(
+                    style: const AppTextStyles.style(
                       fontSize: 14,
                       height: 1.7,
                       color: PropertyUiConstants.textGrey,
@@ -397,7 +422,7 @@ class _DetailsPageState extends State<DetailsPage> {
                     const SizedBox(height: 24),
                     const Text(
                       'Equipements',
-                      style: TextStyle(
+                      style: AppTextStyles.style(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: PropertyUiConstants.textDark,
@@ -416,7 +441,7 @@ class _DetailsPageState extends State<DetailsPage> {
                     const SizedBox(height: 24),
                     const Text(
                       'Regles',
-                      style: TextStyle(
+                      style: AppTextStyles.style(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: PropertyUiConstants.textDark,
@@ -425,12 +450,12 @@ class _DetailsPageState extends State<DetailsPage> {
                     const SizedBox(height: 12),
                     ...property.rules.map(
                       (rule) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
+                        padding: const AppSpacingInsets.only(bottom: 8),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Padding(
-                              padding: EdgeInsets.only(top: 3),
+                              padding: AppSpacingInsets.only(top: 3),
                               child: Icon(
                                 Icons.check_circle_rounded,
                                 size: 16,
@@ -441,7 +466,7 @@ class _DetailsPageState extends State<DetailsPage> {
                             Expanded(
                               child: Text(
                                 rule,
-                                style: const TextStyle(
+                                style: const AppTextStyles.style(
                                   color: PropertyUiConstants.textGrey,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -454,7 +479,8 @@ class _DetailsPageState extends State<DetailsPage> {
                   ],
                   const SizedBox(height: 24),
                   _AvailabilityCard(property: property),
-                  if (property.latitude != null && property.longitude != null) ...[
+                  if (property.latitude != null &&
+                      property.longitude != null) ...[
                     const SizedBox(height: 18),
                     _PropertyLocationMapCard(property: property),
                   ],
@@ -477,10 +503,17 @@ class _DetailsPageState extends State<DetailsPage> {
                       property: property,
                       onContact: () => _openConversation(context),
                       onReserve: () async {
+                        final allowed = await AuthFlow.ensureAuthenticated(
+                          context,
+                          requestedRoute: '/NavigatorScreen',
+                        );
+                        if (!allowed) return;
+                        if (!context.mounted) return;
+
                         final created = await showModalBottomSheet<bool>(
                           context: context,
                           isScrollControlled: true,
-                          backgroundColor: Colors.white,
+                          backgroundColor: AppColors.white,
                           shape: const RoundedRectangleBorder(
                             borderRadius: BorderRadius.vertical(
                               top: Radius.circular(28),
@@ -518,7 +551,7 @@ class _AvailabilityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isAvailableNow = property.availableNow;
     final accent = isAvailableNow
-        ? const Color(0xFF16A34A)
+        ? AppColors.hexFF16A34A
         : PropertyUiConstants.primaryColor;
     final title = isAvailableNow
         ? 'Disponible maintenant'
@@ -532,10 +565,10 @@ class _AvailabilityCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(22),
         border: Border.all(color: AppColors.border),
       ),
       child: Row(
@@ -545,8 +578,8 @@ class _AvailabilityCard extends StatelessWidget {
             height: 44,
             width: 44,
             decoration: BoxDecoration(
-              color: accent.withOpacity(0.10),
-              borderRadius: BorderRadius.circular(14),
+              color: accent.withValues(alpha: 0.10),
+              borderRadius: AppRadius.circular(14),
             ),
             child: Icon(
               isAvailableNow
@@ -562,7 +595,7 @@ class _AvailabilityCard extends StatelessWidget {
               children: [
                 const Text(
                   'Disponibilité',
-                  style: TextStyle(
+                  style: AppTextStyles.style(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
                     color: PropertyUiConstants.textDark,
@@ -571,7 +604,7 @@ class _AvailabilityCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   title,
-                  style: TextStyle(
+                  style: AppTextStyles.style(
                     color: accent,
                     fontWeight: FontWeight.w800,
                   ),
@@ -579,7 +612,7 @@ class _AvailabilityCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   subtitle,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: PropertyUiConstants.textGrey,
                     fontWeight: FontWeight.w600,
                     height: 1.45,
@@ -642,13 +675,13 @@ class _PropertyLocationMapCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(22),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -659,7 +692,7 @@ class _PropertyLocationMapCard extends StatelessWidget {
         children: [
           const Text(
             'Localisation',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: PropertyUiConstants.textDark,
@@ -668,14 +701,14 @@ class _PropertyLocationMapCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             (property.address ?? property.lieu).trim(),
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: PropertyUiConstants.textGrey,
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 14),
           ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: AppRadius.circular(18),
             child: SizedBox(
               height: 220,
               child: FlutterMap(
@@ -683,14 +716,16 @@ class _PropertyLocationMapCard extends StatelessWidget {
                   initialCenter: point,
                   initialZoom: 13,
                   interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.drag |
+                    flags:
+                        InteractiveFlag.drag |
                         InteractiveFlag.pinchZoom |
                         InteractiveFlag.doubleTapZoom,
                   ),
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                     userAgentPackageName: 'com.example.smartstay',
                   ),
                   MarkerLayer(
@@ -703,16 +738,17 @@ class _PropertyLocationMapCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(
+                              padding: const AppSpacingInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 7,
                               ),
                               decoration: BoxDecoration(
                                 color: PropertyUiConstants.primaryColor,
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: AppRadius.circular(999),
                                 boxShadow: [
-                                  BoxShadow(
-                                    color: PropertyUiConstants.primaryColor.withOpacity(0.26),
+                                  AppShadows.custom(
+                                    color: PropertyUiConstants.primaryColor
+                                        .withValues(alpha: 0.26),
                                     blurRadius: 12,
                                     offset: const Offset(0, 6),
                                   ),
@@ -720,8 +756,8 @@ class _PropertyLocationMapCard extends StatelessWidget {
                               ),
                               child: Text(
                                 '${property.prix} dt',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: const AppTextStyles.style(
+                                  color: AppColors.white,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12.5,
                                 ),
@@ -758,9 +794,9 @@ class _PropertyLocationMapCard extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: () => _openExternalMap(context),
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFDCE4F7)),
+                side: const BorderSide(color: AppColors.hexFFDCE4F7),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: AppRadius.circular(16),
                 ),
               ),
               icon: const Icon(
@@ -769,7 +805,7 @@ class _PropertyLocationMapCard extends StatelessWidget {
               ),
               label: const Text(
                 'Ouvrir dans Google Maps',
-                style: TextStyle(
+                style: AppTextStyles.style(
                   color: PropertyUiConstants.textDark,
                   fontWeight: FontWeight.w700,
                 ),
@@ -801,18 +837,18 @@ class _ReservationJourneyCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FBFF),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFDCE7FF)),
+        color: AppColors.hexFFF8FBFF,
+        borderRadius: AppRadius.circular(22),
+        border: Border.all(color: AppColors.hexFFDCE7FF),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             'Comment ça marche',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 16,
               fontWeight: FontWeight.w800,
               color: PropertyUiConstants.textDark,
@@ -821,7 +857,7 @@ class _ReservationJourneyCard extends StatelessWidget {
           const SizedBox(height: 12),
           ...steps.map(
             (step) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
+              padding: const AppSpacingInsets.only(bottom: 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -830,13 +866,13 @@ class _ReservationJourneyCard extends StatelessWidget {
                     width: 30,
                     decoration: BoxDecoration(
                       color: PropertyUiConstants.primaryColor,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: AppRadius.circular(999),
                     ),
                     alignment: Alignment.center,
                     child: Text(
                       step.$1,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: const AppTextStyles.style(
+                        color: AppColors.white,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -848,7 +884,7 @@ class _ReservationJourneyCard extends StatelessWidget {
                       children: [
                         Text(
                           step.$2,
-                          style: const TextStyle(
+                          style: const AppTextStyles.style(
                             color: PropertyUiConstants.textDark,
                             fontWeight: FontWeight.w800,
                           ),
@@ -856,7 +892,7 @@ class _ReservationJourneyCard extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           step.$3,
-                          style: const TextStyle(
+                          style: const AppTextStyles.style(
                             color: PropertyUiConstants.textGrey,
                             fontWeight: FontWeight.w600,
                             height: 1.4,
@@ -890,14 +926,14 @@ class _ReservationActionPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(24),
         border: Border.all(color: AppColors.border),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -908,7 +944,7 @@ class _ReservationActionPanel extends StatelessWidget {
         children: [
           const Text(
             'Passer à l’action',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 18,
               fontWeight: FontWeight.w900,
               color: PropertyUiConstants.textDark,
@@ -917,7 +953,7 @@ class _ReservationActionPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             'Ce logement est proposé à ${property.prix} dt. Tu peux d’abord contacter le propriétaire, ou envoyer directement une demande de visite ou de réservation.',
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: PropertyUiConstants.textGrey,
               fontWeight: FontWeight.w600,
               height: 1.5,
@@ -932,7 +968,7 @@ class _ReservationActionPanel extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: AppRadius.circular(18),
                     ),
                   ),
                   icon: const Icon(Icons.chat_bubble_outline_rounded),
@@ -947,14 +983,17 @@ class _ReservationActionPanel extends StatelessWidget {
                     backgroundColor: PropertyUiConstants.primaryColor,
                     minimumSize: const Size.fromHeight(56),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: AppRadius.circular(18),
                     ),
                   ),
-                  icon: const Icon(Icons.event_available_rounded, color: Colors.white),
+                  icon: const Icon(
+                    Icons.event_available_rounded,
+                    color: AppColors.white,
+                  ),
                   label: const Text(
                     'Réserver',
-                    style: TextStyle(
-                      color: Colors.white,
+                    style: AppTextStyles.style(
+                      color: AppColors.white,
                       fontWeight: FontWeight.w800,
                       fontSize: 15,
                     ),
@@ -981,12 +1020,21 @@ class _PropertyReviewsSection extends StatefulWidget {
   final ValueChanged<double> onRatingChanged;
 
   @override
-  State<_PropertyReviewsSection> createState() => _PropertyReviewsSectionState();
+  State<_PropertyReviewsSection> createState() =>
+      _PropertyReviewsSectionState();
 }
 
 class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
-  final ApiPropertyRepository _repository = ApiPropertyRepository();
-  final ApiAuthRepository _authRepository = ApiAuthRepository();
+  final _fetchPropertyReviewsUseCase =
+      InjectionContainer.I.property.fetchPropertyReviewsUseCase;
+  final _fetchMyPropertyReviewUseCase =
+      InjectionContainer.I.property.fetchMyPropertyReviewUseCase;
+  final _createPropertyReviewUseCase =
+      InjectionContainer.I.property.createPropertyReviewUseCase;
+  final _updatePropertyReviewUseCase =
+      InjectionContainer.I.property.updatePropertyReviewUseCase;
+  final _getSavedSessionUseCase =
+      InjectionContainer.I.auth.getSavedSessionUseCase;
 
   late Future<_PropertyReviewsPayload> _future;
   bool _canReview = false;
@@ -999,7 +1047,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
   }
 
   Future<void> _loadSession() async {
-    final session = await _authRepository.getSavedSession();
+    final session = await _getSavedSessionUseCase();
     if (!mounted) return;
     setState(() {
       _canReview = session?.isStudent == true;
@@ -1007,10 +1055,10 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
   }
 
   Future<_PropertyReviewsPayload> _loadData() async {
-    final reviews = await _repository.fetchPropertyReviews(widget.logementId);
+    final reviews = await _fetchPropertyReviewsUseCase(widget.logementId);
     PropertyReview? myReview;
     try {
-      myReview = await _repository.fetchMyPropertyReview(widget.logementId);
+      myReview = await _fetchMyPropertyReviewUseCase(widget.logementId);
     } catch (_) {
       myReview = null;
     }
@@ -1026,7 +1074,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -1034,7 +1082,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
         return StatefulBuilder(
           builder: (context, setModalState) {
             return Padding(
-              padding: EdgeInsets.fromLTRB(
+              padding: AppSpacingInsets.fromLTRB(
                 20,
                 20,
                 20,
@@ -1052,7 +1100,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                     existingReview == null
                         ? 'Noter ce logement'
                         : 'Modifier mon avis',
-                    style: const TextStyle(
+                    style: const AppTextStyles.style(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                     ),
@@ -1068,7 +1116,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                           star <= rating
                               ? Icons.star_rounded
                               : Icons.star_border_rounded,
-                          color: Colors.amber,
+                          color: AppColors.amber,
                           size: 34,
                         ),
                       );
@@ -1081,7 +1129,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                     decoration: InputDecoration(
                       hintText: 'Partage ton expérience dans ce logement...',
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: AppRadius.circular(16),
                       ),
                     ),
                   ),
@@ -1091,7 +1139,9 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                     height: 54,
                     child: ElevatedButton(
                       onPressed: () => Navigator.pop(context, true),
-                      child: Text(existingReview == null ? 'Publier' : 'Modifier'),
+                      child: Text(
+                        existingReview == null ? 'Publier' : 'Modifier',
+                      ),
                     ),
                   ),
                 ],
@@ -1109,13 +1159,13 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
 
     try {
       if (existingReview == null) {
-        await _repository.createPropertyReview(
+        await _createPropertyReviewUseCase(
           logementId: widget.logementId,
           rating: rating,
           comment: commentController.text,
         );
       } else {
-        await _repository.updateReview(
+        await _updatePropertyReviewUseCase(
           reviewId: existingReview.id,
           rating: rating,
           comment: commentController.text,
@@ -1137,9 +1187,9 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
       });
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ErrorFormatter.message(error))),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(ErrorFormatter.message(error))));
     } finally {
       commentController.dispose();
     }
@@ -1153,13 +1203,13 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(18),
+            padding: const AppSpacingInsets.all(18),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(22),
+              color: AppColors.white,
+              borderRadius: AppRadius.circular(22),
               boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                AppShadows.custom(
+                  color: AppColors.black.withValues(alpha: 0.04),
                   blurRadius: 12,
                   offset: const Offset(0, 6),
                 ),
@@ -1172,13 +1222,13 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
         if (snapshot.hasError) {
           return Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(18),
+            padding: const AppSpacingInsets.all(18),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(22),
+              color: AppColors.white,
+              borderRadius: AppRadius.circular(22),
               boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
+                AppShadows.custom(
+                  color: AppColors.black.withValues(alpha: 0.04),
                   blurRadius: 12,
                   offset: const Offset(0, 6),
                 ),
@@ -1189,7 +1239,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
               children: [
                 const Text(
                   'Avis du logement',
-                  style: TextStyle(
+                  style: AppTextStyles.style(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                     color: PropertyUiConstants.textDark,
@@ -1198,7 +1248,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                 const SizedBox(height: 10),
                 Text(
                   ErrorFormatter.message(snapshot.error),
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     color: PropertyUiConstants.textGrey,
                     fontWeight: FontWeight.w500,
                   ),
@@ -1221,15 +1271,19 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
         final effectiveReviews = <PropertyReview>[
           ...payload.reviews.reviews,
           if (myReview != null &&
-              !payload.reviews.reviews.any((review) => review.id == myReview.id))
+              !payload.reviews.reviews.any(
+                (review) => review.id == myReview.id,
+              ))
             myReview,
         ];
         final effectiveTotalReviews = effectiveReviews.length;
         final effectiveAverage = effectiveTotalReviews == 0
             ? null
-            : effectiveReviews
-                    .fold<double>(0, (sum, review) => sum + review.rating) /
-                effectiveTotalReviews;
+            : effectiveReviews.fold<double>(
+                    0,
+                    (sum, review) => sum + review.rating,
+                  ) /
+                  effectiveTotalReviews;
         final average = effectiveAverage ?? widget.fallbackAverageRating;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           widget.onRatingChanged(average > 0 ? average : 0);
@@ -1237,13 +1291,13 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
 
         return Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(18),
+          padding: const AppSpacingInsets.all(18),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
+            color: AppColors.white,
+            borderRadius: AppRadius.circular(22),
             boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.04),
+              AppShadows.custom(
+                color: AppColors.black.withValues(alpha: 0.04),
                 blurRadius: 12,
                 offset: const Offset(0, 6),
               ),
@@ -1254,7 +1308,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
             children: [
               const Text(
                 'Avis du logement',
-                style: TextStyle(
+                style: AppTextStyles.style(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
                   color: PropertyUiConstants.textDark,
@@ -1264,25 +1318,25 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
+                    padding: const AppSpacingInsets.symmetric(
                       horizontal: 12,
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF7E6),
-                      borderRadius: BorderRadius.circular(16),
+                      color: AppColors.hexFFFFF7E6,
+                      borderRadius: AppRadius.circular(16),
                     ),
                     child: Row(
                       children: [
                         const Icon(
                           Icons.star_rounded,
-                          color: Color(0xFFFFB800),
+                          color: AppColors.hexFFFFB800,
                           size: 20,
                         ),
                         const SizedBox(width: 6),
                         Text(
                           average > 0 ? average.toStringAsFixed(1) : 'Nouveau',
-                          style: const TextStyle(
+                          style: const AppTextStyles.style(
                             fontWeight: FontWeight.w800,
                             color: PropertyUiConstants.textDark,
                           ),
@@ -1295,7 +1349,7 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                     effectiveTotalReviews > 0
                         ? '$effectiveTotalReviews avis'
                         : 'Pas encore d’avis',
-                    style: const TextStyle(
+                    style: const AppTextStyles.style(
                       color: PropertyUiConstants.textGrey,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1309,20 +1363,20 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                             ? Icons.rate_review_outlined
                             : Icons.edit_rounded,
                       ),
-                      label: Text(
-                        myReview == null ? 'Noter' : 'Modifier',
-                      ),
+                      label: Text(myReview == null ? 'Noter' : 'Modifier'),
                     ),
                 ],
               ),
               if (effectiveReviews.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                ...effectiveReviews.map((review) => _PropertyReviewCard(review: review)),
+                ...effectiveReviews.map(
+                  (review) => _PropertyReviewCard(review: review),
+                ),
               ] else ...[
                 const SizedBox(height: 14),
                 const Text(
                   'Aucun commentaire disponible pour le moment.',
-                  style: TextStyle(
+                  style: AppTextStyles.style(
                     color: PropertyUiConstants.textGrey,
                     fontWeight: FontWeight.w500,
                   ),
@@ -1344,11 +1398,11 @@ class _PropertyReviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const AppSpacingInsets.only(bottom: 12),
+      padding: const AppSpacingInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFF),
-        borderRadius: BorderRadius.circular(18),
+        color: AppColors.hexFFF8FAFF,
+        borderRadius: AppRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1358,7 +1412,7 @@ class _PropertyReviewCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   review.authorName,
-                  style: const TextStyle(
+                  style: const AppTextStyles.style(
                     fontWeight: FontWeight.w800,
                     color: PropertyUiConstants.textDark,
                   ),
@@ -1371,7 +1425,7 @@ class _PropertyReviewCard extends StatelessWidget {
                         ? Icons.star_rounded
                         : Icons.star_border_rounded,
                     size: 16,
-                    color: const Color(0xFFFFB800),
+                    color: AppColors.hexFFFFB800,
                   );
                 }),
               ),
@@ -1381,7 +1435,7 @@ class _PropertyReviewCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               review.comment!,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 color: PropertyUiConstants.textGrey,
                 fontWeight: FontWeight.w500,
                 height: 1.5,
@@ -1395,10 +1449,7 @@ class _PropertyReviewCard extends StatelessWidget {
 }
 
 class _PropertyReviewsPayload {
-  const _PropertyReviewsPayload({
-    required this.reviews,
-    this.myReview,
-  });
+  const _PropertyReviewsPayload({required this.reviews, this.myReview});
 
   final PropertyReviewCollection reviews;
   final PropertyReview? myReview;
@@ -1412,14 +1463,14 @@ class _SheetPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(999),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(999),
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: const AppTextStyles.style(
           color: PropertyUiConstants.textDark,
           fontSize: 12,
           fontWeight: FontWeight.w700,
@@ -1439,13 +1490,13 @@ class _InfoTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const AppSpacingInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(18),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -1456,7 +1507,7 @@ class _InfoTile extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 12,
               fontWeight: FontWeight.w600,
               color: PropertyUiConstants.textGrey,
@@ -1465,7 +1516,7 @@ class _InfoTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             value,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               fontSize: 15,
               fontWeight: FontWeight.w800,
               color: PropertyUiConstants.textDark,
@@ -1511,7 +1562,7 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
   Widget build(BuildContext context) {
     if (widget.imageUrls.isEmpty) {
       return Container(
-        color: const Color(0xFFEAF0FF),
+        color: AppColors.hexFFEAF0FF,
         alignment: Alignment.center,
         child: const Icon(
           Icons.home_work_rounded,
@@ -1539,7 +1590,7 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
                 loadingBuilder: (context, child, progress) {
                   if (progress == null) return child;
                   return Container(
-                    color: const Color(0xFFEAF0FF),
+                    color: AppColors.hexFFEAF0FF,
                     alignment: Alignment.center,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -1548,7 +1599,7 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
                         SizedBox(height: 10),
                         Text(
                           'Chargement de la photo...',
-                          style: TextStyle(
+                          style: AppTextStyles.style(
                             color: PropertyUiConstants.textGrey,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1557,8 +1608,8 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
                     ),
                   );
                 },
-                errorBuilder: (_, __, ___) => Container(
-                  color: const Color(0xFFEAF0FF),
+                errorBuilder: (_, error, stackTrace) => Container(
+                  color: AppColors.hexFFEAF0FF,
                   alignment: Alignment.center,
                   child: const Icon(
                     Icons.home_work_rounded,
@@ -1579,18 +1630,18 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(
+                  padding: const AppSpacingInsets.symmetric(
                     horizontal: 10,
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.38),
-                    borderRadius: BorderRadius.circular(999),
+                    color: AppColors.black.withValues(alpha: 0.38),
+                    borderRadius: AppRadius.circular(999),
                   ),
                   child: Text(
                     '${_currentIndex + 1}/${widget.imageUrls.length}',
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: const AppTextStyles.style(
+                      color: AppColors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1601,10 +1652,10 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
                   height: 52,
                   child: ListView.separated(
                     shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    padding: const AppSpacingInsets.symmetric(horizontal: 18),
                     scrollDirection: Axis.horizontal,
                     itemCount: widget.imageUrls.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    separatorBuilder: (_, index) => const SizedBox(width: 8),
                     itemBuilder: (context, index) {
                       final selected = index == _currentIndex;
                       return GestureDetector(
@@ -1623,17 +1674,19 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
                           duration: const Duration(milliseconds: 180),
                           width: selected ? 62 : 48,
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: AppRadius.circular(14),
                             border: Border.all(
                               color: selected
-                                  ? Colors.white
-                                  : Colors.white.withOpacity(0.65),
+                                  ? AppColors.white
+                                  : AppColors.white.withValues(alpha: 0.65),
                               width: selected ? 2 : 1,
                             ),
                             boxShadow: selected
                                 ? [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.18),
+                                    AppShadows.custom(
+                                      color: AppColors.black.withValues(
+                                        alpha: 0.18,
+                                      ),
                                       blurRadius: 12,
                                       offset: const Offset(0, 4),
                                     ),
@@ -1641,17 +1694,17 @@ class _PropertyGalleryState extends State<_PropertyGallery> {
                                 : null,
                           ),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: AppRadius.circular(12),
                             child: Image.network(
                               widget.imageUrls[index],
                               fit: BoxFit.cover,
                               filterQuality: FilterQuality.medium,
-                              errorBuilder: (_, __, ___) => Container(
-                                color: Colors.white24,
+                              errorBuilder: (_, error, stackTrace) => Container(
+                                color: AppColors.white24,
                                 alignment: Alignment.center,
                                 child: const Icon(
                                   Icons.broken_image_outlined,
-                                  color: Colors.white,
+                                  color: AppColors.white,
                                   size: 18,
                                 ),
                               ),
@@ -1703,7 +1756,7 @@ class _FullscreenGalleryPageState extends State<_FullscreenGalleryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: AppColors.black,
       body: SafeArea(
         child: Stack(
           children: [
@@ -1727,15 +1780,15 @@ class _FullscreenGalleryPageState extends State<_FullscreenGalleryPage> {
                           child: CircularProgressIndicator(
                             strokeWidth: 2.2,
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
+                              AppColors.white,
                             ),
                           ),
                         );
                       },
-                      errorBuilder: (_, __, ___) => const Center(
+                      errorBuilder: (_, error, stackTrace) => const Center(
                         child: Icon(
                           Icons.broken_image_outlined,
-                          color: Colors.white70,
+                          color: AppColors.white70,
                           size: 40,
                         ),
                       ),
@@ -1748,16 +1801,16 @@ class _FullscreenGalleryPageState extends State<_FullscreenGalleryPage> {
               top: 12,
               left: 12,
               child: Material(
-                color: Colors.white.withOpacity(0.14),
-                borderRadius: BorderRadius.circular(14),
+                color: AppColors.white.withValues(alpha: 0.14),
+                borderRadius: AppRadius.circular(14),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: AppRadius.circular(14),
                   onTap: () => Navigator.of(context).pop(),
                   child: const Padding(
-                    padding: EdgeInsets.all(10),
+                    padding: AppSpacingInsets.all(10),
                     child: Icon(
                       Icons.close_rounded,
-                      color: Colors.white,
+                      color: AppColors.white,
                       size: 22,
                     ),
                   ),
@@ -1768,18 +1821,18 @@ class _FullscreenGalleryPageState extends State<_FullscreenGalleryPage> {
               top: 14,
               right: 14,
               child: Container(
-                padding: const EdgeInsets.symmetric(
+                padding: const AppSpacingInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(999),
+                  color: AppColors.white.withValues(alpha: 0.14),
+                  borderRadius: AppRadius.circular(999),
                 ),
                 child: Text(
                   '${_currentIndex + 1}/${widget.imageUrls.length}',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: const AppTextStyles.style(
+                    color: AppColors.white,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1793,10 +1846,10 @@ class _FullscreenGalleryPageState extends State<_FullscreenGalleryPage> {
                 child: SizedBox(
                   height: 62,
                   child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const AppSpacingInsets.symmetric(horizontal: 16),
                     scrollDirection: Axis.horizontal,
                     itemCount: widget.imageUrls.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    separatorBuilder: (_, index) => const SizedBox(width: 10),
                     itemBuilder: (context, index) {
                       final selected = index == _currentIndex;
                       return GestureDetector(
@@ -1811,24 +1864,26 @@ class _FullscreenGalleryPageState extends State<_FullscreenGalleryPage> {
                           duration: const Duration(milliseconds: 180),
                           width: selected ? 72 : 56,
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: AppRadius.circular(14),
                             border: Border.all(
-                              color: selected ? Colors.white : Colors.white54,
+                              color: selected
+                                  ? AppColors.white
+                                  : AppColors.white54,
                               width: selected ? 2 : 1,
                             ),
                           ),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: AppRadius.circular(12),
                             child: Image.network(
                               widget.imageUrls[index],
                               fit: BoxFit.cover,
                               filterQuality: FilterQuality.medium,
-                              errorBuilder: (_, __, ___) => Container(
-                                color: Colors.white10,
+                              errorBuilder: (_, error, stackTrace) => Container(
+                                color: AppColors.white10,
                                 alignment: Alignment.center,
                                 child: const Icon(
                                   Icons.broken_image_outlined,
-                                  color: Colors.white70,
+                                  color: AppColors.white70,
                                   size: 18,
                                 ),
                               ),
@@ -1857,12 +1912,13 @@ class _ReservationSheet extends StatefulWidget {
 }
 
 class _ReservationSheetState extends State<_ReservationSheet> {
-  final ApiReservationRepository _reservationRepository =
-      ApiReservationRepository();
+  final _createReservationUseCase =
+      InjectionContainer.I.reservations.createReservationUseCase;
   final TextEditingController _messageController = TextEditingController();
 
   String _type = 'visit';
   DateTime? _visitDate;
+  String? _visitTime;
   DateTime? _startDate;
   DateTime? _endDate;
   bool _isSubmitting = false;
@@ -1876,7 +1932,6 @@ class _ReservationSheetState extends State<_ReservationSheet> {
   Future<void> _pickDate({
     required DateTime? initialDate,
     required ValueChanged<DateTime> onPicked,
-    bool includeTime = false,
   }) async {
     final now = DateTime.now();
     final pickedDate = await showDatePicker(
@@ -1887,34 +1942,36 @@ class _ReservationSheetState extends State<_ReservationSheet> {
     );
 
     if (pickedDate == null || !mounted) return;
-
-    if (!includeTime) {
-      onPicked(pickedDate);
-      return;
-    }
-
-    final pickedTime = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.now(),
-    );
-
-    if (pickedTime == null) return;
-
-    onPicked(
-      DateTime(
-        pickedDate.year,
-        pickedDate.month,
-        pickedDate.day,
-        pickedTime.hour,
-        pickedTime.minute,
-      ),
-    );
+    onPicked(pickedDate);
   }
 
   Future<void> _submit() async {
+    final allowed = await AuthFlow.ensureAuthenticated(
+      context,
+      requestedRoute: '/NavigatorScreen',
+    );
+    if (!allowed) return;
+
     if (_type == 'visit' && _visitDate == null) {
       _showMessage('Choisis une date de visite');
       return;
+    }
+    if (_type == 'visit' && (_visitTime == null || _visitTime!.isEmpty)) {
+      _showMessage('Choisis un créneau horaire');
+      return;
+    }
+    if (_type == 'visit') {
+      final totalMinutes = _timeToMinutes(_visitTime!);
+      if (totalMinutes == null ||
+          totalMinutes < 8 * 60 ||
+          totalMinutes > 20 * 60) {
+        _showMessage('Heure invalide: choisis une heure entre 08:00 et 20:00');
+        return;
+      }
+      final confirmed = await _confirmVisitSummary();
+      if (confirmed != true) {
+        return;
+      }
     }
 
     if (_type == 'booking' && (_startDate == null || _endDate == null)) {
@@ -1931,13 +1988,14 @@ class _ReservationSheetState extends State<_ReservationSheet> {
 
     try {
       if (_type == 'visit') {
-        await _reservationRepository.createVisitReservation(
+        await _createReservationUseCase.visit(
           logementId: widget.property.logementId,
           visitDate: _visitDate!,
+          visitTime: _visitTime!,
           message: _messageController.text,
         );
       } else {
-        await _reservationRepository.createBookingReservation(
+        await _createReservationUseCase.booking(
           logementId: widget.property.logementId,
           startDate: _formatDate(_startDate!),
           endDate: _formatDate(_endDate!),
@@ -1949,6 +2007,13 @@ class _ReservationSheetState extends State<_ReservationSheet> {
       Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
+      if (AuthFlow.isSessionExpiredError(error)) {
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
       _showMessage(ErrorFormatter.message(error));
     } finally {
       if (mounted) {
@@ -1958,8 +2023,27 @@ class _ReservationSheetState extends State<_ReservationSheet> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+    final rootContext = Navigator.of(context, rootNavigator: true).context;
+    final messenger = ScaffoldMessenger.maybeOf(rootContext);
+    if (messenger != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Erreur'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1968,7 +2052,11 @@ class _ReservationSheetState extends State<_ReservationSheet> {
       return null;
     }
 
-    final start = DateTime(_startDate!.year, _startDate!.month, _startDate!.day);
+    final start = DateTime(
+      _startDate!.year,
+      _startDate!.month,
+      _startDate!.day,
+    );
     final end = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
     return end.difference(start).inDays + 1;
   }
@@ -1993,10 +2081,176 @@ class _ReservationSheetState extends State<_ReservationSheet> {
     return '$base à $time';
   }
 
+  Future<bool?> _confirmVisitSummary() {
+    final selectedTime = _visitTime ?? '--:--';
+    final selectedDate = _labelDate(_visitDate);
+    final message = _messageController.text.trim();
+
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Résumé de ta demande'),
+          content: SizedBox(
+            width: 460,
+            child: Container(
+              padding: const AppSpacingInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.hexFFF8FAFC,
+                borderRadius: AppRadius.circular(16),
+                border: Border.all(color: AppColors.hexFFE5E7EB),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _summaryLine('Logement', widget.property.nom),
+                  _summaryLine('Ville', widget.property.lieu),
+                  _summaryLine('Date', selectedDate),
+                  _summaryLine('Heure', selectedTime),
+                  _summaryLine(
+                    'Message',
+                    message.isEmpty ? 'Aucun message' : message,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Modifier'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Confirmer la demande'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _summaryLine(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 78,
+            child: Text(
+              '$label :',
+              style: const AppTextStyles.style(
+                fontWeight: FontWeight.w700,
+                color: PropertyUiConstants.textDark,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const AppTextStyles.style(
+                color: PropertyUiConstants.textGrey,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _isSameDate(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  bool _isSlotDisabled(String slot) {
+    if (!widget.property.visitAvailabilityEnabled) {
+      return true;
+    }
+
+    if (_visitDate == null) {
+      return false;
+    }
+
+    final now = DateTime.now();
+    if (!_isSameDate(_visitDate!, now)) {
+      return false;
+    }
+
+    final slotMinutes = _timeToMinutes(slot);
+    if (slotMinutes == null) {
+      return true;
+    }
+
+    final nowMinutes = (now.hour * 60) + now.minute;
+    return slotMinutes <= nowMinutes;
+  }
+
+  int? _timeToMinutes(String value) {
+    final match = RegExp(
+      r'^([01]?\d|2[0-3]):([0-5]\d)$',
+    ).firstMatch(value.trim());
+    if (match == null) return null;
+    return int.parse(match.group(1)!) * 60 + int.parse(match.group(2)!);
+  }
+
+  String _minutesToTimeText(int totalMinutes) {
+    final hours = (totalMinutes ~/ 60).toString().padLeft(2, '0');
+    final minutes = (totalMinutes % 60).toString().padLeft(2, '0');
+    return '$hours:$minutes';
+  }
+
+  bool get _isVisitTimeOutOfRange {
+    final selected = _visitTime;
+    if (selected == null || selected.isEmpty) return false;
+    final total = _timeToMinutes(selected);
+    if (total == null) return true;
+    return total < 8 * 60 || total > 20 * 60;
+  }
+
+  int _defaultVisitTimeMinutes() {
+    final now = DateTime.now();
+    var total = (now.hour * 60) + now.minute;
+    if (total < 8 * 60) total = 8 * 60;
+    if (total > 20 * 60) total = 20 * 60;
+    return total;
+  }
+
+  Future<void> _pickPreciseVisitTime() async {
+    final initialMinutes =
+        _timeToMinutes(_visitTime ?? '') ?? _defaultVisitTimeMinutes();
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: initialMinutes ~/ 60,
+        minute: initialMinutes % 60,
+      ),
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(alwaysUse24HourFormat: true),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+
+    final totalMinutes = (picked.hour * 60) + picked.minute;
+    setState(() {
+      _visitTime = _minutesToTimeText(totalMinutes);
+    });
+    if (totalMinutes < 8 * 60 || totalMinutes > 20 * 60) {
+      _showMessage('Heure invalide: choisis une heure entre 08:00 et 20:00');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(
+      padding: AppSpacingInsets.fromLTRB(
         20,
         20,
         20,
@@ -2013,22 +2267,22 @@ class _ReservationSheetState extends State<_ReservationSheet> {
             const SizedBox(height: 16),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(18),
+              padding: const AppSpacingInsets.all(18),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [Color(0xFFEAF1FF), Color(0xFFF8FBFF)],
+                  colors: [AppColors.hexFFEAF1FF, AppColors.hexFFF8FBFF],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFD9E5FF)),
+                borderRadius: AppRadius.circular(22),
+                border: Border.all(color: AppColors.hexFFD9E5FF),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
                     'Envoyer une demande',
-                    style: TextStyle(
+                    style: AppTextStyles.style(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                       color: PropertyUiConstants.primaryColor,
@@ -2038,7 +2292,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                   const SizedBox(height: 8),
                   Text(
                     widget.property.nom,
-                    style: const TextStyle(
+                    style: const AppTextStyles.style(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
                       color: PropertyUiConstants.textDark,
@@ -2081,17 +2335,17 @@ class _ReservationSheetState extends State<_ReservationSheet> {
             const SizedBox(height: 16),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(14),
+              padding: const AppSpacingInsets.all(14),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
+                color: AppColors.hexFFF8FAFC,
+                borderRadius: AppRadius.circular(18),
+                border: Border.all(color: AppColors.hexFFE5E7EB),
               ),
               child: Text(
                 _type == 'visit'
-                    ? 'Choisis un créneau de visite et ajoute un court message pour te présenter au propriétaire.'
+                    ? 'Sélectionne un créneau disponible pour visiter ce logement.'
                     : 'Indique tes dates souhaitées de séjour. Le propriétaire pourra accepter ou refuser ta demande.',
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   color: PropertyUiConstants.textGrey,
                   fontWeight: FontWeight.w600,
                   height: 1.45,
@@ -2102,14 +2356,125 @@ class _ReservationSheetState extends State<_ReservationSheet> {
             if (_type == 'visit')
               _ReservationFieldCard(
                 title: 'Date de visite',
-                value: _labelDate(_visitDate, includeTime: true),
+                value: _labelDate(_visitDate),
                 icon: Icons.calendar_today_rounded,
                 onTap: () => _pickDate(
                   initialDate: _visitDate,
-                  includeTime: true,
-                  onPicked: (value) => setState(() => _visitDate = value),
+                  onPicked: (value) {
+                    setState(() {
+                      _visitDate = value;
+                      if (_visitTime != null && _isSlotDisabled(_visitTime!)) {
+                        _visitTime = null;
+                      }
+                    });
+                  },
                 ),
               ),
+            if (_type == 'visit') ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const AppSpacingInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: AppRadius.circular(18),
+                  border: Border.all(color: AppColors.hexFFE5E7EB),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.access_time_filled_rounded,
+                          size: 18,
+                          color: PropertyUiConstants.primaryColor,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Choisir un horaire disponible',
+                          style: AppTextStyles.style(
+                            fontWeight: FontWeight.w700,
+                            color: PropertyUiConstants.textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Choisis une heure de visite entre 08:00 et 20:00',
+                      style: AppTextStyles.style(
+                        color: PropertyUiConstants.textGrey,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const SizedBox(height: 2),
+                    if (!widget.property.visitAvailabilityEnabled)
+                      Container(
+                        width: double.infinity,
+                        padding: const AppSpacingInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.hexFFF8FAFC,
+                          borderRadius: AppRadius.circular(14),
+                          border: Border.all(color: AppColors.hexFFE5E7EB),
+                        ),
+                        child: const Text(
+                          'Les visites sont temporairement indisponibles pour ce logement.',
+                          style: AppTextStyles.style(
+                            color: PropertyUiConstants.textGrey,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        width: double.infinity,
+                        padding: const AppSpacingInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.hexFFF8FAFC,
+                          borderRadius: AppRadius.circular(14),
+                          border: Border.all(color: AppColors.hexFFE5E7EB),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Choisis une heure précise entre 08:00 et 20:00',
+                              style: AppTextStyles.style(
+                                color: PropertyUiConstants.textGrey,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _pickPreciseVisitTime,
+                              icon: const Icon(Icons.schedule_rounded),
+                              label: Text(
+                                _visitTime == null
+                                    ? 'Sélectionner l’heure'
+                                    : 'Heure choisie: $_visitTime',
+                              ),
+                            ),
+                            if (_isVisitTimeOutOfRange) ...[
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Heure invalide: choisis une heure entre 08:00 et 20:00.',
+                                style: AppTextStyles.style(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (_type == 'booking') ...[
               _ReservationFieldCard(
                 title: 'Début de séjour',
@@ -2134,10 +2499,10 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                 const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(12),
+                  padding: const AppSpacingInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5FF),
-                    borderRadius: BorderRadius.circular(16),
+                    color: AppColors.hexFFF1F5FF,
+                    borderRadius: AppRadius.circular(16),
                   ),
                   child: Row(
                     children: [
@@ -2149,7 +2514,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                       const SizedBox(width: 8),
                       Text(
                         'Durée estimée: $_bookingDurationInDays jour(s)',
-                        style: const TextStyle(
+                        style: const AppTextStyles.style(
                           color: PropertyUiConstants.textDark,
                           fontWeight: FontWeight.w700,
                         ),
@@ -2162,9 +2527,9 @@ class _ReservationSheetState extends State<_ReservationSheet> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
+                color: AppColors.white,
+                borderRadius: AppRadius.circular(18),
+                border: Border.all(color: AppColors.hexFFE5E7EB),
               ),
               child: TextField(
                 controller: _messageController,
@@ -2174,7 +2539,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                       ? 'Présente-toi et propose le contexte de ta visite...'
                       : 'Présente ton besoin, ta durée souhaitée et les infos utiles pour le propriétaire...',
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.all(16),
+                  contentPadding: const AppSpacingInsets.all(16),
                 ),
               ),
             ),
@@ -2187,7 +2552,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: PropertyUiConstants.primaryColor,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: AppRadius.circular(18),
                   ),
                 ),
                 child: Row(
@@ -2197,7 +2562,7 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                       _isSubmitting
                           ? Icons.hourglass_top_rounded
                           : Icons.send_rounded,
-                      color: Colors.white,
+                      color: AppColors.white,
                       size: 18,
                     ),
                     const SizedBox(width: 10),
@@ -2205,10 +2570,10 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                       _isSubmitting
                           ? 'Envoi en cours...'
                           : _type == 'visit'
-                          ? 'Envoyer la demande de visite'
+                          ? 'Demander une visite'
                           : 'Envoyer la demande de réservation',
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: const AppTextStyles.style(
+                        color: AppColors.white,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -2217,9 +2582,11 @@ class _ReservationSheetState extends State<_ReservationSheet> {
               ),
             ),
             const SizedBox(height: 10),
-            const Text(
-              'Le propriétaire recevra ta demande et pourra répondre depuis son espace réservation.',
-              style: TextStyle(
+            Text(
+              _type == 'visit'
+                  ? 'Demande de visite envoyée ✅ Le propriétaire pourra accepter ou refuser.'
+                  : 'Le propriétaire recevra ta demande et pourra répondre depuis son espace réservation.',
+              style: AppTextStyles.style(
                 color: PropertyUiConstants.textGrey,
                 fontSize: 12.5,
                 height: 1.4,
@@ -2248,15 +2615,15 @@ class _ReservationFieldCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: AppRadius.circular(18),
       onTap: onTap,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(14),
+        padding: const AppSpacingInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFE5E7EB)),
+          color: AppColors.white,
+          borderRadius: AppRadius.circular(18),
+          border: Border.all(color: AppColors.hexFFE5E7EB),
         ),
         child: Row(
           children: [
@@ -2264,10 +2631,14 @@ class _ReservationFieldCard extends StatelessWidget {
               height: 40,
               width: 40,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5FF),
-                borderRadius: BorderRadius.circular(12),
+                color: AppColors.hexFFF1F5FF,
+                borderRadius: AppRadius.circular(12),
               ),
-              child: Icon(icon, color: PropertyUiConstants.primaryColor, size: 20),
+              child: Icon(
+                icon,
+                color: PropertyUiConstants.primaryColor,
+                size: 20,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -2276,7 +2647,7 @@ class _ReservationFieldCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: const AppTextStyles.style(
                       fontWeight: FontWeight.w800,
                       color: PropertyUiConstants.textDark,
                     ),
@@ -2284,7 +2655,7 @@ class _ReservationFieldCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     value,
-                    style: const TextStyle(
+                    style: const AppTextStyles.style(
                       color: PropertyUiConstants.textGrey,
                       fontWeight: FontWeight.w600,
                     ),
@@ -2304,10 +2675,7 @@ class _ReservationFieldCard extends StatelessWidget {
 }
 
 class _ReservationInfoPill extends StatelessWidget {
-  const _ReservationInfoPill({
-    required this.icon,
-    required this.label,
-  });
+  const _ReservationInfoPill({required this.icon, required this.label});
 
   final IconData icon;
   final String label;
@@ -2315,10 +2683,10 @@ class _ReservationInfoPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(999),
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2327,7 +2695,7 @@ class _ReservationInfoPill extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: const TextStyle(
+            style: const AppTextStyles.style(
               color: PropertyUiConstants.textDark,
               fontWeight: FontWeight.w700,
               fontSize: 12.5,

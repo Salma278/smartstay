@@ -3,19 +3,22 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/core/network/api_auth_interceptor.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/profile/domain/entities/account_profile.dart';
+import 'package:smartstay/model/profile/domain/repositories/account_repository.dart';
 
-class ApiAccountRepository {
+class ApiAccountRepository implements AccountRepository {
   ApiAccountRepository({ApiAuthRepository? authRepository})
     : _authRepository = authRepository ?? ApiAuthRepository();
 
   final ApiAuthRepository _authRepository;
 
+  @override
   Future<AccountProfile> fetchMyProfile() async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session expirée, reconnecte-toi');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
     final endpoint = session.isOwner ? '/owner/me' : '/etudiant/me';
@@ -32,6 +35,7 @@ class ApiAccountRepository {
     return _parseAccountProfile(data, fallbackRole: session.userRole);
   }
 
+  @override
   Future<AccountProfile> updateMyProfile({
     required String displayName,
     required String email,
@@ -46,7 +50,7 @@ class ApiAccountRepository {
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session expirée, reconnecte-toi');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
     final trimmedDisplayName = displayName.trim();
@@ -65,10 +69,7 @@ class ApiAccountRepository {
       final authResponse = await http.put(
         Uri.parse(AppSetting.apiUrl('/auth/profile')),
         headers: _headers(session.token),
-        body: jsonEncode({
-          'email': trimmedEmail,
-          'username': trimmedUsername,
-        }),
+        body: jsonEncode({'email': trimmedEmail, 'username': trimmedUsername}),
       );
 
       final authBody = _decodeBody(authResponse);
@@ -108,8 +109,9 @@ class ApiAccountRepository {
     await _authRepository.saveSession(
       session.copyWith(
         email: trimmedEmail,
-        username:
-            trimmedUsername?.isEmpty ?? true ? session.username : trimmedUsername,
+        username: trimmedUsername?.isEmpty ?? true
+            ? session.username
+            : trimmedUsername,
       ),
     );
 
@@ -117,13 +119,14 @@ class ApiAccountRepository {
     return _parseAccountProfile(data, fallbackRole: session.userRole);
   }
 
+  @override
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session expirée, reconnecte-toi');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
     final response = await http.post(
@@ -140,6 +143,7 @@ class ApiAccountRepository {
     _ensureSuccess(response, body);
   }
 
+  @override
   Future<AccountProfile> uploadProfilePhoto({
     required Uint8List bytes,
     required String fileName,
@@ -147,7 +151,7 @@ class ApiAccountRepository {
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session expirée, reconnecte-toi');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
 
     final response = await http.post(
@@ -193,7 +197,8 @@ class ApiAccountRepository {
       preferredLocation: profile.preferredLocation,
       roommatePreference: profile.roommatePreference,
       agencyName: profile.agencyName,
-      avatarUrl: '$refreshedAvatarUrl?v=${DateTime.now().millisecondsSinceEpoch}',
+      avatarUrl:
+          '$refreshedAvatarUrl?v=${DateTime.now().millisecondsSinceEpoch}',
       verified: profile.verified,
     );
   }
@@ -214,8 +219,9 @@ class ApiAccountRepository {
       id: _parseInt(data['id']),
       email: data['email']?.toString() ?? '',
       role: role,
-      displayName:
-          displayName.isEmpty ? (user['username']?.toString() ?? '') : displayName,
+      displayName: displayName.isEmpty
+          ? (user['username']?.toString() ?? '')
+          : displayName,
       username: user['username']?.toString(),
       phone: data['phone']?.toString(),
       address: data['address']?.toString() ?? data['city']?.toString(),
@@ -271,8 +277,9 @@ class ApiAccountRepository {
       id: _parseInt(data['id']),
       email: user['email']?.toString() ?? '',
       role: role,
-      displayName:
-          displayName.isEmpty ? (user['username']?.toString() ?? '') : displayName,
+      displayName: displayName.isEmpty
+          ? (user['username']?.toString() ?? '')
+          : displayName,
       username: user['username']?.toString(),
       phone: data['phone']?.toString(),
       address: data['address']?.toString(),
@@ -291,9 +298,13 @@ class ApiAccountRepository {
   }
 
   Map<String, String> _headers(String token) => {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-    'Authorization': 'Bearer $token',
+    ...ApiAuthInterceptor.withAuthorization(
+      headers: const {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      token: token,
+    ),
   };
 
   Map<String, dynamic> _decodeBody(http.Response response) {
@@ -310,6 +321,11 @@ class ApiAccountRepository {
   }
 
   void _ensureSuccess(http.Response response, Map<String, dynamic> body) {
+    ApiAuthInterceptor.throwIfUnauthorized(
+      response,
+      authRepository: _authRepository,
+      requestedRoute: '/profile',
+    );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
     }
@@ -322,10 +338,11 @@ class ApiAccountRepository {
   }
 
   Future<void> _handleAuthFailure(http.Response response) async {
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      await _authRepository.clearSession();
-      throw Exception('Session expirée, reconnecte-toi');
-    }
+    ApiAuthInterceptor.throwIfUnauthorized(
+      response,
+      authRepository: _authRepository,
+      requestedRoute: '/profile',
+    );
   }
 
   int _parseInt(dynamic value) {

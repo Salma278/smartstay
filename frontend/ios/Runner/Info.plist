@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Le micro est utilise pour dicter vos messages a l'assistant IA.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>La reconnaissance vocale convertit votre voix en texte pour l'assistant IA.</string>
 </dict>
 </plist>

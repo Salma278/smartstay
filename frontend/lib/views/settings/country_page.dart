@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_color.dart';
@@ -42,16 +44,16 @@ class _CountryPageState extends State<CountryPage> {
             const SizedBox(height: 20),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(16),
+                  padding: const AppSpacingInsets.all(16),
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: AppRadius.circular(24),
                     boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
+                      AppShadows.custom(
+                        color: AppColors.black.withValues(alpha: 0.04),
                         blurRadius: 16,
                         offset: const Offset(0, 8),
                       ),
@@ -62,7 +64,7 @@ class _CountryPageState extends State<CountryPage> {
                     children: [
                       const Text(
                         'Choose your country',
-                        style: TextStyle(
+                        style: AppTextStyles.style(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
                           color: AppColors.textDark,
@@ -94,18 +96,18 @@ class _CountryPageState extends State<CountryPage> {
                             filled: true,
                             fillColor: AppColors.card,
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18),
+                              borderRadius: AppRadius.circular(18),
                               borderSide: BorderSide.none,
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18),
+                              borderRadius: AppRadius.circular(18),
                               borderSide: const BorderSide(
                                 color: AppColors.softBorder,
                                 width: 1,
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(18),
+                              borderRadius: AppRadius.circular(18),
                               borderSide: const BorderSide(
                                 color: AppColors.primary,
                                 width: 1.6,
@@ -133,12 +135,12 @@ class _CountryPageState extends State<CountryPage> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
+                              borderRadius: AppRadius.circular(18),
                             ),
                           ),
                           child: const Text(
                             'Save',
-                            style: TextStyle(color: Colors.white),
+                            style: AppTextStyles.style(color: AppColors.white),
                           ),
                         ),
                       ),
@@ -155,12 +157,12 @@ class _CountryPageState extends State<CountryPage> {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () => Navigator.pop(context),
               child: const Center(
                 child: Icon(
@@ -174,7 +176,7 @@ class _CountryPageState extends State<CountryPage> {
           const Spacer(),
           const Text(
             'Country',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -195,10 +197,10 @@ class _CountryPageState extends State<CountryPage> {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),

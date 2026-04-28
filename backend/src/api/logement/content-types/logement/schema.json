@@ -123,6 +123,9 @@
       "type": "boolean",
       "default": true
     },
+    "visitAvailability": {
+      "type": "json"
+    },
     "moderationStatus": {
       "type": "enumeration",
       "enum": ["pending", "approved", "rejected"],

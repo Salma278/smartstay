@@ -219,4 +219,47 @@ module.exports = {
       ctx.badRequest(err.message || "Erreur récupération nombre de messages non lus");
     }
   },
+
+  async block(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.blockConversation(user, ctx.params.id);
+      ctx.body = { message: "Utilisateur bloqué", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur block conversation", err);
+      ctx.badRequest(err.message || "Erreur blocage conversation");
+    }
+  },
+
+  async unblock(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.unblockConversation(user, ctx.params.id);
+      ctx.body = { message: "Utilisateur débloqué", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur unblock conversation", err);
+      ctx.badRequest(err.message || "Erreur déblocage conversation");
+    }
+  },
+
+  async deleteMessage(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await conversationService.deleteMessage(
+        user,
+        ctx.params.id,
+        ctx.params.messageId
+      );
+      ctx.body = { message: "Message supprimé", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur deleteMessage conversation", err);
+      ctx.badRequest(err.message || "Erreur suppression message");
+    }
+  },
 };

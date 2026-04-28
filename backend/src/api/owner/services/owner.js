@@ -1,9 +1,12 @@
 "use strict";
 
-const { sendEmail } = require("../../../utils/email");
+const { sendSmartStayEmail } = require("../../../utils/email");
 const { ForbiddenError } = require("@strapi/utils").errors;
 const { getAdminScope, ensureAdminAccountIsActive } = require("../../../utils/admin-rbac");
 const { normalizeZone, deriveZoneFromGeo } = require("../../../utils/admin-zones");
+const {
+  validatePasswordOrThrow,
+} = require("../../../utils/password-policy");
 
 const OWNER_POPULATE = ["user", "main_image", "logements"];
 
@@ -140,6 +143,7 @@ module.exports = {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const normalizedPassword = validatePasswordOrThrow(password);
     const inferredZone = resolveOwnerZone(normalizedData, scope.zone);
     const ownerZone = scope.isSuperAdmin ? inferredZone : scope.zone;
 
@@ -195,7 +199,7 @@ module.exports = {
     const user = await strapi.plugins["users-permissions"].services.user.add({
       username: generatedUsername,
       email: normalizedEmail,
-      password,
+      password: normalizedPassword,
       role: role.id,
       confirmed: true,
       blocked: false,
@@ -218,16 +222,23 @@ module.exports = {
       });
 
       try {
-        await sendEmail(
-          user.email,
-          "Bienvenue sur la plateforme",
-          `Bienvenue ${agencyName || generatedUsername}, votre compte owner a été créé avec succès.`,
-          `
-            <h2>Bienvenue ${agencyName || generatedUsername}</h2>
-            <p>Votre compte owner a été créé avec succès.</p>
-            <p>Vous pouvez maintenant vous connecter.</p>
-          `
-        );
+        await sendSmartStayEmail({
+          to: user.email,
+          subject: "Bienvenue sur SmartStay",
+          preheader: "Votre compte propriétaire est actif",
+          badge: "Onboarding SmartStay",
+          title: "Compte propriétaire créé",
+          greeting: `Bonjour ${agencyName || generatedUsername},`,
+          intro:
+            "Votre compte propriétaire est prêt. Vous pouvez publier et gérer vos logements depuis votre espace SmartStay.",
+          highlights: [
+            "Profil: Propriétaire",
+            `Email: ${user.email}`,
+            `Zone: ${ownerZone || "Non définie"}`,
+          ],
+          note: "Pensez à compléter vos informations et photos pour accélérer les validations.",
+          footer: "SmartStay • Gestion immobilière moderne",
+        });
       } catch (emailError) {
         strapi.log.error("Erreur envoi email owner", emailError);
       }

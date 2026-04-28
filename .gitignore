@@ -1,0 +1,13 @@
+# Node
+node_modules/
+
+# Flutter / Android
+build/
+.gradle/
+.gradle-user-home/
+android/.gradle/
+android/.gradle-user-home/
+
+# IDE
+.vscode/
+.idea/

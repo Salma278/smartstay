@@ -3,7 +3,6 @@ import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/home/property_details_page.dart';
 import 'package:smartstay/widgets/cards/property_card.dart';
 
-
 import '../../core/constants/app_color.dart';
 import '../navigation/navigator_screen.dart';
 
@@ -36,14 +35,14 @@ class SavedPage extends StatelessWidget {
                   ? const Center(
                       child: Text(
                         'Aucun logement sauvegarde',
-                        style: TextStyle(
+                        style: AppTextStyles.style(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     )
                   : Padding(
-                      padding: const EdgeInsets.symmetric(
+                      padding: const AppSpacingInsets.symmetric(
                         horizontal: 18,
                         vertical: 12,
                       ),
@@ -68,7 +67,8 @@ class SavedPage extends StatelessWidget {
                               Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => DetailsPage(property: property),
+                                  builder: (_) =>
+                                      DetailsPage(property: property),
                                 ),
                               );
                             },
@@ -85,12 +85,12 @@ class SavedPage extends StatelessWidget {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () {
                 final navigatorScreen = NavigatorScreen.of(context);
                 if (navigatorScreen != null) {
@@ -111,7 +111,7 @@ class SavedPage extends StatelessWidget {
           const Spacer(),
           const Text(
             'Saved',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -130,10 +130,10 @@ class SavedPage extends StatelessWidget {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),

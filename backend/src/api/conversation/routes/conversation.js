@@ -137,5 +137,32 @@ module.exports = {
         policies: ["global::authMiddleware"],
       },
     },
+    {
+      method: "PUT",
+      path: "/conversations/:id/block",
+      handler: "conversation.block",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/conversations/:id/unblock",
+      handler: "conversation.unblock",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "DELETE",
+      path: "/conversations/:id/messages/:messageId",
+      handler: "conversation.deleteMessage",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
   ],
 };

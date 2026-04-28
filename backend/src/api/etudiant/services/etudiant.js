@@ -1,6 +1,9 @@
 "use strict";
 
-const { sendEmail } = require("../../../utils/email");
+const { sendSmartStayEmail } = require("../../../utils/email");
+const {
+  validatePasswordOrThrow,
+} = require("../../../utils/password-policy");
 
 const ETUDIANT_POPULATE = ["user", "photo"];
 
@@ -146,6 +149,7 @@ module.exports = {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const normalizedPassword = validatePasswordOrThrow(password);
 
     const existingUserByEmail = await strapi.db
       .query("plugin::users-permissions.user")
@@ -177,7 +181,7 @@ module.exports = {
     const newUser = await strapi.plugins["users-permissions"].services.user.add({
       username: generatedUsername,
       email: normalizedEmail,
-      password,
+      password: normalizedPassword,
       role: studentRole.id,
       confirmed: true,
       blocked: false,
@@ -212,16 +216,23 @@ module.exports = {
       );
 
       try {
-        await sendEmail(
-          newUser.email,
-          "Bienvenue sur la plateforme",
-          `Bienvenue ${nom || ""} ${prenom || ""}, votre compte étudiant a été créé avec succès.`,
-          `
-            <h2>Bienvenue ${nom || ""} ${prenom || ""}</h2>
-            <p>Votre compte étudiant a été créé avec succès.</p>
-            <p>Vous pouvez maintenant vous connecter.</p>
-          `
-        );
+        await sendSmartStayEmail({
+          to: newUser.email,
+          subject: "Bienvenue sur SmartStay",
+          preheader: "Votre compte étudiant est prêt",
+          badge: "Onboarding SmartStay",
+          title: "Bienvenue dans SmartStay",
+          greeting: `Bonjour ${nom || ""} ${prenom || newUser.username || ""},`,
+          intro:
+            "Votre compte étudiant a été créé avec succès. Vous pouvez maintenant explorer les logements et envoyer vos demandes.",
+          highlights: [
+            "Profil: Étudiant",
+            `Email: ${newUser.email}`,
+            "Accès: Application SmartStay",
+          ],
+          note: "Conseil: complétez votre profil pour améliorer vos chances d'acceptation.",
+          footer: "SmartStay • Trouvez votre logement étudiant plus vite",
+        });
       } catch (emailError) {
         strapi.log.error("Erreur envoi email étudiant", emailError);
       }

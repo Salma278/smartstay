@@ -25,29 +25,29 @@ class AppTextField extends StatelessWidget {
       maxLines: maxLines,
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(
-          color: Colors.grey.shade400,
+        hintStyle: AppTextStyles.style(
+          color: AppColors.grey.shade400,
           fontWeight: FontWeight.w500,
         ),
         prefixIcon: prefixIcon == null
             ? null
-            : Icon(prefixIcon, color: Colors.grey.shade500),
+            : Icon(prefixIcon, color: AppColors.grey.shade500),
         suffixIcon: suffixIcon,
         filled: true,
         fillColor: AppColors.card,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadius.circular(18),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadius.circular(18),
           borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: AppRadius.circular(18),
           borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
         ),
-        contentPadding: const EdgeInsets.symmetric(
+        contentPadding: const AppSpacingInsets.symmetric(
           horizontal: 16,
           vertical: 16,
         ),

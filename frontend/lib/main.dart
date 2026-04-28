@@ -1,12 +1,23 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:smartstay/admin/login_admin.dart';
+import 'package:smartstay/admin/presentation/pages/admin_dashboard_page.dart';
+import 'package:smartstay/core/auth/auth_provider.dart';
+import 'package:smartstay/core/auth/protected_route.dart';
 import 'package:smartstay/views/auth/forgot_password_screen.dart';
 import 'package:smartstay/views/auth/login_screen.dart';
 import 'package:smartstay/views/auth/register_screen.dart';
 import 'package:smartstay/views/chat/firebase_push_service.dart';
+import 'package:smartstay/views/bookings/my_bookings_page.dart';
+import 'package:smartstay/views/colocation/colocation_details_page.dart';
+import 'package:smartstay/views/colocation/colocation_page.dart';
+import 'package:smartstay/views/colocation/publish_colocation_page.dart';
+import 'package:smartstay/views/home/add_listing_page.dart';
 import 'package:smartstay/views/navigation/navigator_screen.dart';
 import 'package:smartstay/views/onboarding/onboarding_screen.dart';
+import 'package:smartstay/views/reservations/reservations_page.dart';
 import 'package:smartstay/views/splash/splash_screen.dart';
 
 import 'core/constants/app_setting.dart';
@@ -58,29 +69,80 @@ class MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: AppSetting.appName,
-      navigatorKey: navKey,
+    return ChangeNotifierProvider(
+      create: (_) => AuthProvider(),
+      child: Consumer<AuthProvider>(
+        builder: (context, authProvider, _) {
+          authProvider.bindNavigator(navKey);
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: AppSetting.appName,
+            navigatorKey: navKey,
 
-      themeMode: _isDark ? ThemeMode.dark : ThemeMode.light,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+            themeMode: _isDark ? ThemeMode.dark : ThemeMode.light,
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
 
-      initialRoute: '/splash',
+            initialRoute: kIsWeb ? '/admin/login' : '/splash',
 
-      routes: {
-        '/splash': (_) => const SplashScreen(),
-        '/login': (_) => const LoginScreen(),
-        '/register': (_) => const RegisterScreen(),
-        '/forgot': (_) => const ForgotPasswordScreen(),
-        '/onboarding': (_) => const OnboardingScreen(),
-        '/NavigatorScreen': (_) => const NavigatorScreen(),
-      },
+            routes: {
+              '/splash': (_) => const SplashScreen(),
+              '/login': (_) => kIsWeb ? AdminLoginPage() : const LoginScreen(),
+              '/admin/login': (_) => AdminLoginPage(),
+              '/admin/dashboard': (_) => AdminDashboardPage(),
+              '/register': (_) => const RegisterScreen(),
+              '/forgot': (_) => const ForgotPasswordScreen(),
+              '/onboarding': (_) => const OnboardingScreen(),
+              '/NavigatorScreen': (_) => const ProtectedRoute(
+                routeName: '/NavigatorScreen',
+                child: NavigatorScreen(),
+              ),
+              '/my-bookings': (_) => const ProtectedRoute(
+                routeName: '/my-bookings',
+                child: MyBookingsPage(),
+              ),
+              '/colocation': (_) => const ProtectedRoute(
+                routeName: '/colocation',
+                child: ColocationPage(),
+              ),
+              '/colocation/publish': (_) => const ProtectedRoute(
+                routeName: '/colocation/publish',
+                child: PublishColocationPage(),
+              ),
+              '/reservations': (_) => const ProtectedRoute(
+                routeName: '/reservations',
+                child: ReservationsPage(),
+              ),
+              '/add-listing': (_) => const ProtectedRoute(
+                routeName: '/add-listing',
+                child: AddListingPage(),
+              ),
+            },
 
-      onUnknownRoute: (_) => MaterialPageRoute(
-        builder: (_) =>
-            const Scaffold(body: Center(child: Text("Route inconnue"))),
+            onGenerateRoute: (settings) {
+              final name = settings.name;
+              if (name != null && name.startsWith('/colocation/')) {
+                final idPart = name.replaceFirst('/colocation/', '');
+                final parsedId = int.tryParse(idPart);
+                if (parsedId != null) {
+                  return MaterialPageRoute(
+                    builder: (_) => ProtectedRoute(
+                      routeName: '/colocation/$parsedId',
+                      child: ColocationDetailsPage(postId: parsedId),
+                    ),
+                    settings: settings,
+                  );
+                }
+              }
+              return null;
+            },
+
+            onUnknownRoute: (_) => MaterialPageRoute(
+              builder: (_) =>
+                  const Scaffold(body: Center(child: Text("Route inconnue"))),
+            ),
+          );
+        },
       ),
     );
   }

@@ -1,61 +1,97 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
-import 'package:smartstay/model/auth%202/domain/usecases/sign_in_use_case.dart';
+import 'package:smartstay/core/di/injection_container.dart';
+import 'package:smartstay/admin/domain/usecases/admin_login_usecase.dart';
+import 'package:smartstay/core/constants/app_color.dart';
 
-import '../core/constants/app_color.dart';
-import 'domain/pages/admin_dashbord.dart';
+class AdminLoginPage extends StatefulWidget {
+  AdminLoginPage({super.key, AdminLoginUseCase? adminLoginUseCase})
+    : _adminLoginUseCase =
+          adminLoginUseCase ?? InjectionContainer.I.admin.adminLoginUseCase;
 
-class loginadmin extends StatefulWidget {
-  const loginadmin({super.key});
+  final AdminLoginUseCase _adminLoginUseCase;
 
   @override
-  State<loginadmin> createState() => _LoginAdminState();
+  State<AdminLoginPage> createState() => _AdminLoginPageState();
 }
 
-class _LoginAdminState extends State<loginadmin> {
+class _AdminLoginPageState extends State<AdminLoginPage> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
+  final FocusNode _emailFocusNode = FocusNode();
+  final FocusNode _passFocusNode = FocusNode();
 
-  bool _hidePass = true;
+  bool _showPassword = false;
+  bool _rememberMe = true;
   bool _isLoading = false;
-  final SignInUseCase _signInUseCase = SignInUseCase(ApiAuthRepository());
+  bool _isCardVisible = false;
+  bool _isButtonHovered = false;
+  bool _isButtonPressed = false;
+  String? _authError;
 
-  // Vérification email simple
-  bool _isValidEmail(String v) =>
-      RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(v.trim());
+  bool _isValidEmail(String value) {
+    return RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(value.trim());
+  }
+
+  String _mapAuthError(String raw) {
+    final message = raw.toLowerCase();
+    if (message.contains('email') && message.contains('invalide')) {
+      return 'Email invalide';
+    }
+    if (message.contains('identifiants invalides') ||
+        message.contains('mot de passe incorrect') ||
+        message.contains('incorrect')) {
+      return 'Mot de passe incorrect';
+    }
+    if (message.contains('désactivé')) {
+      return 'Compte administrateur désactivé';
+    }
+    return raw;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _isCardVisible = true);
+    });
+  }
 
   Future<void> _login() async {
-    FocusScope.of(context).unfocus(); // fermer le clavier
+    FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _authError = null;
+    });
     try {
-      final session = await _signInUseCase(
+      final session = await widget._adminLoginUseCase(
         email: _emailCtrl.text.trim(),
         password: _passCtrl.text.trim(),
       );
+
       if (!mounted) return;
 
       if (session == null || !session.isAdmin) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Accès réservé aux administrateurs")),
-        );
+        setState(() {
+          _authError = 'Accès réservé aux administrateurs autorisés';
+        });
         return;
       }
 
-      Navigator.pushAndRemoveUntil(
+      Navigator.pushNamedAndRemoveUntil(
         context,
-        MaterialPageRoute(
-          builder: (_) => const AdminDashboardPage(produits: [], publications: []),
-        ),
+        '/admin/dashboard',
         (route) => false,
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
-      );
+      setState(() {
+        _authError = _mapAuthError(
+          error.toString().replaceFirst('Exception: ', ''),
+        );
+      });
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -63,169 +99,374 @@ class _LoginAdminState extends State<loginadmin> {
     }
   }
 
-  InputDecoration _decoration({
-    required String hint,
-    required IconData icon,
-    Widget? suffix,
-  }) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(
-        color: AppColors.textGrey,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        fontFamily: 'Inter',
-      ),
-      prefixIcon: Icon(icon, color: AppColors.textGrey),
-      suffixIcon: suffix,
-      filled: true,
-      fillColor: AppColors.card.withOpacity(0.92),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(17)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(17),
-        borderSide: const BorderSide(color: AppColors.border, width: 2),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(17),
-        borderSide: const BorderSide(color: AppColors.seed, width: 2),
-      ),
-    );
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _emailFocusNode.dispose();
+    _passFocusNode.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
+    final isMobile = MediaQuery.of(context).size.width < 760;
     return Scaffold(
-      backgroundColor: AppColors.background,
-      resizeToAvoidBottomInset: true,
-      body: SizedBox.expand(
-        child: ColoredBox(
-          color: AppColors.background,
-          child: GestureDetector(
-            onTap: () => FocusScope.of(context).unfocus(),
-            child: SafeArea(
+      body: Stack(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [AppColors.hexFFEAF1FF, AppColors.white],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Center(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(0, 0, 0, bottomInset + 18),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 28),
-                        Center(
-                          child: Image.asset(
-                            "assets/logo.png",
-                            height: 120,
-                            fit: BoxFit.contain,
-                            filterQuality: FilterQuality.high,
-                          ),
+                padding: const AppSpacingInsets.all(24),
+                child: TweenAnimationBuilder<double>(
+                  duration: const Duration(milliseconds: 520),
+                  curve: Curves.easeOutCubic,
+                  tween: Tween<double>(
+                    begin: _isCardVisible ? 0 : 0.94,
+                    end: _isCardVisible ? 1 : 0.94,
+                  ),
+                  builder: (context, scale, child) {
+                    return AnimatedOpacity(
+                      duration: const Duration(milliseconds: 420),
+                      opacity: _isCardVisible ? 1 : 0,
+                      child: Transform.scale(scale: scale, child: child),
+                    );
+                  },
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    padding: AppSpacingInsets.symmetric(
+                      horizontal: isMobile ? 22 : 36,
+                      vertical: isMobile ? 24 : 32,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.white.withValues(alpha: 0.88),
+                      borderRadius: AppRadius.circular(20),
+                      border: Border.all(color: AppColors.hexFFE5EAF3),
+                      boxShadow: [
+                        AppShadows.custom(
+                          color: AppColors.hexFF1D4ED8.withValues(alpha: 0.12),
+                          blurRadius: 28,
+                          offset: const Offset(0, 12),
                         ),
-                        const SizedBox(height: 18),
-                        const Text(
-                          "Admin",
-                          style: TextStyle(
-                            color: AppColors.textDark,
-                            fontSize: 26,
-                            fontWeight: FontWeight.w900,
-                            fontFamily: 'Inter',
+                      ],
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildBrandingHeader(isMobile: isMobile),
+                          SizedBox(height: isMobile ? 24 : 30),
+                          Center(
+                            child: Text(
+                              'Espace Administrateur',
+                              style: AppTextStyles.style(
+                                fontSize: isMobile ? 30 : 34,
+                                color: AppColors.hexFF162746,
+                                fontWeight: FontWeight.w800,
+                                height: 1.1,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          "Connecte-toi pour accéder au dashboard admin.",
-                          style: TextStyle(
-                            color: AppColors.textGrey,
-                            fontSize: 15.5,
-                            height: 1.25,
-                            fontWeight: FontWeight.w600,
-                            fontFamily: 'Inter',
+                          const SizedBox(height: 10),
+                          const Center(
+                            child: Text(
+                              'Accès sécurisé à votre plateforme SmartStay',
+                              style: AppTextStyles.style(
+                                fontSize: 17,
+                                color: AppColors.hexFF64748B,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 18),
-                        _GlassCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                "Adresse email",
-                                style: TextStyle(
-                                  color: AppColors.textDark,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  fontFamily: 'Inter',
-                                ),
+                          const SizedBox(height: 26),
+                          _inputField(
+                            controller: _emailCtrl,
+                            focusNode: _emailFocusNode,
+                            icon: Icons.alternate_email_rounded,
+                            hint: 'Entrez votre adresse administrateur',
+                            keyboardType: TextInputType.emailAddress,
+                            validator: (value) {
+                              final v = (value ?? '').trim();
+                              if (v.isEmpty) return 'Email obligatoire';
+                              if (!_isValidEmail(v)) return 'Email invalide';
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 14),
+                          _inputField(
+                            controller: _passCtrl,
+                            focusNode: _passFocusNode,
+                            icon: Icons.lock_outline_rounded,
+                            hint: 'Entrez votre mot de passe sécurisé',
+                            obscureText: !_showPassword,
+                            validator: (value) {
+                              final v = (value ?? '').trim();
+                              if (v.isEmpty) return 'Mot de passe obligatoire';
+                              if (v.length < 8) return 'Minimum 8 caractères';
+                              return null;
+                            },
+                            suffix: IconButton(
+                              onPressed: () => setState(
+                                () => _showPassword = !_showPassword,
                               ),
-                              const SizedBox(height: 10),
-                              TextFormField(
-                                controller: _emailCtrl,
-                                keyboardType: TextInputType.emailAddress,
-                                validator: (value) {
-                                  final v = (value ?? "").trim();
-                                  if (v.isEmpty) return "Email obligatoire";
-                                  if (!_isValidEmail(v))
-                                    return "Email invalide";
-                                  return null;
-                                },
-                                decoration: _decoration(
-                                  hint: "Email admin",
-                                  icon: Icons.email_rounded,
-                                ),
+                              icon: Icon(
+                                _showPassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                color: AppColors.hexFF8392AF,
                               ),
-                              const SizedBox(height: 16),
-                              const Text(
-                                "Mot de passe",
-                                style: TextStyle(
-                                  color: AppColors.textDark,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  fontFamily: 'Inter',
-                                ),
+                            ),
+                          ),
+                          if (_authError != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const AppSpacingInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
                               ),
-                              const SizedBox(height: 10),
-                              TextFormField(
-                                controller: _passCtrl,
-                                obscureText: _hidePass,
-                                validator: (value) {
-                                  final v = (value ?? "").trim();
-                                  if (v.isEmpty)
-                                    return "Mot de passe obligatoire";
-                                  if (v.length < 8)
-                                    return "Minimum 8 caractères";
-                                  return null;
-                                },
-                                decoration: _decoration(
-                                  hint: "Mot de passe",
-                                  icon: Icons.lock_rounded,
-                                  suffix: IconButton(
-                                    onPressed: () {
-                                      setState(() => _hidePass = !_hidePass);
-                                    },
-                                    icon: Icon(
-                                      _hidePass
-                                          ? Icons.visibility_off_rounded
-                                          : Icons.visibility_rounded,
-                                      color: AppColors.textGrey,
-                                    ),
+                              decoration: BoxDecoration(
+                                color: AppColors.error.withValues(alpha: 0.10),
+                                borderRadius: AppRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColors.error.withValues(
+                                    alpha: 0.35,
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 32),
-                              _isLoading
-                                  ? const Center(
-                                      child: CircularProgressIndicator(),
-                                    )
-                                  : _PrimaryButton(
-                                      text: "Se connecter",
-                                      icon: Icons.login_rounded,
-                                      onPressed: _login,
+                              child: Text(
+                                _authError!,
+                                style: const AppTextStyles.style(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Row(
+                                children: [
+                                  Checkbox(
+                                    value: _rememberMe,
+                                    activeColor: AppColors.hexFF2F67E8,
+                                    onChanged: (_) => setState(
+                                      () => _rememberMe = !_rememberMe,
                                     ),
+                                  ),
+                                  const Text(
+                                    'Se souvenir de moi',
+                                    style: AppTextStyles.style(
+                                      fontSize: 15.5,
+                                      color: AppColors.hexFF314565,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pushNamed(context, '/forgot');
+                                },
+                                child: const Text(
+                                  'Mot de passe oublié ?',
+                                  style: AppTextStyles.style(
+                                    color: AppColors.hexFF2F67E8,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
+                          const SizedBox(height: 8),
+                          _buildPrimaryButton(),
+                          const SizedBox(height: 12),
+                          const Center(
+                            child: Text(
+                              'Connexion réservée aux administrateurs autorisés',
+                              style: AppTextStyles.style(
+                                color: AppColors.hexFF64748B,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 28),
+                          const Center(
+                            child: Text(
+                              'Besoin d’un accès ? Contactez votre administrateur système',
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.style(
+                                fontSize: 14.5,
+                                color: AppColors.hexFF6D7C98,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBrandingHeader({required bool isMobile}) {
+    return Row(
+      children: [
+        Container(
+          padding: const AppSpacingInsets.all(4),
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.circular(16),
+            boxShadow: [
+              AppShadows.custom(
+                color: AppColors.hexFF2F67E8.withValues(alpha: 0.20),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: AppRadius.circular(14),
+            child: Image.asset(
+              'assets/logo.jpeg',
+              width: isMobile ? 54 : 62,
+              height: isMobile ? 54 : 62,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RichText(
+                text: TextSpan(
+                  style: AppTextStyles.style(
+                    fontSize: isMobile ? 30 : 34,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.hexFF162746,
+                  ),
+                  children: [
+                    TextSpan(
+                      text: 'Smart',
+                      style: AppTextStyles.style(color: AppColors.hexFF2F67E8),
+                    ),
+                    const TextSpan(text: 'Stay'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Système intelligent de gestion immobilière',
+                style: AppTextStyles.style(
+                  fontSize: 14.5,
+                  color: AppColors.hexFF64748B,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPrimaryButton() {
+    final scale = _isButtonPressed ? 0.985 : 1.0;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isButtonHovered = true),
+      onExit: (_) => setState(() {
+        _isButtonHovered = false;
+        _isButtonPressed = false;
+      }),
+      child: GestureDetector(
+        onTapDown: _isLoading
+            ? null
+            : (_) => setState(() => _isButtonPressed = true),
+        onTapCancel: _isLoading
+            ? null
+            : () => setState(() => _isButtonPressed = false),
+        onTapUp: _isLoading
+            ? null
+            : (_) => setState(() => _isButtonPressed = false),
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 120),
+          scale: scale,
+          child: SizedBox(
+            width: double.infinity,
+            height: 58,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [AppColors.hexFF2F67E8, AppColors.hexFF1E40AF],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                ),
+                borderRadius: AppRadius.circular(16),
+                boxShadow: [
+                  AppShadows.custom(
+                    color: AppColors.hexFF1E40AF.withValues(
+                      alpha: _isButtonHovered ? 0.34 : 0.24,
+                    ),
+                    blurRadius: _isButtonHovered ? 20 : 14,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: AppRadius.circular(16),
+                  onTap: _isLoading ? null : _login,
+                  child: Center(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (_isLoading)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              color: AppColors.white,
+                              strokeWidth: 2.1,
+                            ),
+                          )
+                        else
+                          const Icon(
+                            Icons.lock_outline_rounded,
+                            color: AppColors.white,
+                            size: 19,
+                          ),
+                        const SizedBox(width: 10),
+                        Text(
+                          _isLoading ? 'Connexion...' : 'Se connecter',
+                          style: const AppTextStyles.style(
+                            color: AppColors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                          ),
                         ),
-                        const SizedBox(height: 24),
                       ],
                     ),
                   ),
@@ -237,92 +478,75 @@ class _LoginAdminState extends State<loginadmin> {
       ),
     );
   }
-}
 
-class _GlassCard extends StatelessWidget {
-  const _GlassCard({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-      decoration: BoxDecoration(
-        color: AppColors.card.withOpacity(0.92),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.border, width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 18,
-            offset: Offset(0, 10),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-}
-
-class _PrimaryButton extends StatelessWidget {
-  const _PrimaryButton({
-    required this.text,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String text;
-  final IconData icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 54,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(40),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF002E92), Color(0xFF3B82F6)],
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x332563EB),
-              blurRadius: 20,
-              offset: Offset(0, 8),
+  Widget _inputField({
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required IconData icon,
+    required String hint,
+    required String? Function(String?) validator,
+    TextInputType keyboardType = TextInputType.text,
+    bool obscureText = false,
+    Widget? suffix,
+  }) {
+    return AnimatedBuilder(
+      animation: focusNode,
+      builder: (context, child) {
+        final isFocused = focusNode.hasFocus;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            color: AppColors.white.withValues(alpha: 0.95),
+            borderRadius: AppRadius.circular(14),
+            border: Border.all(
+              color: isFocused ? AppColors.hexFF2F67E8 : AppColors.hexFFDCE5F2,
+              width: isFocused ? 1.8 : 1.4,
             ),
-          ],
-        ),
-        child: ElevatedButton(
-          onPressed: onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(40),
-            ),
+            boxShadow: isFocused
+                ? [
+                    AppShadows.custom(
+                      color: AppColors.hexFF2F67E8.withValues(alpha: 0.13),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                text,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  fontFamily: 'Inter',
-                ),
+          child: TextFormField(
+            controller: controller,
+            focusNode: focusNode,
+            keyboardType: keyboardType,
+            obscureText: obscureText,
+            validator: validator,
+            style: const AppTextStyles.style(fontSize: 16),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const AppTextStyles.style(
+                color: AppColors.hexFF95A3BC,
+                fontSize: 15.5,
               ),
-              const SizedBox(width: 10),
-              Icon(icon, color: Colors.white, size: 20),
-            ],
+              prefixIcon: Icon(
+                icon,
+                color: isFocused
+                    ? AppColors.hexFF2F67E8
+                    : AppColors.hexFF8392AF,
+                size: 21,
+              ),
+              suffixIcon: suffix,
+              filled: true,
+              fillColor: Colors.transparent,
+              border: InputBorder.none,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
+              contentPadding: const AppSpacingInsets.symmetric(
+                horizontal: 14,
+                vertical: 16,
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

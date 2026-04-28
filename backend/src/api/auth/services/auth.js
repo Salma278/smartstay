@@ -1,6 +1,9 @@
 "use strict";
 
-const { sendEmail } = require("../../../utils/email");
+const { sendSmartStayEmail } = require("../../../utils/email");
+const {
+  validatePasswordOrThrow,
+} = require("../../../utils/password-policy");
 
 const RESET_CODE_TTL_MS = 15 * 60 * 1000;
 
@@ -33,24 +36,6 @@ const parseResetCodePayload = (value) => {
   } catch (error) {
     return null;
   }
-};
-
-const validateNewPassword = (password) => {
-  const normalizedPassword = String(password || "").trim();
-
-  if (normalizedPassword.length < 8) {
-    throw new Error("Le mot de passe doit contenir au moins 8 caractères");
-  }
-
-  if (!/[A-Z]/.test(normalizedPassword)) {
-    throw new Error("Le mot de passe doit contenir au moins une majuscule");
-  }
-
-  if (!/\d/.test(normalizedPassword)) {
-    throw new Error("Le mot de passe doit contenir au moins un chiffre");
-  }
-
-  return normalizedPassword;
 };
 
 const ensureResetCodeIsValid = (user, code) => {
@@ -127,7 +112,7 @@ module.exports = {
       .query("plugin::users-permissions.user")
       .findOne({ where: { email: normalizedEmail } });
 
-    if (!user || !["student", "owner"].includes(user.user_role)) {
+    if (!user || !["student", "owner", "admin", "super_admin"].includes(user.user_role)) {
       return {
         message:
           "Si un compte existe avec cette adresse email, un code de réinitialisation a été envoyé",
@@ -141,28 +126,31 @@ module.exports = {
       data: { resetPasswordToken: serializeResetCodePayload(code) },
     });
 
-    const profileLabel = user.user_role === "owner" ? "propriétaire" : "étudiant";
+    const profileLabel =
+      user.user_role === "owner"
+        ? "propriétaire"
+        : user.user_role === "student"
+        ? "étudiant"
+        : "administrateur";
     const expiresInMinutes = Math.round(RESET_CODE_TTL_MS / 60000);
 
-    await sendEmail(
-      normalizedEmail,
-      "Code de réinitialisation SmartStay",
-      `Bonjour ${user.username},
-
-Votre code de réinitialisation SmartStay est : ${code}
-
-Ce code est valable ${expiresInMinutes} minutes pour votre compte ${profileLabel}.
-
-Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.`,
-      `
-        <h2>Réinitialisation du mot de passe</h2>
-        <p>Bonjour ${user.username},</p>
-        <p>Votre code de réinitialisation SmartStay est :</p>
-        <p style="font-size: 24px; font-weight: 700; letter-spacing: 4px;">${code}</p>
-        <p>Ce code est valable <strong>${expiresInMinutes} minutes</strong> pour votre compte ${profileLabel}.</p>
-        <p>Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.</p>
-      `
-    );
+    await sendSmartStayEmail({
+      to: normalizedEmail,
+      subject: "Code de réinitialisation SmartStay",
+      preheader: "Code OTP pour réinitialiser votre mot de passe",
+      badge: "Sécurité SmartStay",
+      title: "Réinitialisation du mot de passe",
+      greeting: `Bonjour ${user.username},`,
+      intro:
+        "Nous avons reçu une demande de réinitialisation de mot de passe pour votre compte.",
+      highlights: [
+        `Code de vérification: ${code}`,
+        `Durée de validité: ${expiresInMinutes} minutes`,
+        `Type de compte: ${profileLabel}`,
+      ],
+      note: "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet email.",
+      footer: "SmartStay • Sécurité & protection des comptes",
+    });
 
     return {
       message:
@@ -190,7 +178,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.
 
   async resetPassword(email, code, password) {
     const normalizedEmail = normalizeEmail(email);
-    const normalizedPassword = validateNewPassword(password);
+    const normalizedPassword = validatePasswordOrThrow(password);
 
     const user = await strapi.db
       .query("plugin::users-permissions.user")
@@ -233,7 +221,7 @@ Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet email.
       throw new Error("Ancien mot de passe incorrect");
     }
 
-    const normalizedPassword = validateNewPassword(newPassword);
+    const normalizedPassword = validatePasswordOrThrow(newPassword);
 
     await strapi.plugins["users-permissions"].services.user.edit(userId, {
       password: normalizedPassword,

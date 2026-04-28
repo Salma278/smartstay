@@ -1,0 +1,33 @@
+{
+  "kind": "collectionType",
+  "collectionName": "roommate_messages",
+  "info": {
+    "singularName": "roommate-message",
+    "pluralName": "roommate-messages",
+    "displayName": "Roommate Message",
+    "description": "Messages du chat colocation"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "chat": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::roommate-chat.roommate-chat"
+    },
+    "sender": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "text": {
+      "type": "text",
+      "required": true
+    },
+    "isRead": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

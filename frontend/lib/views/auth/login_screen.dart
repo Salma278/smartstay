@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/admin/domain/pages/admin_dashbord.dart';
+import 'package:provider/provider.dart';
+import 'package:smartstay/core/auth/auth_provider.dart';
 import 'package:smartstay/views/navigation/navigator_screen.dart';
 import '../../core/constants/app_color.dart';
 import '../../core/theme/app_decoration.dart';
-import '../../model/auth 2/data/repositories/api_auth_repository.dart';
-import '../../model/auth 2/domain/usecases/sign_in_use_case.dart';
-
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -18,7 +16,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
-  final SignInUseCase _signInUseCase = SignInUseCase(ApiAuthRepository());
 
   bool _hidePass = true;
   bool _isSubmitting = false;
@@ -46,33 +43,49 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final email = _emailCtrl.text.trim();
       final password = _passCtrl.text.trim();
-      final session = await _signInUseCase(email: email, password: password);
+      final authProvider = context.read<AuthProvider>();
+      final session = await authProvider.login(
+        email: email,
+        password: password,
+      );
 
       if (!mounted || session == null) return;
 
       if (session.isAdmin) {
+        await authProvider.clearSession();
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Connexion admin reussie')),
-        );
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const AdminDashboardPage()),
-          (route) => false,
+          const SnackBar(
+            content: Text(
+              'Acces admin indisponible sur mobile. Utilise la version web admin.',
+            ),
+          ),
         );
         return;
       }
 
+      authProvider.clearSessionExpiredFlag();
+      final pendingRoute = authProvider.consumePendingRoute();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Connexion reussie')));
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const NavigatorScreen()),
-        (route) => false,
-      );
+      if (pendingRoute != null && pendingRoute.trim().isNotEmpty) {
+        Navigator.of(
+          context,
+        ).pushNamedAndRemoveUntil(pendingRoute, (route) => false);
+      } else {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const NavigatorScreen()),
+          (route) => false,
+        );
+      }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -87,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(
+      hintStyle: const AppTextStyles.style(
         color: AppColors.hint,
         fontSize: 14,
         fontWeight: FontWeight.w500,
@@ -96,8 +109,8 @@ class _LoginScreenState extends State<LoginScreen> {
       prefixIcon: Icon(icon, color: AppColors.hint),
       suffixIcon: suffix,
       filled: true,
-      fillColor: Colors.white.withOpacity(0.92),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(17)),
+      fillColor: AppColors.white.withValues(alpha: 0.92),
+      border: OutlineInputBorder(borderRadius: AppRadius.circular(17)),
       enabledBorder: AppDecoration.authBorder(AppColors.softBorder),
       focusedBorder: AppDecoration.authBorder(AppColors.seed),
     );
@@ -117,9 +130,9 @@ class _LoginScreenState extends State<LoginScreen> {
             onTap: () => FocusScope.of(context).unfocus(),
             child: SafeArea(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(0, 0, 0, bottomInset + 18),
+                padding: AppSpacingInsets.fromLTRB(0, 0, 0, bottomInset + 18),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  padding: const AppSpacingInsets.symmetric(horizontal: 22),
                   child: Form(
                     key: _formKey,
                     child: Column(
@@ -137,7 +150,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 18),
                         const Text(
                           'Bienvenue',
-                          style: TextStyle(
+                          style: AppTextStyles.style(
                             color: AppColors.titleDark,
                             fontSize: 26,
                             fontWeight: FontWeight.w900,
@@ -146,8 +159,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Connecte-toi avec ton compte admin, proprietaire ou etudiant.',
-                          style: TextStyle(
+                          'Connecte-toi avec ton compte proprietaire ou etudiant.',
+                          style: AppTextStyles.style(
                             color: AppColors.muted,
                             fontSize: 15.5,
                             height: 1.25,
@@ -162,7 +175,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             children: [
                               const Text(
                                 'Adresse email',
-                                style: TextStyle(
+                                style: AppTextStyles.style(
                                   color: AppColors.titleDark,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -175,9 +188,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                 keyboardType: TextInputType.emailAddress,
                                 validator: (value) {
                                   final v = (value ?? '').trim();
-                                  if (v.isEmpty) return 'Email obligatoire';
-                                  if (!_isValidEmail(v))
+                                  if (v.isEmpty) {
+                                    return 'Email obligatoire';
+                                  }
+                                  if (!_isValidEmail(v)) {
                                     return 'Email invalide';
+                                  }
                                   return null;
                                 },
                                 decoration: _decoration(
@@ -188,7 +204,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 16),
                               const Text(
                                 'Mot de passe',
-                                style: TextStyle(
+                                style: AppTextStyles.style(
                                   color: AppColors.titleDark,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -234,7 +250,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   },
                                   child: const Text(
                                     'Mot de passe oublie ?',
-                                    style: TextStyle(
+                                    style: AppTextStyles.style(
                                       color: AppColors.seed,
                                       fontSize: 14,
                                       fontWeight: FontWeight.w900,
@@ -260,7 +276,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           children: [
                             const Text(
                               'Pas encore de compte ? ',
-                              style: TextStyle(
+                              style: AppTextStyles.style(
                                 color: AppColors.muted,
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -273,7 +289,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               },
                               child: const Text(
                                 "S'inscrire",
-                                style: TextStyle(
+                                style: AppTextStyles.style(
                                   color: AppColors.seed,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w900,
@@ -304,10 +320,10 @@ class _GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      padding: const AppSpacingInsets.fromLTRB(16, 18, 16, 16),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.92),
-        borderRadius: BorderRadius.circular(22),
+        color: AppColors.white.withValues(alpha: 0.92),
+        borderRadius: AppRadius.circular(22),
         border: Border.all(color: AppColors.border, width: 1.2),
         boxShadow: AppDecoration.cardShadow,
       ),
@@ -334,33 +350,31 @@ class _PrimaryButton extends StatelessWidget {
       height: 54,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(40),
+          borderRadius: AppRadius.circular(40),
           gradient: AppDecoration.authButtonGradient,
           boxShadow: AppDecoration.authButtonShadow,
         ),
         child: ElevatedButton(
           onPressed: onPressed,
           style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(40),
-            ),
+            backgroundColor: AppColors.transparent,
+            shadowColor: AppColors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: AppRadius.circular(40)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
                 text,
-                style: const TextStyle(
+                style: const AppTextStyles.style(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
-                  color: Colors.white,
+                  color: AppColors.white,
                   fontFamily: 'Inter',
                 ),
               ),
               const SizedBox(width: 10),
-              Icon(icon, color: Colors.white, size: 20),
+              Icon(icon, color: AppColors.white, size: 20),
             ],
           ),
         ),

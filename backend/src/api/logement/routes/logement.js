@@ -31,6 +31,15 @@ module.exports = {
       },
     },
     {
+      method: "PUT",
+      path: "/logements/:id/request-update",
+      handler: "logement.requestUpdate",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isOwner"],
+      },
+    },
+    {
       method: "DELETE",
       path: "/logements/:id",
       handler: "logement.delete",

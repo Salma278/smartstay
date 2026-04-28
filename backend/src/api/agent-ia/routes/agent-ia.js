@@ -12,6 +12,15 @@ module.exports = {
       },
     },
     {
+      method: "POST",
+      path: "/ai-agent/chat",
+      handler: "agent-ia.chat",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
       method: "GET",
       path: "/agent-ia/recommendations",
       handler: "agent-ia.recommendations",

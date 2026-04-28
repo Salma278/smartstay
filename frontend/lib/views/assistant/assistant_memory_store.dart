@@ -27,9 +27,7 @@ class AssistantMemoryStore {
     final existing = prefs.getStringList(_searchHistoryKey) ?? const [];
     final next = <String>[
       value,
-      ...existing.where(
-        (item) => item.toLowerCase() != value.toLowerCase(),
-      ),
+      ...existing.where((item) => item.toLowerCase() != value.toLowerCase()),
     ].take(12).toList();
     await prefs.setStringList(_searchHistoryKey, next);
   }
@@ -56,6 +54,12 @@ class AssistantMemoryStore {
       viewedPropertyIds: _decodeIntList(prefs.getString(_viewedIdsKey)),
       favoritePropertyIds: favoriteIds,
     );
+  }
+
+  Future<void> clearAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_searchHistoryKey);
+    await prefs.remove(_viewedIdsKey);
   }
 
   List<int> _decodeIntList(String? raw) {

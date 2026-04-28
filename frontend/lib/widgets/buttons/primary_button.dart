@@ -25,9 +25,7 @@ class PrimaryButton extends StatelessWidget {
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.card,
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.circular(18)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -38,7 +36,7 @@ class PrimaryButton extends StatelessWidget {
             ],
             Text(
               text,
-              style: const TextStyle(
+              style: const AppTextStyles.style(
                 color: AppColors.card,
                 fontWeight: FontWeight.w800,
                 fontSize: 15,

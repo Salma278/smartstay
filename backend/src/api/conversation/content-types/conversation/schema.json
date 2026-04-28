@@ -70,6 +70,19 @@
     },
     "contactRespondedAt": {
       "type": "datetime"
+    },
+    "blockedBy": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "blockedUser": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "blockedAt": {
+      "type": "datetime"
     }
   }
 }

@@ -620,159 +620,880 @@ const resolveIntent = (parsedQuery = {}) => {
   return "recommendations";
 };
 
+const APPROVED_STATUSES = ["approved", "APPROVED"];
+const ACTIVE_BOOKING_STATUSES = ["pending", "accepted", "confirmed"];
+const BOOKING_CONFIRMATION_TTL_MS = 15 * 60 * 1000;
+const bookingConfirmations = new Map();
+const cancelConfirmations = new Map();
+
+const SMART_CITY_DICTIONARY = [
+  "tunis",
+  "jendouba",
+  "kef",
+  "le kef",
+  "sfax",
+  "sousse",
+  "monastir",
+  "nabeul",
+  "ariana",
+  "manouba",
+  "bizerte",
+  "gabes",
+  "kairouan",
+  "beja",
+  "béja",
+  "mahdia",
+];
+
+const smartTypeFromText = (message = "") => {
+  const lower = normalizeText(message);
+  if (lower.includes("studio")) return "studio";
+  if (lower.includes("appartement") || lower.includes("apprt")) return "appartement";
+  if (lower.includes("colocation") || lower.includes("coloc")) return "colocation";
+  if (lower.includes("chambre")) return "chambre";
+  return null;
+};
+
+const smartCityFromText = (message = "") => {
+  const lower = normalizeText(message);
+  const city = SMART_CITY_DICTIONARY.find((item) => lower.includes(item));
+  if (!city) return null;
+  return city === "le kef" ? "kef" : city;
+};
+
+const parseDateFromText = (message = "") => {
+  const lower = normalizeText(message);
+  const iso = lower.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  if (iso) return iso[1];
+
+  const slash = lower.match(/\b(\d{2})\/(\d{2})\/(20\d{2})\b/);
+  if (!slash) return null;
+
+  const dd = slash[1];
+  const mm = slash[2];
+  const yyyy = slash[3];
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const parseIdsFromText = (message = "") => {
+  const lower = normalizeText(message);
+  const explicit = [...lower.matchAll(/(?:id|logement|reservation|re[́e]servation|booking|#)\s*(\d{1,8})/g)]
+    .map((m) => Number(m[1]))
+    .filter(Number.isFinite);
+
+  const plain = [...lower.matchAll(/\b(\d{1,8})\b/g)]
+    .map((m) => Number(m[1]))
+    .filter(Number.isFinite);
+
+  return {
+    explicit: [...new Set(explicit)],
+    plain: [...new Set(plain)],
+    merged: [...new Set([...explicit, ...plain])],
+  };
+};
+
+const parseEntitiesFromChat = (message = "", data = {}) => {
+  const ids = parseIdsFromText(message);
+  const payloadEntities = data.entities && typeof data.entities === "object" ? data.entities : {};
+
+  return {
+    city: payloadEntities.city || data.city || smartCityFromText(message),
+    maxPrice:
+      payloadEntities.maxPrice ||
+      data.maxPrice ||
+      parseBudgetFromMessage(message) ||
+      null,
+    type: payloadEntities.type || data.type || smartTypeFromText(message),
+    logementId:
+      Number(payloadEntities.logementId || data.logementId || ids.explicit[0]) || null,
+    logementIds:
+      Array.isArray(payloadEntities.logementIds)
+        ? payloadEntities.logementIds.map((v) => Number(v)).filter(Number.isFinite)
+        : ids.explicit.slice(0, 4),
+    reservationId:
+      Number(payloadEntities.reservationId || data.reservationId || ids.explicit[0]) || null,
+    date: payloadEntities.date || data.date || parseDateFromText(message),
+    startDate: payloadEntities.startDate || data.startDate || null,
+    endDate: payloadEntities.endDate || data.endDate || null,
+    confirmBooking:
+      data.confirmBooking === true ||
+      /\b(oui|ok|confirme|confirm[eé]|valide|vas-y|go)\b/.test(normalizeText(message)),
+    confirmAction:
+      data.confirmAction === true ||
+      data.confirmBooking === true ||
+      /\b(oui|ok|confirme|confirm[eé]|valide|vas-y|go)\b/.test(normalizeText(message)),
+  };
+};
+
+const detectIntentSmartStay = (message = "", entities = {}, userId = null) => {
+  const lower = normalizeText(message);
+  const pendingBooking = userId ? bookingConfirmations.get(Number(userId)) : null;
+  const pendingCancel = userId ? cancelConfirmations.get(Number(userId)) : null;
+
+  if ((entities.confirmBooking || entities.confirmAction) && pendingBooking?.logementId) {
+    return "create_booking";
+  }
+  if (entities.confirmAction && pendingCancel?.reservationId) {
+    return "cancel_booking";
+  }
+  if (/(annule|annuler|supprime).*(reservation|booking|demande)|^annule/.test(lower)) {
+    return "cancel_booking";
+  }
+  if (/(mes reservations|mes reservations|mes bookings|mes demandes|montre mes reservations)/.test(lower)) {
+    return "read_my_bookings";
+  }
+  if (/(reserve|reserver|booking)/.test(lower)) return "create_booking";
+  if (/(faire|creer|cr[ée]er|demande).*(reservation)/.test(lower)) return "create_booking";
+  if (/(compare|comparaison|comparer)/.test(lower)) return "compare_logements";
+  if (/(recommande|suggestion|suggest|meilleur|best)/.test(lower)) return "recommend_logements";
+  if (/(detail|details|infos|info).*(logement)|ce logement/.test(lower)) {
+    return "get_logement_details";
+  }
+  if (/(disponible|disponibilite|availability)/.test(lower)) {
+    return entities.logementId ? "check_logement_availability" : "search_logements";
+  }
+  if (
+    /(cherche|trouve|logement|studio|appartement|colocation|moins de|tnd|dt|a |à )/.test(lower) ||
+    entities.city ||
+    entities.maxPrice ||
+    entities.type
+  ) {
+    return "search_logements";
+  }
+  return "general";
+};
+
+const getEtudiantProfileByUserId = async (userId) => {
+  const student = await strapi.db.query("api::etudiant.etudiant").findOne({
+    where: { user: Number(userId) },
+    populate: ["user"],
+  });
+  if (!student) {
+    throw new Error("Profil étudiant introuvable");
+  }
+  return student;
+};
+
+const buildApprovedLogementWhere = (entities = {}) => {
+  const andFilters = [
+    { moderationStatus: { $in: APPROVED_STATUSES } },
+  ];
+
+  if (entities.city) {
+    andFilters.push({
+      $or: [
+        { city: { $containsi: entities.city } },
+        { location: { $containsi: entities.city } },
+        { address: { $containsi: entities.city } },
+      ],
+    });
+  }
+
+  if (entities.maxPrice) {
+    andFilters.push({ price: { $lte: Number(entities.maxPrice) } });
+  }
+
+  if (entities.type && entities.type !== "chambre") {
+    andFilters.push({ details: { $containsi: entities.type } });
+  }
+
+  return { $and: andFilters };
+};
+
+const toPublicLogement = (logement = {}, withDetails = false) => {
+  const imageUrls = Array.isArray(logement.images)
+    ? logement.images
+        .map((img) => img?.url)
+        .filter((url) => typeof url === "string" && url.trim().length > 0)
+    : [];
+
+  const owner = logement.owner || {};
+  const ownerUser = owner.user || {};
+  const ownerInfo = {
+    id: owner.id || null,
+    name: owner.agencyName || ownerUser.username || "Propriétaire",
+    verified: Boolean(owner.verified),
+  };
+
+  const dto = {
+    id: logement.id,
+    title: logement.title || "Logement",
+    city: logement.city || logement.location || null,
+    price: logement.price !== undefined && logement.price !== null ? Number(logement.price) : null,
+    type: logement.details || null,
+    availableNow: logement.availableNow === true,
+    rooms: logement.rooms ?? null,
+    amenities: Array.isArray(logement.amenities) ? logement.amenities : [],
+  };
+
+  if (withDetails) {
+    dto.description = logement.description || null;
+    dto.images = imageUrls;
+    dto.owner = ownerInfo;
+  }
+
+  return dto;
+};
+
+const hasAcceptedBookingConflict = async (logementId, startDate = null, endDate = null) => {
+  const where = {
+    logement: Number(logementId),
+    type: "booking",
+    status: "accepted",
+  };
+
+  if (startDate && endDate) {
+    where.$and = [
+      { startDate: { $lte: endDate } },
+      { endDate: { $gte: startDate } },
+    ];
+  } else {
+    const today = new Date().toISOString().slice(0, 10);
+    where.$or = [
+      { startDate: null },
+      { endDate: null },
+      { endDate: { $gte: today } },
+    ];
+  }
+
+  const count = await strapi.db.query("api::reservation.reservation").count({ where });
+  return count > 0;
+};
+
+const hasActiveBookingConflict = async (logementId, startDate = null, endDate = null) => {
+  const where = {
+    logement: Number(logementId),
+    type: "booking",
+    status: { $in: ACTIVE_BOOKING_STATUSES },
+  };
+
+  if (startDate && endDate) {
+    where.$and = [
+      { startDate: { $lte: endDate } },
+      { endDate: { $gte: startDate } },
+    ];
+  } else {
+    const today = new Date().toISOString().slice(0, 10);
+    where.$or = [
+      { startDate: null },
+      { endDate: null },
+      { endDate: { $gte: today } },
+    ];
+  }
+
+  const count = await strapi.db.query("api::reservation.reservation").count({ where });
+  return count > 0;
+};
+
+const checkLogementAvailability = async (logement, entities = {}) => {
+  if (!logement || logement.availableNow === false) {
+    return { available: false, reason: "Logement indisponible actuellement." };
+  }
+
+  const hasConflict = await hasAcceptedBookingConflict(
+    logement.id,
+    entities.startDate || entities.date || null,
+    entities.endDate || entities.date || null
+  );
+
+  if (hasConflict) {
+    return { available: false, reason: "Logement déjà réservé sur la période demandée." };
+  }
+
+  return { available: true, reason: "Logement disponible." };
+};
+
+const compareLogementPair = (a, b) => {
+  const scoreA = scoreForComparison(a, null);
+  const scoreB = scoreForComparison(b, null);
+  return {
+    first: a,
+    second: b,
+    winner: scoreA >= scoreB ? a : b,
+    scoreA,
+    scoreB,
+  };
+};
+
+const executeAction = async ({ user, intent, entities, message }) => {
+  const safeEntities = { ...entities };
+  const userId = Number(user.id);
+  const student = await getEtudiantProfileByUserId(userId);
+  const pendingBooking = bookingConfirmations.get(userId);
+  const pendingCancel = cancelConfirmations.get(userId);
+
+  if (intent === "create_booking" && !safeEntities.logementId && pendingBooking?.logementId) {
+    safeEntities.logementId = pendingBooking.logementId;
+  }
+  if (
+    intent === "cancel_booking" &&
+    !safeEntities.reservationId &&
+    safeEntities.confirmAction &&
+    pendingCancel?.reservationId
+  ) {
+    safeEntities.reservationId = pendingCancel.reservationId;
+  }
+
+  switch (intent) {
+    case "search_logements": {
+      const logements = await strapi.db.query("api::logement.logement").findMany({
+        where: buildApprovedLogementWhere(safeEntities),
+        populate: ["images", "owner", "owner.user"],
+        orderBy: [{ price: "asc" }, { createdAt: "desc" }],
+        limit: 12,
+      });
+
+      return {
+        intent,
+        entities: safeEntities,
+        data: {
+          logements: logements.map((item) => toPublicLogement(item)),
+          count: logements.length,
+        },
+      };
+    }
+    case "get_logement_details": {
+      if (!safeEntities.logementId) {
+        return {
+          intent,
+          entities: safeEntities,
+          error: "LOGEMENT_ID_REQUIRED",
+        };
+      }
+
+      const logement = await strapi.db.query("api::logement.logement").findOne({
+        where: {
+          id: Number(safeEntities.logementId),
+          moderationStatus: { $in: APPROVED_STATUSES },
+        },
+        populate: ["images", "owner", "owner.user"],
+      });
+
+      if (!logement) {
+        return { intent, entities: safeEntities, error: "LOGEMENT_NOT_FOUND" };
+      }
+
+      return {
+        intent,
+        entities: safeEntities,
+        data: { logement: toPublicLogement(logement, true) },
+      };
+    }
+    case "check_logement_availability": {
+      if (!safeEntities.logementId) {
+        return {
+          intent,
+          entities: safeEntities,
+          error: "LOGEMENT_ID_REQUIRED",
+        };
+      }
+
+      const logement = await strapi.db.query("api::logement.logement").findOne({
+        where: {
+          id: Number(safeEntities.logementId),
+          moderationStatus: { $in: APPROVED_STATUSES },
+        },
+      });
+
+      if (!logement) {
+        return { intent, entities: safeEntities, error: "LOGEMENT_NOT_FOUND" };
+      }
+
+      const availability = await checkLogementAvailability(logement, safeEntities);
+      return {
+        intent,
+        entities: safeEntities,
+        data: {
+          logement: toPublicLogement(logement),
+          availability,
+        },
+      };
+    }
+    case "create_booking": {
+      if (!safeEntities.logementId) {
+        return {
+          intent,
+          entities: safeEntities,
+          error: "LOGEMENT_ID_REQUIRED",
+        };
+      }
+
+      const logement = await strapi.db.query("api::logement.logement").findOne({
+        where: {
+          id: Number(safeEntities.logementId),
+          moderationStatus: { $in: APPROVED_STATUSES },
+        },
+        populate: ["owner", "owner.user"],
+      });
+
+      if (!logement) {
+        return { intent, entities: safeEntities, error: "LOGEMENT_NOT_FOUND" };
+      }
+
+      const availability = await checkLogementAvailability(logement, safeEntities);
+      if (!availability.available) {
+        return { intent, entities: safeEntities, error: "LOGEMENT_UNAVAILABLE", data: { availability } };
+      }
+
+      const hasActiveConflict = await hasActiveBookingConflict(
+        logement.id,
+        safeEntities.startDate || safeEntities.date || null,
+        safeEntities.endDate || safeEntities.date || null
+      );
+      if (hasActiveConflict) {
+        return { intent, entities: safeEntities, error: "LOGEMENT_ALREADY_RESERVED" };
+      }
+
+      if (!safeEntities.confirmBooking) {
+        bookingConfirmations.set(userId, {
+          logementId: Number(safeEntities.logementId),
+          createdAt: Date.now(),
+        });
+        return {
+          intent,
+          entities: safeEntities,
+          requiresConfirmation: true,
+          data: { logement: toPublicLogement(logement, true) },
+        };
+      }
+
+      const reservation = await strapi.entityService.create("api::reservation.reservation", {
+        data: {
+          type: "booking",
+          status: "pending",
+          requestedDate: new Date().toISOString(),
+          student: Number(student.id),
+          logement: Number(logement.id),
+          startDate: safeEntities.startDate || safeEntities.date || null,
+          endDate: safeEntities.endDate || safeEntities.date || null,
+          message: `Réservation créée via agent IA (${message || "chat"})`,
+        },
+        populate: {
+          logement: true,
+          student: true,
+        },
+      });
+
+      bookingConfirmations.delete(userId);
+
+      return {
+        intent,
+        entities: safeEntities,
+        data: {
+          reservation: {
+            id: reservation.id,
+            status: reservation.status,
+            type: reservation.type,
+            logementId: logement.id,
+          },
+          logement: toPublicLogement(logement),
+        },
+      };
+    }
+    case "cancel_booking": {
+      let reservationId = safeEntities.reservationId;
+      if (!reservationId) {
+        const activeReservations = await strapi.db.query("api::reservation.reservation").findMany({
+          where: {
+            student: Number(student.id),
+            type: "booking",
+            status: { $in: ACTIVE_BOOKING_STATUSES },
+          },
+          populate: ["logement"],
+          orderBy: { createdAt: "desc" },
+          limit: 20,
+        });
+
+        if (activeReservations.length === 1) {
+          reservationId = activeReservations[0].id;
+          cancelConfirmations.set(userId, {
+            reservationId: Number(reservationId),
+            createdAt: Date.now(),
+          });
+          return {
+            intent,
+            entities: {
+              ...safeEntities,
+              reservationId: Number(reservationId),
+            },
+            action: "cancel_booking",
+            requiresConfirmation: true,
+            data: {
+              reservation: {
+                id: activeReservations[0].id,
+                status: activeReservations[0].status,
+                logement: activeReservations[0].logement
+                  ? toPublicLogement(activeReservations[0].logement)
+                  : null,
+              },
+            },
+          };
+        } else if (activeReservations.length > 1) {
+          return {
+            intent,
+            entities: safeEntities,
+            action: "cancel_booking",
+            options: activeReservations.map((item) => ({
+              id: item.id,
+              title: item.logement?.title || `Réservation ${item.id}`,
+              city: item.logement?.city || item.logement?.location || null,
+            })),
+            data: {
+              options: activeReservations.map((item) => ({
+                id: item.id,
+                title: item.logement?.title || `Réservation ${item.id}`,
+                city: item.logement?.city || item.logement?.location || null,
+              })),
+            },
+          };
+        } else {
+          return {
+            intent,
+            entities: safeEntities,
+            error: "NO_ACTIVE_BOOKINGS",
+            data: { activeCount: 0 },
+          };
+        }
+      }
+
+      const reservation = await strapi.db.query("api::reservation.reservation").findOne({
+        where: {
+          id: Number(reservationId),
+          student: Number(student.id),
+        },
+        populate: ["logement"],
+      });
+
+      if (!reservation) {
+        return { intent, entities: safeEntities, error: "RESERVATION_NOT_FOUND_OR_FORBIDDEN" };
+      }
+
+      if (reservation.status === "cancelled") {
+        return {
+          intent,
+          entities: safeEntities,
+          error: "RESERVATION_ALREADY_CANCELLED",
+          data: { reservationId: reservation.id },
+        };
+      }
+
+      if (
+        safeEntities.confirmAction &&
+        (!pendingCancel || Number(pendingCancel.reservationId) !== Number(reservation.id))
+      ) {
+        cancelConfirmations.set(userId, {
+          reservationId: Number(reservation.id),
+          createdAt: Date.now(),
+        });
+        return {
+          intent,
+          entities: {
+            ...safeEntities,
+            reservationId: Number(reservation.id),
+          },
+          action: "cancel_booking",
+          requiresConfirmation: true,
+          data: {
+            reservation: {
+              id: reservation.id,
+              status: reservation.status,
+              logement: reservation.logement
+                ? toPublicLogement(reservation.logement)
+                : null,
+            },
+          },
+        };
+      }
+
+      if (!safeEntities.confirmAction) {
+        cancelConfirmations.set(userId, {
+          reservationId: Number(reservation.id),
+          createdAt: Date.now(),
+        });
+        return {
+          intent,
+          entities: {
+            ...safeEntities,
+            reservationId: Number(reservation.id),
+          },
+          action: "cancel_booking",
+          requiresConfirmation: true,
+          data: {
+            reservation: {
+              id: reservation.id,
+              status: reservation.status,
+              logement: reservation.logement
+                ? toPublicLogement(reservation.logement)
+                : null,
+            },
+          },
+        };
+      }
+
+      const updated = await strapi.entityService.update("api::reservation.reservation", Number(reservation.id), {
+        data: { status: "cancelled" },
+        populate: ["logement"],
+      });
+
+      cancelConfirmations.delete(userId);
+
+      return {
+        intent,
+        entities: safeEntities,
+        data: {
+          reservation: {
+            id: updated.id,
+            status: updated.status,
+            logementId: updated.logement?.id || null,
+          },
+        },
+      };
+    }
+    case "read_my_bookings": {
+      const bookings = await strapi.db.query("api::reservation.reservation").findMany({
+        where: {
+          student: Number(student.id),
+          type: "booking",
+        },
+        populate: ["logement", "logement.images", "logement.owner", "logement.owner.user"],
+        orderBy: { createdAt: "desc" },
+        limit: 20,
+      });
+
+      return {
+        intent,
+        entities: safeEntities,
+        data: {
+          reservations: bookings.map((booking) => ({
+            id: booking.id,
+            status: booking.status,
+            requestedDate: booking.requestedDate || null,
+            startDate: booking.startDate || null,
+            endDate: booking.endDate || null,
+            logement: booking.logement ? toPublicLogement(booking.logement) : null,
+          })),
+        },
+      };
+    }
+    case "recommend_logements": {
+      const logements = await strapi.db.query("api::logement.logement").findMany({
+        where: buildApprovedLogementWhere(safeEntities),
+        populate: ["images", "owner", "owner.user"],
+        orderBy: [{ availableNow: "desc" }, { price: "asc" }],
+        limit: 6,
+      });
+
+      const recommended = logements
+        .map((item) => toPublicLogement(item))
+        .map((item) => ({
+          ...item,
+          matchScore: Math.max(
+            0,
+            100 -
+              (safeEntities.maxPrice && item.price ? Math.max(0, item.price - safeEntities.maxPrice) : 0) -
+              (safeEntities.city && item.city && !normalizeText(item.city).includes(normalizeText(safeEntities.city)) ? 20 : 0)
+          ),
+        }))
+        .sort((a, b) => b.matchScore - a.matchScore);
+
+      return {
+        intent,
+        entities: safeEntities,
+        data: {
+          logements: recommended,
+          count: recommended.length,
+        },
+      };
+    }
+    case "compare_logements": {
+      const comparedIds = (safeEntities.logementIds || [])
+        .map((id) => Number(id))
+        .filter(Number.isFinite)
+        .slice(0, 2);
+
+      if (comparedIds.length < 2) {
+        return {
+          intent,
+          entities: safeEntities,
+          error: "TWO_LOGEMENTS_REQUIRED",
+        };
+      }
+
+      const logements = await strapi.db.query("api::logement.logement").findMany({
+        where: {
+          id: { $in: comparedIds },
+          moderationStatus: { $in: APPROVED_STATUSES },
+        },
+        populate: ["images", "owner", "owner.user"],
+      });
+
+      if (logements.length < 2) {
+        return {
+          intent,
+          entities: safeEntities,
+          error: "TWO_LOGEMENTS_REQUIRED",
+        };
+      }
+
+      const [a, b] = logements.map((item) => toPublicLogement(item, true));
+      const comparison = compareLogementPair(a, b);
+      return {
+        intent,
+        entities: safeEntities,
+        data: { comparison },
+      };
+    }
+    default:
+      return {
+        intent: "general",
+        entities: safeEntities,
+        data: {},
+      };
+  }
+};
+
+const generateResponse = ({ intent, actionResult }) => {
+  if (actionResult.error === "LOGEMENT_ID_REQUIRED") {
+    return "J’ai besoin de l’ID du logement pour continuer. Envoie-moi par exemple: réserve logement 12.";
+  }
+  if (actionResult.error === "RESERVATION_ID_REQUIRED") {
+    return "Je peux t’aider à annuler sans ID. Dis-moi juste quelle réservation annuler.";
+  }
+  if (actionResult.error === "NO_ACTIVE_BOOKINGS") {
+    return "Tu n’as pas de réservation active à annuler.";
+  }
+  if (actionResult.error === "LOGEMENT_NOT_FOUND") {
+    return "Je n’ai pas trouvé ce logement ou il n’est pas approuvé.";
+  }
+  if (actionResult.error === "LOGEMENT_UNAVAILABLE") {
+    return "Ce logement n’est pas disponible sur cette période.";
+  }
+  if (actionResult.error === "BOOKING_ALREADY_EXISTS") {
+    return "Tu as déjà une réservation active pour ce logement.";
+  }
+  if (actionResult.error === "LOGEMENT_ALREADY_RESERVED") {
+    return "Ce logement a déjà une réservation active. Choisis un autre logement ou d'autres dates.";
+  }
+  if (actionResult.error === "RESERVATION_NOT_FOUND_OR_FORBIDDEN") {
+    return "Je ne peux annuler que tes propres réservations.";
+  }
+  if (actionResult.error === "RESERVATION_ALREADY_CANCELLED") {
+    return "Cette réservation est déjà annulée.";
+  }
+  if (actionResult.error === "TWO_LOGEMENTS_REQUIRED") {
+    return "Pour comparer, envoie 2 IDs logement. Exemple: compare logements 12 et 18.";
+  }
+
+  if (intent === "search_logements") {
+    const count = actionResult.data?.count || 0;
+    const city = actionResult.entities?.city ? ` à ${actionResult.entities.city}` : "";
+    const budget = actionResult.entities?.maxPrice ? ` sous ${actionResult.entities.maxPrice} TND` : "";
+    const type = actionResult.entities?.type ? `${actionResult.entities.type}s` : "logements";
+    return count > 0
+      ? `J’ai trouvé ${count} ${type}${city}${budget}.`
+      : "Je n’ai trouvé aucun logement avec ces critères. On élargit un peu le budget ou la ville ?";
+  }
+
+  if (intent === "get_logement_details") {
+    const logement = actionResult.data?.logement;
+    return `Détails logement: ${logement?.title || "N/A"}, ${logement?.city || "ville N/A"}, ${logement?.price || "N/A"} TND.`;
+  }
+
+  if (intent === "check_logement_availability") {
+    return actionResult.data?.availability?.available
+      ? "Ce logement est disponible. Tu veux confirmer la réservation ?"
+      : "Ce logement est indisponible pour le moment.";
+  }
+
+  if (intent === "create_booking") {
+    if (actionResult.requiresConfirmation) {
+      return "Ce logement est disponible. Tu confirmes la réservation ?";
+    }
+    return "Réservation créée avec succès.";
+  }
+
+  if (intent === "cancel_booking") {
+    if (Array.isArray(actionResult.options) && actionResult.options.length > 0) {
+      return "Choisis la réservation à annuler.";
+    }
+    if (actionResult.requiresConfirmation) {
+      const title = actionResult.data?.reservation?.logement?.title;
+      return title
+        ? `Tu veux annuler la réservation pour "${title}" ?`
+        : "Tu veux confirmer l’annulation de cette réservation ?";
+    }
+    return "Réservation annulée avec succès.";
+  }
+
+  if (intent === "read_my_bookings") {
+    const count = actionResult.data?.reservations?.length || 0;
+    return count > 0
+      ? `J’ai trouvé ${count} réservation(s) pour ton compte.`
+      : "Tu n’as pas de réservation pour le moment.";
+  }
+
+  if (intent === "recommend_logements") {
+    const count = actionResult.data?.count || 0;
+    return count > 0
+      ? `Je te recommande ${count} logement(s) bien adaptés à ton besoin.`
+      : "Je n’ai pas encore de recommandation avec ces critères.";
+  }
+
+  if (intent === "compare_logements") {
+    const winner = actionResult.data?.comparison?.winner;
+    return winner
+      ? `Comparaison faite. Le meilleur choix ici est "${winner.title}".`
+      : "Je n’ai pas pu finaliser la comparaison.";
+  }
+
+  return "Je suis prêt à t’aider: recherche, réservation, annulation, ou comparaison.";
+};
+
 module.exports = {
   async chat(user, data = {}) {
-    const profile = await getStudentProfile(user.id);
-    const request = data.message || data.question || "";
-    if (!request) {
-      throw new Error("Message utilisateur requis");
+    const request = (data.message || data.question || "").trim();
+    if (!request) throw new Error("Message utilisateur requis");
+
+    const userId = Number(user.id);
+    const pendingBooking = bookingConfirmations.get(userId);
+    if (pendingBooking && Date.now() - pendingBooking.createdAt > BOOKING_CONFIRMATION_TTL_MS) {
+      bookingConfirmations.delete(userId);
+    }
+    const pendingCancel = cancelConfirmations.get(userId);
+    if (pendingCancel && Date.now() - pendingCancel.createdAt > BOOKING_CONFIRMATION_TTL_MS) {
+      cancelConfirmations.delete(userId);
     }
 
-    const preferences = normalizePreferences(profile);
-    const parsedQuery = parseUserQuery(request, {
-      budget: preferences.budget,
-      location: preferences.location,
-      logementType: preferences.logementType,
+    const entities = parseEntitiesFromChat(request, data);
+    const intent = detectIntentSmartStay(request, entities, userId);
+
+    const actionResult = await executeAction({
+      user,
+      intent,
+      entities,
+      message: request,
     });
-    const intent = resolveIntent(parsedQuery);
-    const effectiveQuery =
-      intent === "recommendations" || intent === "matching"
-        ? parsedQuery
-        : { ...parsedQuery, type: null };
 
-    const logements = await findLogementRecommendations(profile, {
-      budget: effectiveQuery.budget ?? preferences.budget,
-      location: effectiveQuery.ville ?? preferences.location,
-      logementType: effectiveQuery.type ?? preferences.logementType,
+    const answer = generateResponse({
+      intent: actionResult.intent,
+      actionResult,
     });
-    const rankedLogements = rankLogements(logements, effectiveQuery);
-
-    const candidates = await findMatchingProfiles(profile, {
-      preferredGender: parsedQuery.options.includes("entre filles")
-        ? "female"
-        : preferences.preferredGender || null,
-      smokingAllowed: parsedQuery.options.includes("non fumeur")
-        ? false
-        : preferences.smokingAllowed,
-      cleanlinessLevel: parsedQuery.options.includes("calme")
-        ? "high"
-        : preferences.cleanlinessLevel,
-    });
-    const userProfile = formatStudentProfile(profile);
-
-    let answer = "";
-
-    if (intent === "generate_message") {
-      const preferredLogement = rankedLogements[0] || logements[0] || null;
-      answer = await buildClaudePrompt({
-        userProfile,
-        preferences,
-        logements: preferredLogement ? [preferredLogement] : [],
-        request,
-        instructions:
-          "Tu dois rediger un message court, poli et pret a envoyer. Reponds uniquement avec le texte du message, sans explication.",
-      });
-
-      if (!answer || answer.length < 20) {
-        answer = buildLocalMessageTemplate({
-          userName: userProfile?.name,
-          text: request,
-          logement: preferredLogement,
-        });
-      }
-    } else if (intent === "compare") {
-      const comparePoolRaw = await findLogementRecommendations(profile, {
-        budget: parsedQuery.budget ?? preferences.budget,
-        location: parsedQuery.ville ?? preferences.location,
-        logementType: null,
-      });
-      const comparePool = rankLogements(comparePoolRaw, { ...parsedQuery, type: null });
-      const [a, b] = findMentionedLogements(request, comparePool);
-      if (a && b) {
-        const scoreA = scoreForComparison(a, parsedQuery.budget ?? preferences.budget);
-        const scoreB = scoreForComparison(b, parsedQuery.budget ?? preferences.budget);
-        const winner = scoreA >= scoreB ? a : b;
-
-        answer = [
-          `Comparaison rapide entre "${a.title}" et "${b.title}" :`,
-          `- ${a.title}: ${a.price || "N/A"} dt, zone ${a.location || "non precisee"}, score ${scoreA}/100.`,
-          `- ${b.title}: ${b.price || "N/A"} dt, zone ${b.location || "non precisee"}, score ${scoreB}/100.`,
-          `Je recommande "${winner.title}" pour ton profil actuel.`,
-        ].join("\n");
-      } else {
-        answer = "Je n'ai pas pu identifier clairement les deux logements a comparer. Donne leurs noms exacts.";
-      }
-    } else if (intent === "analyze_listing") {
-      const target = rankedLogements[0] || logements[0];
-      if (!target) {
-        answer = "Je n'ai pas assez d'informations sur l'annonce. Donne le nom exact du logement pour une analyse fiable.";
-      } else {
-        const riskSignals = [];
-        if (!target.location) riskSignals.push("localisation incomplète");
-        if (target.price && target.price < 120) riskSignals.push("prix anormalement bas");
-        if (!target.title || target.title.length < 4) riskSignals.push("titre peu informatif");
-        const verdict = riskSignals.length >= 2 ? "plutôt suspecte" : "globalement acceptable";
-        answer = `Cette annonce semble ${verdict}. ${riskSignals.length ? `Points d'attention: ${riskSignals.join(", ")}.` : "Je te conseille quand même de verifier identité du propriétaire, contrat et visite sur place."}`;
-      }
-    } else if (intent === "matching") {
-      const userPrefs = {
-        budget: parsedQuery.budget ?? preferences.budget,
-        ville: parsedQuery.ville ?? preferences.location,
-        preferredGender: parsedQuery.options.includes("entre filles")
-          ? "female"
-          : preferences.preferredGender || "any",
-        nonSmoker: parsedQuery.options.includes("non fumeur"),
-        cleanliness: parsedQuery.options.includes("calme") ? "high" : preferences.cleanlinessLevel,
-      };
-      const rankedCandidates = rankRoommateProfiles(candidates, userPrefs).slice(0, 5);
-      const summary = await buildClaudePrompt({
-        userProfile,
-        preferences,
-        candidates: rankedCandidates,
-        request,
-        instructions:
-          "Reponds en 6 lignes max. Propose des profils compatibles avec score et raison en restant tres concret.",
-      });
-      answer = summary;
-    } else if (intent === "recommendations") {
-      const topResults = rankedLogements.slice(0, 5);
-      const naturalIntro = buildNaturalHousingResponse(parsedQuery, topResults);
-      const summary = await buildClaudePrompt({
-        userProfile,
-        preferences: {
-          ...preferences,
-          budget: parsedQuery.budget ?? preferences.budget,
-          logementType: parsedQuery.type ?? preferences.logementType,
-          location: parsedQuery.ville ?? preferences.location,
-        },
-        logements: topResults,
-        request,
-        instructions:
-          "Reponds en 6 lignes max. Reformule la demande puis recommande 2-3 logements maximum avec justification courte.",
-      });
-      answer = `${naturalIntro}\n\n${summary}`;
-    } else {
-      answer = await buildClaudePrompt({
-        userProfile,
-        preferences,
-        logements: rankedLogements,
-        candidates,
-        request,
-        instructions:
-          "Reponds en francais simple, clair et utile, sans inventer d'informations.",
-      });
-    }
 
     return {
       message: "Réponse générée par l'agent IA",
       data: {
         answer,
-        intent,
+        intent: actionResult.intent,
+        entities: actionResult.entities,
+        requiresConfirmation: Boolean(actionResult.requiresConfirmation),
+        action: actionResult.action || null,
+        options: actionResult.options || actionResult.data?.options || [],
         context: {
-          preferences,
-          parsedQuery,
-          logements: rankedLogements,
-          candidates,
+          logements: actionResult.data?.logements || [],
+          reservations: actionResult.data?.reservations || [],
+          comparison: actionResult.data?.comparison || null,
+          reservation: actionResult.data?.reservation || null,
+          logement: actionResult.data?.logement || null,
         },
       },
     };

@@ -210,6 +210,33 @@ module.exports = {
       },
     },
     {
+      method: "GET",
+      path: "/admin/logement-update-requests",
+      handler: "admin.getLogementUpdateRequests",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/admin/logement-update-requests/:id/approve",
+      handler: "admin.approveLogementUpdateRequest",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
+      method: "PUT",
+      path: "/admin/logement-update-requests/:id/reject",
+      handler: "admin.rejectLogementUpdateRequest",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware", "global::isAdmin"],
+      },
+    },
+    {
       method: "PUT",
       path: "/admin/logements/:id/validate",
       handler: "admin.validateLogement",

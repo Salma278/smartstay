@@ -1,0 +1,83 @@
+{
+  "kind": "collectionType",
+  "collectionName": "colocation_posts",
+  "info": {
+    "singularName": "colocation-post",
+    "pluralName": "colocation-posts",
+    "displayName": "Colocation Post",
+    "description": "Publications de colocation des étudiants"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "student": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::etudiant.etudiant"
+    },
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "email": {
+      "type": "email",
+      "required": true
+    },
+    "wilaya": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string",
+      "required": true
+    },
+    "budget": {
+      "type": "decimal",
+      "required": true
+    },
+    "logementType": {
+      "type": "enumeration",
+      "enum": ["studio", "appartement", "colocation", "chambre"],
+      "default": "colocation",
+      "required": true
+    },
+    "description": {
+      "type": "text",
+      "required": true
+    },
+    "images": {
+      "type": "json"
+    },
+    "preferenceGender": {
+      "type": "enumeration",
+      "enum": ["male", "female", "mixed"],
+      "default": "mixed"
+    },
+    "preferenceSmoker": {
+      "type": "boolean",
+      "default": false
+    },
+    "preferenceLifestyle": {
+      "type": "enumeration",
+      "enum": ["calme", "sociable", "fetard"],
+      "default": "calme"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "active", "inactive", "rejected"],
+      "default": "pending",
+      "required": true
+    },
+    "moderationAction": {
+      "type": "enumeration",
+      "enum": ["create", "update", "delete"],
+      "default": "create",
+      "required": true
+    }
+  }
+}

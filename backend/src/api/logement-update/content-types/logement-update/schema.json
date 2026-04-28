@@ -28,16 +28,23 @@
     },
     "type": {
       "type": "enumeration",
-      "enum": ["delete"],
-      "default": "delete",
+      "enum": ["delete", "update"],
+      "default": "update",
       "required": true
     },
     "reason": {
-      "type": "string",
-      "required": true
+      "type": "string"
     },
     "customReason": {
       "type": "text"
+    },
+    "changes": {
+      "type": "json"
+    },
+    "newImage": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": ["images"]
     },
     "status": {
       "type": "enumeration",

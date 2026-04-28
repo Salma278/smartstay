@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:smartstay/core/constants/app_setting.dart';
+import 'package:smartstay/core/network/api_auth_interceptor.dart';
 import 'package:smartstay/core/utils/picked_image_data.dart';
 import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
 import 'package:smartstay/model/logement/domain/repositories/owner_listing_repository.dart';
@@ -80,6 +81,27 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
     return lastResponse!;
   }
 
+  Future<http.Response> _deleteWithFallback({
+    required List<String> paths,
+    required Map<String, String> headers,
+  }) async {
+    http.Response? lastResponse;
+    for (final path in paths) {
+      final response = await http.delete(
+        Uri.parse(AppSetting.apiUrl(path)),
+        headers: headers,
+      );
+      lastResponse = response;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response;
+      }
+      if (response.statusCode != 404) {
+        return response;
+      }
+    }
+    return lastResponse!;
+  }
+
   @override
   Future<Map<String, dynamic>> createListing({
     required String title,
@@ -108,7 +130,7 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session introuvable');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
     if (!session.isOwner && !session.isAdmin) {
       throw Exception('Acces refuse: owner ou admin requis');
@@ -157,9 +179,13 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
     final response = await _postWithFallback(
       paths: paths,
       headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Authorization': 'Bearer ${session.token}',
+        ...ApiAuthInterceptor.withAuthorization(
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          token: session.token,
+        ),
       },
       body: requestBody,
     );
@@ -173,7 +199,7 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
   Future<List<Map<String, dynamic>>> fetchMyListings() async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session introuvable');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
     if (!session.isOwner) {
       throw Exception('Acces refuse: owner requis');
@@ -182,9 +208,13 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
     final response = await _getWithFallback(
       paths: const ['/logements/my-logements'],
       headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Authorization': 'Bearer ${session.token}',
+        ...ApiAuthInterceptor.withAuthorization(
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          token: session.token,
+        ),
       },
     );
 
@@ -199,23 +229,44 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
   Future<Map<String, dynamic>> updateListing({
     required int logementId,
     required Map<String, dynamic> data,
+    List<PickedImageData> selectedImages = const [],
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session introuvable');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
     if (!session.isOwner) {
       throw Exception('Acces refuse: owner requis');
     }
 
+    final payload = <String, dynamic>{...data};
+    if (selectedImages.isNotEmpty) {
+      payload['imagesBase64'] = selectedImages
+          .map(
+            (image) => {
+              'fileName': image.fileName,
+              'mimeType': image.mimeType ?? 'image/png',
+              'imageBase64': base64Encode(image.bytes),
+            },
+          )
+          .toList();
+    }
+
     final response = await _putWithFallback(
-      paths: ['/logements/$logementId'],
+      paths: [
+        '/logements/$logementId/request-update',
+        '/logements/$logementId',
+      ],
       headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Authorization': 'Bearer ${session.token}',
+        ...ApiAuthInterceptor.withAuthorization(
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          token: session.token,
+        ),
       },
-      body: jsonEncode(data),
+      body: jsonEncode(payload),
     );
 
     final body = _decodeBody(response);
@@ -231,7 +282,7 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
   }) async {
     final session = await _authRepository.getSavedSession();
     if (session == null) {
-      throw Exception('Session introuvable');
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
     }
     if (!session.isOwner) {
       throw Exception('Acces refuse: owner requis');
@@ -240,14 +291,133 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
     final response = await _postWithFallback(
       paths: ['/logements/$logementId/request-delete'],
       headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Authorization': 'Bearer ${session.token}',
+        ...ApiAuthInterceptor.withAuthorization(
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          token: session.token,
+        ),
       },
       body: jsonEncode({
         'reason': reason.trim(),
         'customReason': customReason?.trim(),
       }),
+    );
+
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body['data'] as Map<String, dynamic>? ?? const {};
+  }
+
+  @override
+  Future<Map<String, dynamic>> addListingImages({
+    required int logementId,
+    required List<PickedImageData> images,
+  }) async {
+    final session = await _authRepository.getSavedSession();
+    if (session == null) {
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
+    }
+    if (!session.isOwner) {
+      throw Exception('Acces refuse: owner requis');
+    }
+    if (images.isEmpty) {
+      throw Exception('Aucune image a ajouter');
+    }
+
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse(AppSetting.apiUrl('/logements/$logementId/images')),
+    );
+    request.headers['Accept'] = 'application/json';
+    request.headers.addAll(
+      ApiAuthInterceptor.withAuthorization(
+        headers: const {},
+        token: session.token,
+      ),
+    );
+    for (final image in images) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'images',
+          image.bytes,
+          filename: image.fileName,
+        ),
+      );
+    }
+
+    final streamed = await request.send();
+    final response = await http.Response.fromStream(streamed);
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body['data'] as Map<String, dynamic>? ?? const {};
+  }
+
+  @override
+  Future<Map<String, dynamic>> replaceListingImage({
+    required int logementId,
+    required int imageId,
+    required PickedImageData image,
+  }) async {
+    final session = await _authRepository.getSavedSession();
+    if (session == null) {
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
+    }
+    if (!session.isOwner) {
+      throw Exception('Acces refuse: owner requis');
+    }
+
+    final request = http.MultipartRequest(
+      'PUT',
+      Uri.parse(AppSetting.apiUrl('/logements/$logementId/images/$imageId')),
+    );
+    request.headers['Accept'] = 'application/json';
+    request.headers.addAll(
+      ApiAuthInterceptor.withAuthorization(
+        headers: const {},
+        token: session.token,
+      ),
+    );
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'image',
+        image.bytes,
+        filename: image.fileName,
+      ),
+    );
+
+    final streamed = await request.send();
+    final response = await http.Response.fromStream(streamed);
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    return body['data'] as Map<String, dynamic>? ?? const {};
+  }
+
+  @override
+  Future<Map<String, dynamic>> deleteListingImage({
+    required int logementId,
+    required int imageId,
+  }) async {
+    final session = await _authRepository.getSavedSession();
+    if (session == null) {
+      throw Exception('Session expirée. Reconnecte-toi pour continuer.');
+    }
+    if (!session.isOwner) {
+      throw Exception('Acces refuse: owner requis');
+    }
+
+    final response = await _deleteWithFallback(
+      paths: ['/logements/$logementId/images/$imageId'],
+      headers: {
+        ...ApiAuthInterceptor.withAuthorization(
+          headers: const {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          token: session.token,
+        ),
+      },
     );
 
     final body = _decodeBody(response);
@@ -278,6 +448,11 @@ class ApiOwnerListingRepository implements OwnerListingRepository {
   }
 
   void _ensureSuccess(http.Response response, Map<String, dynamic> body) {
+    ApiAuthInterceptor.throwIfUnauthorized(
+      response,
+      authRepository: _authRepository,
+      requestedRoute: '/add-listing',
+    );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
     }

@@ -1,16 +1,32 @@
-# frontend
+# SmartStay
 
-A new Flutter project.
+[![Backend Express CI](https://github.com/Salma278/SmartStay/actions/workflows/backend-express-ci.yml/badge.svg)](https://github.com/Salma278/SmartStay/actions/workflows/backend-express-ci.yml)
 
-## Getting Started
+Application de recherche de logement et de gestion de colocation etudiante.
 
-This project is a starting point for a Flutter application.
+## Backend principal
 
-A few resources to get you started if this is your first Flutter project:
+Le backend Express + IA est documente ici:
+- [backend-express/README.md](backend-express/README.md)
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## CI
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Le workflow GitHub Actions actif:
+- `.github/workflows/backend-express-ci.yml`
+
+Jobs:
+- `unit-tests`
+- `integration-db-tests`
+
+## Protection de branche recommandee (GitHub)
+
+Pour la branche `main`, activer:
+- `Require a pull request before merging`
+- `Require approvals` (minimum 1)
+- `Require status checks to pass before merging`
+- Checks obligatoires:
+  - `unit-tests`
+  - `integration-db-tests`
+- `Require branches to be up to date before merging`
+- `Require conversation resolution before merging`
+- `Do not allow bypassing the above settings`

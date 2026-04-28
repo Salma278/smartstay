@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:smartstay/model/auth%202/data/repositories/api_auth_repository.dart';
+import 'package:provider/provider.dart';
+import 'package:smartstay/core/auth/auth_provider.dart';
+import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
 
 class AuthFlow {
   AuthFlow._();
@@ -8,8 +10,7 @@ class AuthFlow {
     final message = error?.toString().toLowerCase() ?? '';
     return message.contains('session expir') ||
         message.contains('reconnecte-toi') ||
-        message.contains('401') ||
-        message.contains('403');
+        message.contains('401');
   }
 
   static Future<void> logoutAndRedirectToLogin(
@@ -17,18 +18,34 @@ class AuthFlow {
     ApiAuthRepository? authRepository,
     String? message,
   }) async {
-    final repository = authRepository ?? ApiAuthRepository();
-    await repository.clearSession();
-
-    if (!context.mounted) {
+    final provider = context.read<AuthProvider>();
+    if (provider.isAuthenticated) {
+      await provider.logout(message: message);
       return;
     }
-
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (message != null && message.trim().isNotEmpty) {
-      messenger?.showSnackBar(SnackBar(content: Text(message)));
+    final repository = authRepository ?? ApiAuthRepository();
+    await repository.clearSession();
+    if (context.mounted) {
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
+  }
 
-    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+  static Future<bool> ensureAuthenticated(
+    BuildContext context, {
+    required String requestedRoute,
+    String message = 'Reconnecte-toi pour continuer.',
+  }) async {
+    final provider = context.read<AuthProvider>();
+    if (!provider.isAuthenticated) {
+      await provider.loadSession();
+    }
+    if (provider.isAuthenticated) {
+      return true;
+    }
+    await provider.redirectToLogin(
+      requestedRoute: requestedRoute,
+      message: message,
+    );
+    return false;
   }
 }

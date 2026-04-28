@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use, avoid_web_libraries_in_flutter
+
 import 'dart:async';
 import 'dart:html' as html;
 import 'dart:typed_data';
@@ -35,11 +37,7 @@ Future<PickedImageData?> pickProfileImage() async {
     }
 
     completer.complete(
-      PickedImageData(
-        bytes: bytes,
-        fileName: file.name,
-        mimeType: file.type,
-      ),
+      PickedImageData(bytes: bytes, fileName: file.name, mimeType: file.type),
     );
   });
 
@@ -88,11 +86,7 @@ Future<List<PickedImageData>> pickMultipleImages() async {
       }
 
       completer.complete(
-        PickedImageData(
-          bytes: bytes,
-          fileName: file.name,
-          mimeType: file.type,
-        ),
+        PickedImageData(bytes: bytes, fileName: file.name, mimeType: file.type),
       );
     });
 

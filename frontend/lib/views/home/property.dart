@@ -19,6 +19,10 @@ class Property {
     this.availableNow = false,
     this.availableFrom,
     this.availableTo,
+    this.visitAvailabilityStartTime = '08:00',
+    this.visitAvailabilityEndTime = '20:00',
+    this.visitSlotDurationMinutes = 60,
+    this.visitAvailabilityEnabled = true,
     this.rules = const [],
     this.latitude,
     this.longitude,
@@ -30,6 +34,8 @@ class Property {
     this.petsAllowed = false,
     this.amenities = const [],
     this.reviewCount = 0,
+    this.isColocationPost = false,
+    this.colocationPostId,
   });
 
   final String id;
@@ -51,6 +57,10 @@ class Property {
   final bool availableNow;
   final String? availableFrom;
   final String? availableTo;
+  final String visitAvailabilityStartTime;
+  final String visitAvailabilityEndTime;
+  final int visitSlotDurationMinutes;
+  final bool visitAvailabilityEnabled;
   final double? latitude;
   final double? longitude;
   final int? rooms;
@@ -61,6 +71,8 @@ class Property {
   final bool petsAllowed;
   final List<String> amenities;
   final int reviewCount;
+  final bool isColocationPost;
+  final int? colocationPostId;
   bool favorite;
 
   Property copyWith({
@@ -84,6 +96,10 @@ class Property {
     bool? availableNow,
     String? availableFrom,
     String? availableTo,
+    String? visitAvailabilityStartTime,
+    String? visitAvailabilityEndTime,
+    int? visitSlotDurationMinutes,
+    bool? visitAvailabilityEnabled,
     List<String>? rules,
     double? latitude,
     double? longitude,
@@ -95,6 +111,8 @@ class Property {
     bool? petsAllowed,
     List<String>? amenities,
     int? reviewCount,
+    bool? isColocationPost,
+    int? colocationPostId,
   }) {
     return Property(
       id: id ?? this.id,
@@ -116,6 +134,14 @@ class Property {
       availableNow: availableNow ?? this.availableNow,
       availableFrom: availableFrom ?? this.availableFrom,
       availableTo: availableTo ?? this.availableTo,
+      visitAvailabilityStartTime:
+          visitAvailabilityStartTime ?? this.visitAvailabilityStartTime,
+      visitAvailabilityEndTime:
+          visitAvailabilityEndTime ?? this.visitAvailabilityEndTime,
+      visitSlotDurationMinutes:
+          visitSlotDurationMinutes ?? this.visitSlotDurationMinutes,
+      visitAvailabilityEnabled:
+          visitAvailabilityEnabled ?? this.visitAvailabilityEnabled,
       rules: rules ?? this.rules,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
@@ -127,6 +153,8 @@ class Property {
       petsAllowed: petsAllowed ?? this.petsAllowed,
       amenities: amenities ?? this.amenities,
       reviewCount: reviewCount ?? this.reviewCount,
+      isColocationPost: isColocationPost ?? this.isColocationPost,
+      colocationPostId: colocationPostId ?? this.colocationPostId,
     );
   }
 }

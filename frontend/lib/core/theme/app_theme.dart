@@ -11,7 +11,7 @@ class AppTheme {
       scaffoldBackgroundColor: AppColors.surfaceAlt,
       appBarTheme: const AppBarTheme(
         centerTitle: true,
-        backgroundColor: Colors.transparent,
+        backgroundColor: AppColors.transparent,
         elevation: 0,
         foregroundColor: AppColors.titleDark,
       ),
@@ -25,7 +25,7 @@ class AppTheme {
       brightness: Brightness.dark,
       appBarTheme: const AppBarTheme(
         centerTitle: true,
-        backgroundColor: Colors.transparent,
+        backgroundColor: AppColors.transparent,
         elevation: 0,
       ),
     );

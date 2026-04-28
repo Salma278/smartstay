@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_color.dart';
@@ -62,7 +64,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
             const SizedBox(height: 20),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 24),
                 child: Column(
                   children: [
                     _sectionCard(
@@ -71,7 +73,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                         children: [
                           const Text(
                             'Choose your favorite',
-                            style: TextStyle(
+                            style: AppTextStyles.style(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textDark,
@@ -103,7 +105,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                                 filled: true,
                                 fillColor: AppColors.card,
                                 border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: AppRadius.circular(16),
                                   borderSide: BorderSide.none,
                                 ),
                               ),
@@ -115,23 +117,23 @@ class _FavoritesPageState extends State<FavoritesPage> {
                             height: 54,
                             child: DecoratedBox(
                               decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(40),
+                                borderRadius: AppRadius.circular(40),
                                 gradient: AppDecoration.authButtonGradient,
                                 boxShadow: AppDecoration.authButtonShadow,
                               ),
                               child: ElevatedButton(
                                 onPressed: saveFavorite,
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.transparent,
-                                  shadowColor: Colors.transparent,
+                                  backgroundColor: AppColors.transparent,
+                                  shadowColor: AppColors.transparent,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(40),
+                                    borderRadius: AppRadius.circular(40),
                                   ),
                                 ),
                                 child: const Text(
                                   'Save',
-                                  style: TextStyle(
-                                    color: Colors.white,
+                                  style: AppTextStyles.style(
+                                    color: AppColors.white,
                                     fontWeight: FontWeight.w900,
                                     fontSize: 18,
                                     fontFamily: 'Inter',
@@ -148,7 +150,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                       _sectionCard(
                         child: Text(
                           'Saved favorite: $savedFavorite',
-                          style: const TextStyle(
+                          style: const AppTextStyles.style(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textDark,
@@ -167,12 +169,12 @@ class _FavoritesPageState extends State<FavoritesPage> {
 
   Widget _buildTopBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
+      padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
           _iconBox(
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: AppRadius.circular(16),
               onTap: () {
                 final navigatorScreen = NavigatorScreen.of(context);
                 if (navigatorScreen != null) {
@@ -193,7 +195,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
           const Spacer(),
           const Text(
             'Favorites',
-            style: TextStyle(
+            style: AppTextStyles.style(
               fontSize: 19,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
@@ -217,10 +219,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
       width: 48,
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.circular(16),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.05),
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
@@ -233,13 +235,13 @@ class _FavoritesPageState extends State<FavoritesPage> {
   Widget _sectionCard({required Widget child}) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const AppSpacingInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: AppRadius.circular(24),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+          AppShadows.custom(
+            color: AppColors.black.withValues(alpha: 0.04),
             blurRadius: 16,
             offset: const Offset(0, 8),
           ),

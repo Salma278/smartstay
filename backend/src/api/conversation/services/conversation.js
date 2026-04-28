@@ -7,6 +7,7 @@ const MESSAGE_ENTITY = "api::message.message";
 const CONTACT_PENDING = "pending";
 const CONTACT_ACCEPTED = "accepted";
 const CONTACT_REJECTED = "rejected";
+const MESSAGE_DELETE_WINDOW_MS = 10 * 60 * 1000;
 
 const CONVERSATION_POPULATE = {
   logement: {
@@ -23,6 +24,8 @@ const CONVERSATION_POPULATE = {
   archivedBy: true,
   deletedBy: true,
   contactRequestedBy: true,
+  blockedBy: true,
+  blockedUser: true,
 };
 
 const MESSAGE_POPULATE = {
@@ -140,6 +143,16 @@ const ensureOwnerCanRespond = (conversation, userId) => {
   if (conversation.contactStatus !== CONTACT_PENDING) {
     throw new Error("Cette demande a déjà été traitée");
   }
+};
+
+const getBlockState = (conversation) => {
+  const blockedBy = Number(conversation?.blockedBy?.id || conversation?.blockedBy || 0);
+  const blockedUser = Number(conversation?.blockedUser?.id || conversation?.blockedUser || 0);
+  return {
+    isBlocked: blockedBy > 0 && blockedUser > 0,
+    blockedBy,
+    blockedUser,
+  };
 };
 
 const normalizeParticipants = (conversation) => {
@@ -284,6 +297,16 @@ const formatConversation = async (conversation) => {
       ownerProfile?.main_image?.url ||
       conversation.logement?.owner?.main_image?.url ||
       null,
+    isBlocked:
+      Number(conversation?.blockedBy?.id || conversation?.blockedBy || 0) > 0 &&
+      Number(conversation?.blockedUser?.id || conversation?.blockedUser || 0) > 0,
+    blockedByUserId: Number(
+      conversation?.blockedBy?.id || conversation?.blockedBy || 0
+    ) || null,
+    blockedUserId: Number(
+      conversation?.blockedUser?.id || conversation?.blockedUser || 0
+    ) || null,
+    blockedAt: conversation?.blockedAt || null,
   };
 };
 
@@ -751,12 +774,91 @@ module.exports = {
       throw new Error("La demande de contact doit être acceptée avant de discuter");
     }
 
+    const blockState = getBlockState(conversation);
+    if (blockState.isBlocked) {
+      throw new Error("Vous ne pouvez pas envoyer de message dans cette conversation");
+    }
+
     return await createMessageRecord({
       conversationId,
       senderId: user.id,
       text,
       files,
     });
+  },
+
+  async blockConversation(user, conversationId) {
+    const conversation = await ensureConversationAccess(user, conversationId);
+    const currentUserId = Number(user.id);
+    const participantIds = normalizeParticipants(conversation).map(Number);
+    const targetUserId = participantIds.find((id) => id !== currentUserId);
+
+    if (!targetUserId) {
+      throw new Error("Impossible de déterminer l'utilisateur à bloquer");
+    }
+
+    await strapi.entityService.update(CONVERSATION_ENTITY, Number(conversationId), {
+      data: {
+        blockedBy: currentUserId,
+        blockedUser: targetUserId,
+        blockedAt: new Date().toISOString(),
+      },
+    });
+
+    return await formatConversation(await getConversation(conversationId));
+  },
+
+  async unblockConversation(user, conversationId) {
+    const conversation = await ensureConversationAccess(user, conversationId);
+    const currentUserId = Number(user.id);
+    const blockedByUserId = Number(
+      conversation?.blockedBy?.id || conversation?.blockedBy || 0
+    );
+
+    if (!blockedByUserId) {
+      return await formatConversation(conversation);
+    }
+
+    if (blockedByUserId !== currentUserId) {
+      throw new Error("Seul l'utilisateur qui a bloqué peut débloquer");
+    }
+
+    await strapi.entityService.update(CONVERSATION_ENTITY, Number(conversationId), {
+      data: {
+        blockedBy: null,
+        blockedUser: null,
+        blockedAt: null,
+      },
+    });
+
+    return await formatConversation(await getConversation(conversationId));
+  },
+
+  async deleteMessage(user, conversationId, messageId) {
+    const conversation = await ensureConversationAccess(user, conversationId);
+    const userId = Number(user.id);
+
+    const message = await strapi.db.query(MESSAGE_ENTITY).findOne({
+      where: { id: Number(messageId), conversation: Number(conversation.id) },
+      populate: ["sender"],
+    });
+
+    if (!message) {
+      throw new Error("Message introuvable");
+    }
+
+    const senderId = Number(message?.sender?.id || message?.sender || 0);
+    if (senderId !== userId) {
+      throw new Error("Vous ne pouvez supprimer que vos propres messages");
+    }
+    const createdAt = Date.parse(message?.createdAt || "");
+    if (Number.isFinite(createdAt) && Date.now() - createdAt > MESSAGE_DELETE_WINDOW_MS) {
+      throw new Error("Vous pouvez supprimer un message pour tous uniquement dans les 10 minutes");
+    }
+
+    await strapi.entityService.delete(MESSAGE_ENTITY, Number(messageId));
+
+    return { deleted: true, id: Number(messageId), conversationId: Number(conversationId) };
   },
 
   async markAllMessagesRead(user, conversationId) {

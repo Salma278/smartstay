@@ -19,6 +19,17 @@ const RESERVATION_POPULATE = {
 };
 
 const VALID_TYPES = ["visit", "booking"];
+const APPROVED_LOGEMENT_STATUSES = ["approved", "APPROVED"];
+const ACTIVE_BOOKING_STATUSES = ["pending", "accepted", "confirmed"];
+const ACTIVE_VISIT_STATUSES = ["pending", "accepted"];
+const GLOBAL_VISIT_START_MINUTES = 8 * 60;
+const GLOBAL_VISIT_END_MINUTES = 20 * 60;
+const DEFAULT_VISIT_AVAILABILITY = {
+  startTime: "08:00",
+  endTime: "20:00",
+  slotDurationMinutes: 60,
+  enabled: true,
+};
 
 const getReservationTypeLabel = (type) =>
   type === "visit" ? "visite" : "réservation";
@@ -36,6 +47,7 @@ const getOwnerResponseNotificationText = (type, status) => {
   const statusLabels = {
     accepted: "acceptée",
     rejected: "rejetée",
+    proposed: "mise à jour",
     completed: "complétée",
     cancelled: "annulée",
   };
@@ -247,7 +259,7 @@ const findBookingConflict = async (
 ) => {
   const where = {
     logement: Number(logementId),
-    status: "accepted",
+    status: { $in: ACTIVE_BOOKING_STATUSES },
     startDate: { $lte: endDate },
     endDate: { $gte: startDate },
   };
@@ -260,6 +272,130 @@ const findBookingConflict = async (
     where,
   });
 
+  return count > 0;
+};
+
+const parseMinutesFromSlot = (value) => {
+  const text = String(value || "").trim();
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(text);
+  if (!match) {
+    throw new Error("visitTime invalide, format attendu HH:mm");
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return { text: `${String(hours).padStart(2, "0")}:${match[2]}`, total: hours * 60 + minutes };
+};
+
+const toPositiveInteger = (value, fallback) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return Math.round(parsed);
+};
+
+const resolveVisitAvailability = (logement) => {
+  const raw = logement?.visitAvailability || {};
+  const startText = raw.startTime || DEFAULT_VISIT_AVAILABILITY.startTime;
+  const endText = raw.endTime || DEFAULT_VISIT_AVAILABILITY.endTime;
+  const start = parseMinutesFromSlot(startText);
+  const end = parseMinutesFromSlot(endText);
+
+  const boundedStart = Math.max(start.total, GLOBAL_VISIT_START_MINUTES);
+  const boundedEnd = Math.min(end.total, GLOBAL_VISIT_END_MINUTES);
+
+  if (boundedEnd < boundedStart) {
+    throw new Error("visitAvailability invalide: endTime doit être après startTime");
+  }
+
+  return {
+    enabled: raw.enabled !== false,
+    startTime: `${String(Math.floor(boundedStart / 60)).padStart(2, "0")}:${String(
+      boundedStart % 60
+    ).padStart(2, "0")}`,
+    endTime: `${String(Math.floor(boundedEnd / 60)).padStart(2, "0")}:${String(
+      boundedEnd % 60
+    ).padStart(2, "0")}`,
+    startMinutes: boundedStart,
+    endMinutes: boundedEnd,
+    slotDurationMinutes: toPositiveInteger(raw.slotDurationMinutes, DEFAULT_VISIT_AVAILABILITY.slotDurationMinutes),
+  };
+};
+
+const buildAllowedVisitSlots = (availability) => {
+  const slots = [];
+  let cursor = availability.startMinutes;
+  while (cursor <= availability.endMinutes) {
+    const hours = String(Math.floor(cursor / 60)).padStart(2, "0");
+    const minutes = String(cursor % 60).padStart(2, "0");
+    slots.push(`${hours}:${minutes}`);
+    cursor += availability.slotDurationMinutes;
+  }
+  return slots;
+};
+
+const isVisitTimeInsideAvailability = ({ totalMinutes, availability }) => {
+  return (
+    totalMinutes >= availability.startMinutes &&
+    totalMinutes <= availability.endMinutes &&
+    totalMinutes >= GLOBAL_VISIT_START_MINUTES &&
+    totalMinutes <= GLOBAL_VISIT_END_MINUTES
+  );
+};
+
+const assertVisitTimeAllowed = ({ parsedSlot, availability }) => {
+  if (!isVisitTimeInsideAvailability({ totalMinutes: parsedSlot.total, availability })) {
+    throw new Error("L'heure demandée est hors des créneaux autorisés");
+  }
+};
+
+const getPreferenceWindow = (preference) => {
+  const normalized = String(preference || "").trim().toLowerCase();
+  if (normalized === "matin") return { start: 8 * 60, end: 11 * 60, anchor: 10 * 60 };
+  if (normalized === "apres-midi" || normalized === "après-midi") {
+    return { start: 12 * 60, end: 16 * 60, anchor: 14 * 60 };
+  }
+  if (normalized === "soir") return { start: 17 * 60, end: 20 * 60, anchor: 18 * 60 };
+  return null;
+};
+
+const normalizeVisitRequestDate = (value) => {
+  if (!value) {
+    throw new Error("visitDate est requis");
+  }
+  const asDate = new Date(value);
+  if (Number.isNaN(asDate.getTime())) {
+    throw new Error("visitDate invalide");
+  }
+  return {
+    dateOnly: asDate.toISOString().slice(0, 10),
+    startOfDayIso: new Date(`${asDate.toISOString().slice(0, 10)}T00:00:00.000Z`).toISOString(),
+    endOfDayIso: new Date(`${asDate.toISOString().slice(0, 10)}T23:59:59.999Z`).toISOString(),
+  };
+};
+
+const buildVisitDateTimeIso = (dateOnly, slotText) => {
+  return new Date(`${dateOnly}T${slotText}:00.000Z`).toISOString();
+};
+
+const findVisitConflict = async ({ logementId, visitDate, visitTime, excludeReservationId = null }) => {
+  const day = normalizeVisitRequestDate(visitDate);
+  const where = {
+    logement: Number(logementId),
+    type: "visit",
+    status: { $in: ACTIVE_VISIT_STATUSES },
+    visitTime,
+    visitDate: {
+      $gte: day.startOfDayIso,
+      $lte: day.endOfDayIso,
+    },
+  };
+
+  if (excludeReservationId) {
+    where.id = { $ne: Number(excludeReservationId) };
+  }
+
+  const count = await strapi.db.query("api::reservation.reservation").count({ where });
   return count > 0;
 };
 
@@ -345,6 +481,35 @@ const createOrActivateChat = async (studentUserId, logementId) => {
   return conversation;
 };
 
+const listTakenVisitSlots = async ({ logementId, visitDate, excludeReservationId = null }) => {
+  const day = normalizeVisitRequestDate(visitDate);
+  const where = {
+    logement: Number(logementId),
+    type: "visit",
+    status: { $in: ACTIVE_VISIT_STATUSES },
+    visitDate: {
+      $gte: day.startOfDayIso,
+      $lte: day.endOfDayIso,
+    },
+  };
+
+  if (excludeReservationId) {
+    where.id = { $ne: Number(excludeReservationId) };
+  }
+
+  const reservations = await strapi.db.query("api::reservation.reservation").findMany({
+    where,
+    select: ["visitTime"],
+    limit: 500,
+  });
+
+  return new Set(
+    reservations
+      .map((item) => String(item?.visitTime || "").trim())
+      .filter(Boolean)
+  );
+};
+
 module.exports = {
   async create(userId, data) {
     const student = await getEtudiantByUserId(userId);
@@ -353,12 +518,23 @@ module.exports = {
       throw new Error("logementId est requis");
     }
 
-    if (!data?.type || !VALID_TYPES.includes(data.type)) {
+    const normalizedType =
+      data?.type === "visit" || data?.type === "booking"
+        ? data.type
+        : data?.type == null && data?.visitDate
+        ? "visit"
+        : data?.type;
+
+    if (!normalizedType || !VALID_TYPES.includes(normalizedType)) {
       throw new Error("type doit être visit ou booking");
     }
 
     const logement = await getLogementById(data.logementId);
     const ownerUserId = logement.owner?.user?.id;
+
+    if (!APPROVED_LOGEMENT_STATUSES.includes(logement.moderationStatus)) {
+      throw new Error("Ce logement n'est pas approuvé pour réservation");
+    }
 
     if (!ownerUserId) {
       throw new Error("Propriétaire du logement introuvable");
@@ -369,15 +545,49 @@ module.exports = {
     }
 
     let visitDate = null;
+    let visitTime = null;
     let startDate = null;
     let endDate = null;
     let numberOfMonths = null;
 
-    if (data.visitDate) {
-      visitDate = normalizeDate(data.visitDate, "datetime");
+    if (normalizedType === "visit") {
+      const availability = resolveVisitAvailability(logement);
+      if (!availability.enabled) {
+        throw new Error("Les visites sont désactivées pour ce logement");
+      }
+
+      let requestedSlot = String(data?.visitTime || "").trim();
+      const visitDay = normalizeVisitRequestDate(data?.visitDate);
+
+      if (!requestedSlot && data?.visitDate) {
+        const parsed = new Date(data.visitDate);
+        if (!Number.isNaN(parsed.getTime())) {
+          requestedSlot =
+            `${String(parsed.getUTCHours()).padStart(2, "0")}:${String(parsed.getUTCMinutes()).padStart(2, "0")}`;
+        }
+      }
+
+      if (!requestedSlot) {
+        throw new Error("visitTime est requis");
+      }
+
+      const parsedSlot = parseMinutesFromSlot(requestedSlot);
+      assertVisitTimeAllowed({ parsedSlot, availability });
+
+      const hasVisitConflict = await findVisitConflict({
+        logementId: logement.id,
+        visitDate: visitDay.dateOnly,
+        visitTime: parsedSlot.text,
+      });
+      if (hasVisitConflict) {
+        throw new Error("Ce créneau est déjà pris. Choisis un autre horaire.");
+      }
+
+      visitTime = parsedSlot.text;
+      visitDate = buildVisitDateTimeIso(visitDay.dateOnly, visitTime);
     }
 
-    if (data.type === "booking") {
+    if (normalizedType === "booking") {
       startDate = data.startDate ? normalizeDate(data.startDate, "date") : null;
       endDate = data.endDate ? normalizeDate(data.endDate, "date") : null;
       numberOfMonths = data.numberOfMonths ? Number(data.numberOfMonths) : null;
@@ -406,11 +616,12 @@ module.exports = {
       "api::reservation.reservation",
       {
         data: {
-          type: data.type,
+          type: normalizedType,
           status: "pending",
           message: data.message || null,
           requestedDate: new Date().toISOString(),
           visitDate,
+          visitTime,
           startDate,
           endDate,
           numberOfMonths,
@@ -448,6 +659,72 @@ module.exports = {
     });
 
     return reservation;
+  },
+
+  async getAvailableVisitSlots({ logementId, visitDate, preference }) {
+    const logement = await getLogementById(logementId);
+    const availability = resolveVisitAvailability(logement);
+    if (!availability.enabled) {
+      throw new Error("Les visites sont désactivées pour ce logement");
+    }
+
+    const normalizedVisitDay = normalizeVisitRequestDate(visitDate);
+    const takenSlots = await listTakenVisitSlots({
+      logementId: logement.id,
+      visitDate: normalizedVisitDay.dateOnly,
+    });
+
+    const now = new Date();
+    const isToday = normalizedVisitDay.dateOnly === now.toISOString().slice(0, 10);
+    const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+
+    const allSlots = buildAllowedVisitSlots(availability);
+    const availableSlots = allSlots.filter((slot) => {
+      if (takenSlots.has(slot)) return false;
+      const parsed = parseMinutesFromSlot(slot);
+      if (isToday && parsed.total <= nowMinutes) return false;
+      return true;
+    });
+
+    const preferenceWindow = getPreferenceWindow(preference);
+
+    let recommendedSlot = null;
+    if (availableSlots.length > 0) {
+      if (preferenceWindow) {
+        const inWindow = availableSlots.filter((slot) => {
+          const parsed = parseMinutesFromSlot(slot);
+          return parsed.total >= preferenceWindow.start && parsed.total <= preferenceWindow.end;
+        });
+        const candidateList = inWindow.length ? inWindow : availableSlots;
+        recommendedSlot = candidateList.reduce((best, current) => {
+          const bestMinutes = parseMinutesFromSlot(best).total;
+          const currentMinutes = parseMinutesFromSlot(current).total;
+          const bestDistance = Math.abs(bestMinutes - preferenceWindow.anchor);
+          const currentDistance = Math.abs(
+            currentMinutes - preferenceWindow.anchor
+          );
+          return currentDistance < bestDistance ? current : best;
+        });
+      } else {
+        recommendedSlot = availableSlots.first;
+      }
+    }
+
+    return {
+      logementId: Number(logement.id),
+      visitDate: normalizedVisitDay.dateOnly,
+      preference: preference ? String(preference) : null,
+      availableSlots,
+      recommendedSlot,
+      recommendationReason: recommendedSlot
+          ? "Créneau recommandé car il est disponible et proche de ton choix."
+          : "Aucun créneau disponible pour cette date.",
+      visitAvailability: {
+        startTime: availability.startTime,
+        endTime: availability.endTime,
+        slotDurationMinutes: availability.slotDurationMinutes,
+      },
+    };
   },
 
   async getMyReservations(userId, query = {}) {
@@ -543,10 +820,51 @@ module.exports = {
       updateData.message = data.message;
     }
 
-    if (data.visitDate !== undefined) {
-      updateData.visitDate = data.visitDate
-        ? normalizeDate(data.visitDate, "datetime")
-        : null;
+    if (reservation.type === "visit") {
+      const hasVisitDateUpdate = data.visitDate !== undefined;
+      const hasVisitTimeUpdate = data.visitTime !== undefined;
+      if (hasVisitDateUpdate || hasVisitTimeUpdate) {
+        const logement = await getLogementById(reservation.logement.id);
+        const availability = resolveVisitAvailability(logement);
+
+        if (!availability.enabled) {
+          throw new Error("Les visites sont désactivées pour ce logement");
+        }
+
+        const currentVisit = reservation.visitDate
+          ? new Date(reservation.visitDate)
+          : null;
+        const baseDate = hasVisitDateUpdate
+          ? data.visitDate
+          : currentVisit?.toISOString();
+        const normalizedVisitDay = normalizeVisitRequestDate(baseDate);
+
+        const currentTimeText = reservation.visitTime
+          ? String(reservation.visitTime)
+          : currentVisit
+          ? `${String(currentVisit.getUTCHours()).padStart(2, "0")}:${String(currentVisit.getUTCMinutes()).padStart(2, "0")}`
+          : "";
+        const rawNextTime = hasVisitTimeUpdate ? data.visitTime : currentTimeText;
+        const parsedSlot = parseMinutesFromSlot(rawNextTime);
+        assertVisitTimeAllowed({ parsedSlot, availability });
+
+        const hasVisitConflict = await findVisitConflict({
+          logementId: reservation.logement.id,
+          visitDate: normalizedVisitDay.dateOnly,
+          visitTime: parsedSlot.text,
+          excludeReservationId: reservation.id,
+        });
+
+        if (hasVisitConflict) {
+          throw new Error("Ce créneau est déjà pris. Choisis un autre horaire.");
+        }
+
+        updateData.visitTime = parsedSlot.text;
+        updateData.visitDate = buildVisitDateTimeIso(
+          normalizedVisitDay.dateOnly,
+          parsedSlot.text
+        );
+      }
     }
 
     if (reservation.type === "booking") {
@@ -681,6 +999,40 @@ module.exports = {
     }
 
     return updatedReservation;
+  },
+
+  async getMyBookings(userId, query = {}) {
+    const student = await getEtudiantByUserId(userId);
+    const where = buildReservationQuery(
+      { student: student.id, type: "booking" },
+      query
+    );
+    const { page, pageSize, start } = buildPagination(query);
+    const orderBy = buildSort(query);
+
+    const data = await strapi.db.query("api::reservation.reservation").findMany({
+      where,
+      populate: RESERVATION_POPULATE,
+      orderBy,
+      start,
+      limit: pageSize,
+    });
+
+    const total = await strapi.db.query("api::reservation.reservation").count({
+      where,
+    });
+
+    return {
+      data,
+      meta: {
+        pagination: {
+          page,
+          pageSize,
+          pageCount: Math.ceil(total / pageSize),
+          total,
+        },
+      },
+    };
   },
 
   async ownerCancel(userId, reservationId, data = {}) {
@@ -920,6 +1272,101 @@ module.exports = {
         conversation,
         studentUserId,
         ownerUserId
+      );
+    }
+
+    return updatedReservation;
+  },
+
+  async proposeVisitTime(userId, reservationId, data = {}) {
+    const owner = await getOwnerByUserId(userId);
+    const reservation = await getReservationById(reservationId);
+
+    if (reservation.type !== "visit") {
+      throw new Error("La proposition d'horaire est réservée aux visites");
+    }
+
+    if (reservation.status !== "pending") {
+      throw new Error(
+        "Seules les demandes de visite en attente peuvent être modifiées"
+      );
+    }
+
+    const logement = await getLogementById(reservation.logement.id);
+    const ownerUserId = logement.owner?.user?.id;
+
+    if (Number(ownerUserId) !== Number(owner.user.id)) {
+      throw new Error("Vous ne pouvez pas modifier cette demande de visite");
+    }
+
+    const availability = resolveVisitAvailability(logement);
+    if (!availability.enabled) {
+      throw new Error("Les visites sont désactivées pour ce logement");
+    }
+
+    const normalizedVisitDay = normalizeVisitRequestDate(data?.visitDate);
+    const parsedSlot = parseMinutesFromSlot(data?.visitTime);
+    assertVisitTimeAllowed({ parsedSlot, availability });
+
+    const hasVisitConflict = await findVisitConflict({
+      logementId: logement.id,
+      visitDate: normalizedVisitDay.dateOnly,
+      visitTime: parsedSlot.text,
+      excludeReservationId: reservation.id,
+    });
+    if (hasVisitConflict) {
+      throw new Error("Ce créneau est déjà pris. Choisis un autre horaire.");
+    }
+
+    const ownerResponseMessage = String(data?.ownerResponseMessage || "").trim();
+    const baseMessage = `Le propriétaire propose un autre horaire: ${normalizedVisitDay.dateOnly} à ${parsedSlot.text}.`;
+    const mergedMessage = ownerResponseMessage
+      ? `${baseMessage} ${ownerResponseMessage}`
+      : baseMessage;
+
+    const updatedReservation = await strapi.entityService.update(
+      "api::reservation.reservation",
+      Number(reservationId),
+      {
+        data: {
+          visitTime: parsedSlot.text,
+          visitDate: buildVisitDateTimeIso(
+            normalizedVisitDay.dateOnly,
+            parsedSlot.text
+          ),
+          status: "pending",
+          ownerResponseMessage: mergedMessage,
+        },
+        populate: RESERVATION_POPULATE,
+      }
+    );
+
+    const studentUserId = updatedReservation.student?.user?.id;
+    if (studentUserId) {
+      const notificationText = getOwnerResponseNotificationText(
+        updatedReservation.type,
+        "proposed"
+      );
+      await notificationService.createNotification({
+        userId: studentUserId,
+        title: notificationText.title,
+        message:
+          "Le propriétaire propose un autre créneau pour votre visite. Consultez le détail de la demande.",
+        type: "reservation_response",
+        dataRefId: updatedReservation.id,
+        dataRefType: "reservation",
+      });
+    }
+
+    try {
+      await firebaseAdmin.writeReservation(
+        updatedReservation.id,
+        buildReservationFirestorePayload(updatedReservation)
+      );
+    } catch (error) {
+      strapi.log.error(
+        "Impossible d'actualiser la réservation proposée dans Firestore",
+        error
       );
     }
 

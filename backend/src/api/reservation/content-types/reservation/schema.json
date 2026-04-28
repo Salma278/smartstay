@@ -32,6 +32,9 @@
     "visitDate": {
       "type": "datetime"
     },
+    "visitTime": {
+      "type": "string"
+    },
     "startDate": {
       "type": "date"
     },

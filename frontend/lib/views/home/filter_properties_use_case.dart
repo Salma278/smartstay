@@ -29,7 +29,8 @@ class FilterPropertiesUseCase {
           filter.minRooms <= 0 ||
           (property.rooms != null && property.rooms! >= filter.minRooms);
       final matchesRating = property.note >= filter.minRating;
-      final matchesAvailableNow = !filter.availableNowOnly || property.availableNow;
+      final matchesAvailableNow =
+          !filter.availableNowOnly || property.availableNow;
       final matchesCampusDistance =
           filter.maxCampusDistanceKm == null ||
           (property.campusDistanceKm != null &&

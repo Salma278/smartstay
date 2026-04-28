@@ -233,10 +233,10 @@ module.exports = {
       validateLogementData(data, true);
 
       const files = ctx.request.files || null;
-      const result = await logementService.update(user.id, id, data, files);
+      const result = await logementService.requestUpdate(user.id, id, data, files);
 
       ctx.body = {
-        message: "Logement mis à jour avec succès",
+        message: "Demande de modification envoyee. En attente de validation admin.",
         data: result,
       };
     } catch (err) {
@@ -244,6 +244,35 @@ module.exports = {
         ctx,
         err,
         "Erreur lors de la mise à jour du logement"
+      );
+    }
+  },
+
+  async requestUpdate(ctx) {
+    try {
+      const user = ctx.state.user;
+
+      if (!user) {
+        return ctx.unauthorized("Non connecté");
+      }
+
+      const { id } = ctx.params;
+      const data = parseRequestData(ctx);
+      validateCoordinates(data);
+      validateLogementData(data, true);
+
+      const files = ctx.request.files || null;
+      const result = await logementService.requestUpdate(user.id, id, data, files);
+
+      ctx.body = {
+        message: "Demande de modification envoyee. En attente de validation admin.",
+        data: result,
+      };
+    } catch (err) {
+      return handleControllerError(
+        ctx,
+        err,
+        "Erreur lors de la demande de modification du logement"
       );
     }
   },
