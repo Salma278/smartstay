@@ -1,4 +1,5 @@
 import 'package:smartstay/model/reservations/domain/entities/reservation_item.dart';
+import 'package:smartstay/model/reservations/domain/entities/payment_checkout_session.dart';
 import 'package:smartstay/model/reservations/domain/entities/visit_slots_suggestion.dart';
 
 abstract class ReservationRepository {
@@ -38,6 +39,12 @@ abstract class ReservationRepository {
   });
   Future<void> completeReservation(int reservationId);
   Future<void> ownerCancelReservation(int reservationId, {String? reason});
+  Future<PaymentCheckoutSession> createPaymentCheckoutSession(int reservationId);
+  Future<PaymentCheckoutSession> syncPayment(
+    int reservationId, {
+    String? sessionId,
+  });
+  Future<PaymentCheckoutSession> fetchPaymentStatus(int reservationId);
   Future<void> proposeVisitTime(
     int reservationId, {
     required DateTime visitDate,

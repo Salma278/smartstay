@@ -14,8 +14,16 @@ class UpdateMyProfileUseCase {
     String? address,
     String? bio,
     String? university,
+    int? universityId,
+    String? universityName,
+    double? universityLatitude,
+    double? universityLongitude,
     String? preferredLocation,
     String? roommatePreference,
+    String? preferenceLifestyle,
+    String? preferenceGender,
+    String? preferenceLogementType,
+    bool? preferenceSmoker,
     num? budget,
   }) {
     return _repository.updateMyProfile(
@@ -26,8 +34,16 @@ class UpdateMyProfileUseCase {
       address: address,
       bio: bio,
       university: university,
+      universityId: universityId,
+      universityName: universityName,
+      universityLatitude: universityLatitude,
+      universityLongitude: universityLongitude,
       preferredLocation: preferredLocation,
       roommatePreference: roommatePreference,
+      preferenceLifestyle: preferenceLifestyle,
+      preferenceGender: preferenceGender,
+      preferenceLogementType: preferenceLogementType,
+      preferenceSmoker: preferenceSmoker,
       budget: budget,
     );
   }

@@ -105,6 +105,109 @@ const writeNotification = async (notificationId, payload) => {
   return notificationRef;
 };
 
+const writeConversation = async (conversationId, payload) => {
+  const db = getFirestore();
+  if (!db) {
+    return null;
+  }
+
+  const conversationRef = db.collection("conversations").doc(String(conversationId));
+  await conversationRef.set(payload, { merge: true });
+  return conversationRef;
+};
+
+const writeConversationMessage = async (conversationId, messageId, payload) => {
+  const db = getFirestore();
+  if (!db) {
+    return null;
+  }
+
+  const messageRef = db
+    .collection("conversations")
+    .doc(String(conversationId))
+    .collection("messages")
+    .doc(String(messageId));
+  await messageRef.set(payload, { merge: true });
+  return messageRef;
+};
+
+const buildAssistantSummaryPayload = (userId, sessionId, payload = {}) => {
+  const summary = {
+    userId: Number(userId),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+
+  const text = String(payload.text || "").trim();
+  if (text) {
+    summary.lastMessage = text;
+  }
+
+  if (payload.role) {
+    summary.lastRole = String(payload.role);
+  }
+
+  if (payload.interactionId) {
+    summary.lastInteractionId = String(payload.interactionId);
+  }
+
+  if (payload.intent) {
+    summary.lastIntent = String(payload.intent);
+  }
+
+  const messageAt =
+    payload.clientTimestamp ||
+    payload.strapiCreatedAt ||
+    payload.createdAt ||
+    null;
+  if (messageAt && typeof messageAt !== "object") {
+    summary.lastMessageAt = String(messageAt);
+  }
+
+  if (sessionId) {
+    summary.sessionId = String(sessionId);
+  }
+
+  return summary;
+};
+
+const writeAssistantMessage = async (userId, sessionId, messageId, payload) => {
+  const db = getFirestore();
+  if (!db) {
+    return null;
+  }
+
+  const assistantRootRef = db
+    .collection("assistant_conversations")
+    .doc(String(userId));
+  const sessionRef = assistantRootRef
+    .collection("sessions")
+    .doc(String(sessionId));
+  const messageRef = sessionRef
+    .collection("messages")
+    .doc(String(messageId));
+
+  const summaryPayload = buildAssistantSummaryPayload(userId, sessionId, payload);
+  await assistantRootRef.set(summaryPayload, { merge: true });
+  await sessionRef.set(summaryPayload, { merge: true });
+  await messageRef.set(payload, { merge: true });
+  return messageRef;
+};
+
+const deleteConversationMessage = async (conversationId, messageId) => {
+  const db = getFirestore();
+  if (!db) {
+    return null;
+  }
+
+  const messageRef = db
+    .collection("conversations")
+    .doc(String(conversationId))
+    .collection("messages")
+    .doc(String(messageId));
+  await messageRef.delete();
+  return messageRef;
+};
+
 const sendPushToTokens = async ({ tokens = [], title, body, data = {} }) => {
   if (!Array.isArray(tokens) || !tokens.length) {
     return { successCount: 0, failureCount: 0, invalidTokens: [] };
@@ -164,5 +267,9 @@ module.exports = {
   getFirestore,
   writeReservation,
   writeNotification,
+  writeConversation,
+  writeConversationMessage,
+  writeAssistantMessage,
+  deleteConversationMessage,
   sendPushToTokens,
 };

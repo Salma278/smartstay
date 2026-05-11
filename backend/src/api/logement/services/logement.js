@@ -12,6 +12,8 @@ const LOGEMENT_UPDATE_ENTITY = "api::logement-update.logement-update";
 const USER_ENTITY = "plugin::users-permissions.user";
 const RESERVATION_ENTITY = "api::reservation.reservation";
 const NOTIFICATION_ENTITY = "api::notification.notification";
+const APPROVED_LOGEMENT_STATUSES = ["approved", "APPROVED"];
+const VISIBLE_PUBLICATION_PAYMENT_STATUSES = ["paid", "not_required"];
 const OWNER_DELETE_REASONS = [
   "no_longer_renting",
   "price_changed",
@@ -134,6 +136,65 @@ const enrichLocationCoordinates = async (data) => {
   }
 
   return data;
+};
+
+const enrichLogementCoordinatesIfMissing = async (logement = {}) => {
+  if (!logement || typeof logement !== "object") return logement;
+
+  const hasLatitude =
+    logement.latitude !== undefined &&
+    logement.latitude !== null &&
+    logement.latitude !== "";
+  const hasLongitude =
+    logement.longitude !== undefined &&
+    logement.longitude !== null &&
+    logement.longitude !== "";
+
+  if (hasLatitude && hasLongitude) {
+    return logement;
+  }
+
+  const addressParts = [
+    String(logement.address || "").trim(),
+    String(logement.location || "").trim(),
+    String(logement.city || "").trim(),
+    "Tunisia",
+  ].filter(Boolean);
+
+  if (!addressParts.length) {
+    return logement;
+  }
+
+  const lookupAddress = addressParts.join(", ");
+  try {
+    const coords = await getCoordinatesFromAddress(lookupAddress);
+    const nextLatitude = Number(coords.latitude);
+    const nextLongitude = Number(coords.longitude);
+    if (!Number.isFinite(nextLatitude) || !Number.isFinite(nextLongitude)) {
+      return logement;
+    }
+
+    try {
+      if (Number(logement.id) > 0) {
+        await strapi.entityService.update("api::logement.logement", Number(logement.id), {
+          data: {
+            latitude: nextLatitude,
+            longitude: nextLongitude,
+          },
+        });
+      }
+    } catch (_) {
+      // Best effort persistence only; keep runtime response enriched even if DB update fails.
+    }
+
+    return {
+      ...logement,
+      latitude: nextLatitude,
+      longitude: nextLongitude,
+    };
+  } catch (_) {
+    return logement;
+  }
 };
 
 const enrichZoneFromLocation = (data = {}) => {
@@ -414,6 +475,101 @@ const normalizeImagesBase64Payload = (payload = {}) => {
   return normalized;
 };
 
+const normalizeText = (value = "") =>
+  String(value || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+const computeAverageRating = (reviews = []) => {
+  if (!Array.isArray(reviews) || reviews.length === 0) return null;
+  const values = reviews
+    .map((r) => Number(r?.rating))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (!values.length) return null;
+  const avg = values.reduce((sum, n) => sum + n, 0) / values.length;
+  return Number(avg.toFixed(1));
+};
+
+const buildSmartRelevance = (logement = {}, smart = {}) => {
+  const city = normalizeText(logement.city || logement.location || logement.address || "");
+  const targetCity = normalizeText(smart.location || "");
+  const logementType = normalizeText(logement.details || "");
+  const targetType = normalizeText(smart.details || "");
+  const price = Number(logement.price);
+  const maxPrice = smart.maxPrice !== undefined && smart.maxPrice !== null
+    ? Number(smart.maxPrice)
+    : null;
+  const amenities = Array.isArray(logement.amenities)
+    ? logement.amenities.map((a) => normalizeText(a))
+    : [];
+  const avgRating = computeAverageRating(logement.reviews || []);
+
+  let score = 0;
+  const reasons = [];
+
+  if (targetCity && city.includes(targetCity)) {
+    score += 30;
+    reasons.push("نفس المدينة");
+  }
+  if (Number.isFinite(maxPrice) && Number.isFinite(price)) {
+    if (price <= maxPrice) {
+      score += 25;
+      reasons.push("budget مناسب");
+    }
+  }
+  if (targetType && logementType && logementType.includes(targetType)) {
+    score += 20;
+    reasons.push("النوع مناسب");
+  }
+
+  let amenityPoints = 0;
+  if (smart.wifi && amenities.includes("wifi")) {
+    amenityPoints += 5;
+    reasons.push("wifi");
+  }
+  if (smart.furnished && (logement.isFurnished === true || amenities.includes("meuble"))) {
+    amenityPoints += 5;
+    reasons.push("meublé");
+  }
+  if (smart.nearUniversity && Number.isFinite(Number(logement.campusDistanceKm))) {
+    if (Number(logement.campusDistanceKm) <= 2) {
+      amenityPoints += 5;
+      reasons.push("قريب للجامعة");
+    }
+  }
+  if (smart.transport && (amenities.includes("transport") || amenities.includes("bus"))) {
+    amenityPoints += 3;
+    reasons.push("transport");
+  }
+  if (smart.calme && amenities.includes("calme")) {
+    amenityPoints += 2;
+    reasons.push("calme");
+  }
+  score += amenityPoints;
+
+  if (avgRating !== null) {
+    score += Math.min(10, Math.round((avgRating / 5) * 10));
+    reasons.push(`rating ${avgRating}/5`);
+  }
+
+  const relevanceScore = Math.max(0, Math.min(100, Math.round(score)));
+  const shortReason = reasons.length
+    ? reasons.slice(0, 3).join("، ")
+    : "compatible globalement";
+
+  return {
+    relevanceScore,
+    shortReason,
+    averageRating: avgRating,
+  };
+};
+
+const normalizeOptionToken = (value = "") =>
+  normalizeText(String(value || ""))
+    .replace(/\s+/g, " ")
+    .trim();
+
 const hasActiveReservations = async (logementId) => {
   const today = new Date().toISOString().slice(0, 10);
   const activeCount = await strapi.db.query(RESERVATION_ENTITY).count({
@@ -588,16 +744,20 @@ module.exports = {
       preferredGender,
       smokingAllowed,
       amenities,
+      houseRules,
+      wifi,
+      furnished,
+      nearUniversity,
+      transport,
+      calme,
     } = params;
 
     const where = {};
     const andFilters = [];
 
+    andFilters.push({ moderationStatus: { $in: APPROVED_LOGEMENT_STATUSES } });
     andFilters.push({
-      $or: [
-        { moderationStatus: "approved" },
-        { moderationStatus: { $null: true } },
-      ],
+      publicationPaymentStatus: { $in: VISIBLE_PUBLICATION_PAYMENT_STATUSES },
     });
 
     if (search && String(search).trim() !== "") {
@@ -623,11 +783,11 @@ module.exports = {
     }
 
     if (details && String(details).trim() !== "") {
-      const validDetails = ["studio", "colocation", "appartement"];
+      const validDetails = ["studio", "colocation", "appartement", "chambre", "maison"];
 
       if (!validDetails.includes(details)) {
         throw new Error(
-          "Type de logement invalide. Valeurs autorisées: studio, colocation, appartement."
+          "Type de logement invalide. Valeurs autorisées: studio, colocation, appartement, chambre, maison."
         );
       }
 
@@ -689,6 +849,16 @@ module.exports = {
 
       andFilters.push({
         roommateCount: { $gte: parsedRoommateCount },
+      });
+    }
+
+    if (params.peopleCount !== undefined && params.peopleCount !== "") {
+      const parsedPeopleCount = Number(params.peopleCount);
+      if (Number.isNaN(parsedPeopleCount) || parsedPeopleCount < 1) {
+        throw new Error("peopleCount invalide.");
+      }
+      andFilters.push({
+        rooms: { $gte: parsedPeopleCount },
       });
     }
 
@@ -977,27 +1147,74 @@ module.exports = {
 
     const amenitiesList = String(amenities || "")
       .split(",")
-      .map((item) => item.trim().toLowerCase())
+      .map((item) => normalizeOptionToken(item))
+      .filter(Boolean);
+    const houseRulesList = String(houseRules || "")
+      .split(",")
+      .map((item) => normalizeOptionToken(item))
       .filter(Boolean);
 
-    const filteredByAmenities = amenitiesList.length
-      ? paginatedLogements.filter((logement) => {
-          const logementAmenities = Array.isArray(logement.amenities)
-            ? logement.amenities.map((item) => String(item).toLowerCase())
-            : [];
+    const paginatedWithCoordinates = await Promise.all(
+      paginatedLogements.map((logement) => enrichLogementCoordinatesIfMissing(logement))
+    );
 
-          return amenitiesList.every((item) => logementAmenities.includes(item));
-        })
-      : paginatedLogements;
+    const filteredByAmenitiesAndRules = paginatedWithCoordinates.filter((logement) => {
+      const logementAmenities = Array.isArray(logement.amenities)
+        ? logement.amenities.map((item) => normalizeOptionToken(item))
+        : [];
+      const logementRules = Array.isArray(logement.houseRules)
+        ? logement.houseRules.map((item) => normalizeOptionToken(item))
+        : [];
+
+      const amenitiesOk = amenitiesList.every((item) => logementAmenities.includes(item));
+      const rulesOk = houseRulesList.every((item) => logementRules.includes(item));
+      return amenitiesOk && rulesOk;
+    });
+
+    const smartFlags = {
+      location,
+      maxPrice,
+      details,
+      wifi: String(wifi || "").toLowerCase() === "true",
+      furnished: String(furnished || "").toLowerCase() === "true",
+      nearUniversity: String(nearUniversity || "").toLowerCase() === "true",
+      transport: String(transport || "").toLowerCase() === "true",
+      calme: String(calme || "").toLowerCase() === "true",
+    };
+
+    let enriched = filteredByAmenitiesAndRules.map((logement) => ({
+      ...logement,
+      ...buildSmartRelevance(logement, smartFlags),
+    }));
+
+    const normalizedSort = normalizeText(String(sortBy || ""));
+    if (normalizedSort === "price_asc" || normalizedSort === "moins_cher") {
+      enriched = enriched.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+    } else if (normalizedSort === "rating_desc" || normalizedSort === "meilleur_rating") {
+      enriched = enriched.sort(
+        (a, b) => Number(b.averageRating || 0) - Number(a.averageRating || 0)
+      );
+    } else if (normalizedSort === "newest" || normalizedSort === "nouveau") {
+      enriched = enriched.sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+    } else {
+      enriched = enriched.sort(
+        (a, b) => Number(b.relevanceScore || 0) - Number(a.relevanceScore || 0)
+      );
+    }
 
     return {
-      data: filteredByAmenities,
+      data: enriched,
       meta: {
         pagination: {
           page: safePage,
           pageSize: safePageSize,
-          pageCount: Math.ceil((amenitiesList.length ? filteredByAmenities.length : total) / safePageSize),
-          total: amenitiesList.length ? filteredByAmenities.length : total,
+          pageCount: Math.ceil(
+            ((amenitiesList.length || houseRulesList.length) ? enriched.length : total) /
+              safePageSize
+          ),
+          total: (amenitiesList.length || houseRulesList.length) ? enriched.length : total,
         },
       },
     };
@@ -1005,7 +1222,13 @@ module.exports = {
 
   async findOne(id) {
     const logement = await strapi.db.query("api::logement.logement").findOne({
-      where: { id: Number(id) },
+      where: {
+        id: Number(id),
+        moderationStatus: { $in: APPROVED_LOGEMENT_STATUSES },
+        publicationPaymentStatus: {
+          $in: VISIBLE_PUBLICATION_PAYMENT_STATUSES,
+        },
+      },
       populate: LOGEMENT_POPULATE,
     });
 

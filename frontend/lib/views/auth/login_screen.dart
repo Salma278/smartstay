@@ -31,7 +31,15 @@ class _LoginScreenState extends State<LoginScreen> {
     return RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(v.trim());
   }
 
-  bool _isStrongPassword(String v) => v.trim().length >= 8;
+  bool _isValidPhone(String v) {
+    final digits = v.replaceAll(RegExp(r'\s+'), '');
+    return RegExp(r'^\+?[0-9]{8,15}$').hasMatch(digits);
+  }
+
+  bool _isValidIdentifier(String v) {
+    final trimmed = v.trim();
+    return _isValidEmail(trimmed) || _isValidPhone(trimmed);
+  }
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
@@ -52,15 +60,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted || session == null) return;
 
       if (session.isAdmin) {
-        await authProvider.clearSession();
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Acces admin indisponible sur mobile. Utilise la version web admin.',
-            ),
-          ),
-        );
+        Navigator.of(
+          context,
+        ).pushNamedAndRemoveUntil('/admin/dashboard', (route) => false);
         return;
       }
 
@@ -191,8 +193,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                   if (v.isEmpty) {
                                     return 'Email obligatoire';
                                   }
-                                  if (!_isValidEmail(v)) {
-                                    return 'Email invalide';
+                                  if (!_isValidIdentifier(v)) {
+                                    return 'Email ou numéro invalide';
                                   }
                                   return null;
                                 },
@@ -219,9 +221,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   final v = (value ?? '').trim();
                                   if (v.isEmpty) {
                                     return 'Mot de passe obligatoire';
-                                  }
-                                  if (!_isStrongPassword(v)) {
-                                    return 'Minimum 8 caracteres';
                                   }
                                   return null;
                                 },

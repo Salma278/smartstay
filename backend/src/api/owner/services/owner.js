@@ -304,6 +304,21 @@ module.exports = {
       throw new Error("Profil owner introuvable");
     }
 
+    const now = new Date();
+    await strapi.db.query("plugin::users-permissions.user").update({
+      where: { id: Number(user.id) },
+      data: {
+        is_online: true,
+        last_login_at: now,
+        last_heartbeat_at: now,
+      },
+    });
+    try {
+      await strapi.service("api::presence.presence").heartbeat(user.id);
+    } catch (error) {
+      strapi.log.warn("Synchronisation présence owner ignorée", error);
+    }
+
     const jwt = strapi.plugins["users-permissions"].services.jwt.issue({
       id: user.id,
     });

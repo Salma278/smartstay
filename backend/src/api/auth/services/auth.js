@@ -56,6 +56,17 @@ const ensureResetCodeIsValid = (user, code) => {
   return payload;
 };
 
+const syncPresenceQuietly = async (method, userId) => {
+  try {
+    const presenceService = strapi.service("api::presence.presence");
+    if (presenceService && typeof presenceService[method] === "function") {
+      await presenceService[method](Number(userId));
+    }
+  } catch (error) {
+    strapi.log.warn(`Synchronisation présence ignorée (${method})`, error);
+  }
+};
+
 module.exports = {
   async loginUser({ email, password, identifier }) {
     const loginValue = (email || identifier || "").toLowerCase().trim();
@@ -95,6 +106,17 @@ module.exports = {
       throw new Error("Compte administrateur désactivé");
     }
 
+    const now = new Date();
+    await strapi.db.query("plugin::users-permissions.user").update({
+      where: { id: Number(user.id) },
+      data: {
+        is_online: true,
+        last_login_at: now,
+        last_heartbeat_at: now,
+      },
+    });
+    await syncPresenceQuietly("heartbeat", user.id);
+
     const jwt = strapi.plugins["users-permissions"].services.jwt.issue({
       id: user.id,
     });
@@ -103,6 +125,22 @@ module.exports = {
       jwt,
       user,
     };
+  },
+
+  async logoutUser(userId) {
+    const now = new Date();
+
+    await strapi.db.query("plugin::users-permissions.user").update({
+      where: { id: Number(userId) },
+      data: {
+        is_online: false,
+        last_logout_at: now,
+        last_seen_at: now,
+      },
+    });
+    await syncPresenceQuietly("setOffline", userId);
+
+    return { message: "Déconnexion réussie" };
   },
 
   async forgotPassword(email) {

@@ -47,6 +47,30 @@
     "ownerResponseMessage": {
       "type": "text"
     },
+    "paymentStatus": {
+      "type": "enumeration",
+      "enum": ["not_required", "unpaid", "pending", "paid", "failed", "cancelled", "refunded"],
+      "default": "unpaid"
+    },
+    "paymentProvider": {
+      "type": "string"
+    },
+    "paymentCurrency": {
+      "type": "string",
+      "default": "tnd"
+    },
+    "paymentAmount": {
+      "type": "decimal"
+    },
+    "paymentSessionId": {
+      "type": "string"
+    },
+    "paymentIntentId": {
+      "type": "string"
+    },
+    "paidAt": {
+      "type": "datetime"
+    },
     "student": {
       "type": "relation",
       "relation": "manyToOne",
@@ -63,6 +87,12 @@
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::review.review",
+      "mappedBy": "reservation"
+    },
+    "payments": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::payment.payment",
       "mappedBy": "reservation"
     }
   }

@@ -1,3 +1,8 @@
+/*
+ * - Yhawwel résultats techniques l sharh mafhoum lel user.
+ * - Yfasser 3leh result m3ayen tal3, w chnou criteria elli t7asbou.
+ * - Y3awen fi transparence mta3 assistant.
+ */
 "use strict";
 
 const Anthropic = require("@anthropic-ai/sdk");

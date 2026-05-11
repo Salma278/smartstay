@@ -42,6 +42,12 @@
       "target": "api::logement.logement",
       "mappedBy": "owner"
     },
+    "payments": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::payment.payment",
+      "mappedBy": "owner"
+    },
     "publicationRequests": {
       "type": "relation",
       "relation": "oneToMany",

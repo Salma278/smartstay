@@ -1,9 +1,15 @@
+/*
+ * TUN: Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Widgets admin reutilisables: blocs UI prets a integrer dans plusieurs pages.
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
+// Ouvre une fenetre de refus "premium" (animation + blur arriere-plan).
+// Retourne le motif saisi, ou null si annulation.
 Future<String?> showRejectLogementDialog(BuildContext context) {
   return showGeneralDialog<String>(
     context: context,
@@ -13,6 +19,7 @@ Future<String?> showRejectLogementDialog(BuildContext context) {
     transitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (dialogContext, _, secondary) => const _RejectDialog(),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
+      // Petite animation d'apparition: fade + zoom doux.
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutCubic,
@@ -28,6 +35,7 @@ Future<String?> showRejectLogementDialog(BuildContext context) {
   );
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _RejectDialog extends StatefulWidget {
   const _RejectDialog();
 
@@ -35,20 +43,27 @@ class _RejectDialog extends StatefulWidget {
   State<_RejectDialog> createState() => _RejectDialogState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _RejectDialogState extends State<_RejectDialog> {
+  // Champ principal: motif obligatoire du refus.
   final TextEditingController _reasonCtrl = TextEditingController();
+  // Focus dedie pour gerer le style actif du champ.
   final FocusNode _reasonFocus = FocusNode();
 
+  // _touched sert a afficher l'erreur seulement apres interaction utilisateur.
   bool _touched = false;
+  // Bloque les doubles clics pendant la soumission.
   bool _submitting = false;
 
   @override
+  // Nettoyage des objets UI.
   void dispose() {
     _reasonCtrl.dispose();
     _reasonFocus.dispose();
     super.dispose();
   }
 
+  // Valide et renvoie le motif a la page appelante.
   void _confirm() {
     final reason = _reasonCtrl.text.trim();
     if (reason.isEmpty || _submitting) return;
@@ -58,6 +73,7 @@ class _RejectDialogState extends State<_RejectDialog> {
   }
 
   @override
+  // Construit la modale complete (raccourci clavier, overlay, formulaire, actions).
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final trimmed = _reasonCtrl.text.trim();
@@ -66,6 +82,7 @@ class _RejectDialogState extends State<_RejectDialog> {
 
     return Shortcuts(
       shortcuts: <ShortcutActivator, Intent>{
+        // Touche Echap: fermeture rapide de la fenetre.
         SingleActivator(LogicalKeyboardKey.escape): const DismissIntent(),
       },
       child: Actions(
@@ -73,6 +90,7 @@ class _RejectDialogState extends State<_RejectDialog> {
           DismissIntent: CallbackAction<DismissIntent>(
             onInvoke: (intent) {
               if (_submitting) return null;
+              // maybePop evite une exception si la route n'est plus presente.
               Navigator.of(context).maybePop();
               return null;
             },
@@ -83,6 +101,7 @@ class _RejectDialogState extends State<_RejectDialog> {
             children: [
               Positioned.fill(
                 child: GestureDetector(
+                  // Clic hors modale = annuler (si pas en cours de soumission).
                   onTap: _submitting ? null : () => Navigator.of(context).pop(),
                   child: BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
@@ -194,7 +213,7 @@ class _RejectDialogState extends State<_RejectDialog> {
                                     ]
                                   : null,
                             ),
-                            child: TextField(
+                              child: TextField(
                               controller: _reasonCtrl,
                               focusNode: _reasonFocus,
                               autofocus: true,
@@ -293,6 +312,7 @@ class _RejectDialogState extends State<_RejectDialog> {
                                     ),
                                   ),
                                   child: FilledButton.icon(
+                                    // Desactive tant que le champ est vide.
                                     onPressed: (trimmed.isEmpty || _submitting)
                                         ? null
                                         : _confirm,

@@ -1,12 +1,18 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'package:flutter/material.dart';
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/usecases/can_manage_conversations_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/get_admin_access_profile_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/get_conversations_usecase.dart';
 import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
+import 'package:smartstay/core/constants/app_setting.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
+// Widget page: point d'entree de cet ecran admin.
 class ConversationsManagementPage extends StatefulWidget {
   ConversationsManagementPage({
     super.key,
@@ -32,6 +38,7 @@ class ConversationsManagementPage extends StatefulWidget {
       _ConversationsManagementPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _ConversationsManagementPageState
     extends State<ConversationsManagementPage> {
   List<Map<String, dynamic>> _conversations = [];
@@ -42,17 +49,20 @@ class _ConversationsManagementPageState
   String? _errorMessage;
   int _totalConversations = 0;
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   int _parseId(dynamic value) {
     if (value is int) return value;
     if (value is num) return value.toInt();
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Map<String, dynamic> _asMap(dynamic raw) {
     if (raw is Map<String, dynamic>) return raw;
     return const {};
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _extractUserName(dynamic raw, String fallback) {
     final map = _asMap(raw);
     final nestedUser = _asMap(map['user']);
@@ -63,37 +73,154 @@ class _ConversationsManagementPageState
     return username.isEmpty ? fallback : username;
   }
 
+  bool _isAgentIAConversation(Map<String, dynamic> conv) {
+    final type = conv['conversationType']?.toString().toLowerCase() ?? '';
+    final source = conv['source']?.toString().toLowerCase() ?? '';
+    return type == 'agent_ia' || source == 'agent_ia';
+  }
+
+  bool _isRoommateConversation(Map<String, dynamic> conv) {
+    final type = conv['conversationType']?.toString().toLowerCase() ?? '';
+    final source = conv['source']?.toString().toLowerCase() ?? '';
+    return type == 'roommate' || source == 'roommate';
+  }
+
+  String _conversationTypeLabel(Map<String, dynamic> conv) {
+    if (_isRoommateConversation(conv)) return 'Etudiant ↔ Etudiant';
+    return _isAgentIAConversation(conv) ? 'Agent IA' : 'Chat utilisateurs';
+  }
+
+  IconData _conversationIcon(Map<String, dynamic> conv) {
+    if (_isRoommateConversation(conv)) return Icons.groups_rounded;
+    return _isAgentIAConversation(conv)
+        ? Icons.smart_toy_rounded
+        : Icons.forum_rounded;
+  }
+
+  ({String first, String second, String firstLabel, String secondLabel})
+  _conversationParticipants(Map<String, dynamic> conv) {
+    final student = _asMap(conv['student']);
+    final owner = _asMap(conv['owner']);
+    final isAgentIA = _isAgentIAConversation(conv);
+    final isRoommate = _isRoommateConversation(conv);
+    if (isRoommate) {
+      final users = conv['users'] as List<dynamic>? ?? conv['participants'] as List<dynamic>? ?? const [];
+      final first = users.isNotEmpty ? _asMap(users.first) : student;
+      final second = users.length > 1 ? _asMap(users[1]) : owner;
+      return (
+        first: _extractUserName(first, 'Etudiant 1'),
+        second: _extractUserName(second, 'Etudiant 2'),
+        firstLabel: 'Etudiant',
+        secondLabel: 'Etudiant',
+      );
+    }
+    final firstName = _extractUserName(student, isAgentIA ? 'Agent IA' : 'Etudiant');
+    final secondName = _extractUserName(owner, isAgentIA ? 'Agent IA' : 'Proprietaire');
+
+    if (!isAgentIA) {
+      return (
+        first: firstName,
+        second: secondName,
+        firstLabel: 'Etudiant',
+        secondLabel: 'Proprietaire',
+      );
+    }
+
+    final firstIsAgent =
+        student['isAgentIA'] == true ||
+        (student['user_role']?.toString().toLowerCase() == 'agent_ia');
+    final secondIsAgent =
+        owner['isAgentIA'] == true ||
+        (owner['user_role']?.toString().toLowerCase() == 'agent_ia');
+    return (
+      first: firstName,
+      second: secondName,
+      firstLabel: firstIsAgent ? 'Agent IA' : 'Utilisateur',
+      secondLabel: secondIsAgent ? 'Agent IA' : 'Utilisateur',
+    );
+  }
+
+  String _conversationTitle(Map<String, dynamic> conv) {
+    final participants = _conversationParticipants(conv);
+    return '${participants.first} ↔ ${participants.second}';
+  }
+
+  String _conversationSubject(Map<String, dynamic> conv) {
+    if (_isAgentIAConversation(conv)) {
+      final sessionId = conv['sessionId']?.toString().trim() ?? '';
+      return sessionId.isEmpty
+          ? 'Assistant SmartStay'
+          : 'Assistant SmartStay • session $sessionId';
+    }
+    return (_asMap(conv['logement'])['title'] ?? 'Logement').toString();
+  }
+
+  String? _resolveMediaUrl(dynamic value) {
+    final raw = value?.toString().trim();
+    if (raw == null || raw.isEmpty) return null;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    return '${AppSetting.baseUrl}${raw.startsWith('/') ? '' : '/'}$raw';
+  }
+
+  String _messageTypeLabel(Map<String, dynamic> message) {
+    final type = message['messageType']?.toString().trim().toLowerCase() ?? '';
+    final attachment = _asMap(message['attachment']);
+    final mime = attachment['mime']?.toString().toLowerCase() ?? '';
+    if (type == 'image' || mime.startsWith('image/')) return 'Image';
+    if (type == 'audio' || mime.startsWith('audio/')) return 'Audio';
+    if (type == 'file' || attachment.isNotEmpty) return 'Fichier';
+    if (type == 'location') return 'Localisation';
+    return 'Message';
+  }
+
+  String _messagePreview(Map<String, dynamic> message) {
+    final direct = message['preview']?.toString().trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+
+    final text = message['text']?.toString().trim() ?? '';
+    final label = _messageTypeLabel(message);
+    final attachment = _asMap(message['attachment']);
+    final attachmentName = attachment['name']?.toString().trim() ?? '';
+
+    if (label == 'Message') return text.isEmpty ? 'Message' : text;
+    if (label == 'Localisation') {
+      return text.isEmpty
+          ? (message['locationLabel']?.toString().trim().isNotEmpty == true
+                ? message['locationLabel'].toString()
+                : 'Localisation partagée')
+          : text;
+    }
+    if (text.isNotEmpty) return '$label: $text';
+    if (attachmentName.isNotEmpty) return '$label: $attachmentName';
+    return label;
+  }
+
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _extractLastMessagePreview(Map<String, dynamic> conv) {
+    final directPreview = conv['lastMessagePreview']?.toString().trim() ?? '';
+    if (directPreview.isNotEmpty) return directPreview;
+
     final lastMessageRaw = conv['lastMessage'];
+    final lastMessage = _asMap(lastMessageRaw);
+    if (lastMessage.isNotEmpty) {
+      return _messagePreview(lastMessage);
+    }
+
     if (lastMessageRaw is String) {
       final text = lastMessageRaw.trim();
       if (text.isNotEmpty) return text;
     }
 
-    final lastMessage = _asMap(lastMessageRaw);
-    if (lastMessage.isNotEmpty) {
-      final fromLast =
-          lastMessage['content']?.toString().trim() ??
-          lastMessage['message']?.toString().trim() ??
-          lastMessage['text']?.toString().trim() ??
-          '';
-      if (fromLast.isNotEmpty) return fromLast;
-    }
-
     final messages = conv['messages'] as List<dynamic>? ?? const [];
     if (messages.isNotEmpty) {
       final latest = _asMap(messages.last);
-      final fromList =
-          latest['content']?.toString().trim() ??
-          latest['message']?.toString().trim() ??
-          latest['text']?.toString().trim() ??
-          '';
-      if (fromList.isNotEmpty) return fromList;
+      if (latest.isNotEmpty) return _messagePreview(latest);
     }
 
     return 'Aucun message recent';
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   int _extractUnreadCount(Map<String, dynamic> conv) {
     final direct = _parseId(conv['unreadCount']);
     if (direct > 0) return direct;
@@ -102,7 +229,11 @@ class _ConversationsManagementPageState
     return _parseId(conv['unreadMessages']);
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   DateTime? _extractLastActivityDate(Map<String, dynamic> conv) {
+    final directDate = conv['lastMessageAt'];
+    if (directDate != null) return DateTime.tryParse(directDate.toString());
+
     final lastMessage = _asMap(conv['lastMessage']);
     final lastMessageDateRaw =
         lastMessage['createdAt'] ??
@@ -113,6 +244,7 @@ class _ConversationsManagementPageState
     return DateTime.tryParse(lastMessageDateRaw.toString());
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _relativeTime(DateTime? date) {
     if (date == null) return '-';
     final now = DateTime.now();
@@ -125,18 +257,233 @@ class _ConversationsManagementPageState
     return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
   }
 
+  String _formatDateTime(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+    if (date == null) return '-';
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final year = date.year.toString();
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    return '$day/$month/$year $hour:$minute';
+  }
+
+  IconData _messageIcon(Map<String, dynamic> message) {
+    return switch (_messageTypeLabel(message)) {
+      'Image' => Icons.image_rounded,
+      'Audio' => Icons.mic_rounded,
+      'Fichier' => Icons.insert_drive_file_rounded,
+      'Localisation' => Icons.location_on_rounded,
+      _ => Icons.chat_bubble_outline_rounded,
+    };
+  }
+
+  bool _isImageMessage(Map<String, dynamic> message) {
+    if (_messageTypeLabel(message) == 'Image') return true;
+    final attachment = _asMap(message['attachment']);
+    final name = attachment['name']?.toString().toLowerCase() ?? '';
+    return name.endsWith('.png') ||
+        name.endsWith('.jpg') ||
+        name.endsWith('.jpeg') ||
+        name.endsWith('.webp');
+  }
+
+  Widget _detailRow(String label, String value) {
+    return Padding(
+      padding: const AppSpacingInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 105,
+            child: Text(
+              label,
+              style: const AppTextStyles.style(
+                color: AppColors.hexFF64748B,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: const AppTextStyles.style(
+                color: AppColors.hexFF1E293B,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _messageDetailTile(Map<String, dynamic> message) {
+    final senderName = _extractUserName(message['sender'], 'Utilisateur');
+    final label = _messageTypeLabel(message);
+    final text = message['text']?.toString().trim() ?? '';
+    final attachment = _asMap(message['attachment']);
+    final attachmentName = attachment['name']?.toString().trim() ?? '';
+    final attachmentUrl = _resolveMediaUrl(attachment['url']);
+    final hasAttachment = attachment.isNotEmpty;
+    final isImage = _isImageMessage(message) && attachmentUrl != null;
+    final locationLat = message['locationLat']?.toString();
+    final locationLng = message['locationLng']?.toString();
+    final locationLabel = message['locationLabel']?.toString().trim() ?? '';
+
+    return Container(
+      width: double.infinity,
+      margin: const AppSpacingInsets.only(bottom: 10),
+      padding: const AppSpacingInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.hexFFF8FAFC,
+        borderRadius: AppRadius.circular(14),
+        border: Border.all(color: AppColors.hexFFE5E7EB),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(_messageIcon(message), size: 18, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  senderName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const AppTextStyles.style(
+                    color: AppColors.hexFF1E293B,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const AppSpacingInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.hexFFE8F0FF,
+                  borderRadius: AppRadius.circular(999),
+                ),
+                child: Text(
+                  label,
+                  style: const AppTextStyles.style(
+                    color: AppColors.primary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SelectableText(
+            _messagePreview(message),
+            style: const AppTextStyles.style(
+              color: AppColors.hexFF334155,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (text.isNotEmpty && _messagePreview(message) != text) ...[
+            const SizedBox(height: 6),
+            SelectableText(
+              text,
+              style: const AppTextStyles.style(color: AppColors.hexFF475569),
+            ),
+          ],
+          if (isImage) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: AppRadius.circular(12),
+              child: Image.network(
+                attachmentUrl,
+                height: 160,
+                width: 240,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const Text('Image indisponible'),
+              ),
+            ),
+          ] else if (hasAttachment) ...[
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.attach_file_rounded,
+                  color: AppColors.hexFF64748B,
+                  size: 18,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectableText(
+                        attachmentName.isEmpty
+                            ? 'piece_jointe'
+                            : attachmentName,
+                        style: const AppTextStyles.style(
+                          color: AppColors.hexFF1E293B,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (attachmentUrl != null)
+                        SelectableText(
+                          attachmentUrl,
+                          style: const AppTextStyles.style(
+                            color: AppColors.primary,
+                            fontSize: 12,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (label == 'Localisation') ...[
+            const SizedBox(height: 8),
+            SelectableText(
+              [
+                if (locationLabel.isNotEmpty) locationLabel,
+                if ((locationLat ?? '').isNotEmpty &&
+                    (locationLng ?? '').isNotEmpty)
+                  'https://maps.google.com/?q=$locationLat,$locationLng',
+              ].join('\n'),
+              style: const AppTextStyles.style(color: AppColors.primary),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            _formatDateTime(message['createdAt']),
+            style: const AppTextStyles.style(
+              color: AppColors.hexFF64748B,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _initials(String first, String second) {
     final a = first.trim().isEmpty ? 'E' : first.trim()[0].toUpperCase();
     final b = second.trim().isEmpty ? 'P' : second.trim()[0].toUpperCase();
     return '$a$b';
   }
 
+  // Demarre la page: charge le contexte initial (profil, droits, puis donnees).
   @override
   void initState() {
     super.initState();
     _initialize();
   }
 
+  // Verifie les droits d'acces puis lance le premier chargement des donnees.
   Future<void> _initialize() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -162,6 +509,7 @@ class _ConversationsManagementPageState
     }
   }
 
+  // Recupere les donnees depuis le backend puis met a jour l'etat de l'interface.
   Future<void> _loadConversations() async {
     final profile = _accessProfile;
     if (profile != null && !widget._canManageConversationsUseCase(profile)) {
@@ -197,38 +545,82 @@ class _ConversationsManagementPageState
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   void _showConversationDetails(Map<String, dynamic> conv) {
-    final student = _asMap(conv['student']);
-    final owner = _asMap(conv['owner']);
-    final logement = _asMap(conv['logement']);
-    final studentName =
-        _asMap(student['user'])['username']?.toString() ?? 'Étudiant';
-    final ownerName =
-        _asMap(owner['user'])['username']?.toString() ?? 'Propriétaire';
-    final logementTitle = logement['title']?.toString() ?? 'Logement';
-    final createdAt = conv['createdAt']?.toString() ?? '-';
-    final updatedAt = conv['updatedAt']?.toString() ?? '-';
+    final participants = _conversationParticipants(conv);
+    final subject = _conversationSubject(conv);
+    final createdAt = _formatDateTime(conv['createdAt']);
+    final updatedAt = _formatDateTime(conv['updatedAt']);
+    final messages = (conv['messages'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final messagesCount = _parseId(conv['messagesCount']);
+    final loadedMessagesCount = _parseId(conv['loadedMessagesCount']);
+    final countLabel = messagesCount > 0
+        ? '$loadedMessagesCount/$messagesCount messages affichés'
+        : '${messages.length} message(s) affiché(s)';
 
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Détails conversation'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('ID: ${conv['id']}'),
-            const SizedBox(height: 8),
-            Text('Étudiant: $studentName'),
-            const SizedBox(height: 8),
-            Text('Propriétaire: $ownerName'),
-            const SizedBox(height: 8),
-            Text('Logement: $logementTitle'),
-            const SizedBox(height: 8),
-            Text('Créée: $createdAt'),
-            const SizedBox(height: 8),
-            Text('Mise à jour: $updatedAt'),
-          ],
+        content: SizedBox(
+          width: 720,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _detailRow('ID', '${conv['id']}'),
+                  _detailRow('Type', _conversationTypeLabel(conv)),
+                  _detailRow(participants.firstLabel, participants.first),
+                  _detailRow(participants.secondLabel, participants.second),
+                  _detailRow(
+                    _isAgentIAConversation(conv) ? 'Sujet' : 'Logement',
+                    subject,
+                  ),
+                  _detailRow('Créée', createdAt),
+                  _detailRow('Mise à jour', updatedAt),
+                  _detailRow('Dernier', _extractLastMessagePreview(conv)),
+                  const SizedBox(height: 8),
+                  const Divider(),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(
+                        _conversationIcon(conv),
+                        color: AppColors.primary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Messages reçus - $countLabel',
+                          style: const AppTextStyles.style(
+                            color: AppColors.hexFF1E293B,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (messages.isEmpty)
+                    const Text(
+                      'Aucun message reçu pour cette conversation.',
+                      style: AppTextStyles.style(color: AppColors.hexFF64748B),
+                    )
+                  else
+                    ...messages.map(_messageDetailTile),
+                ],
+              ),
+            ),
+          ),
         ),
         actions: [
           TextButton(
@@ -241,6 +633,7 @@ class _ConversationsManagementPageState
   }
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final pageSize = 25;
     final maxPage = ((_totalConversations / pageSize).ceil()).clamp(1, 999999);
@@ -295,17 +688,10 @@ class _ConversationsManagementPageState
                       final conv = _conversations[idx];
                       final convId = _parseId(conv['id']);
                       final isHovered = _hoveredConversationId == convId;
-                      final studentName = _extractUserName(
-                        conv['student'],
-                        'Etudiant',
-                      );
-                      final ownerName = _extractUserName(
-                        conv['owner'],
-                        'Proprietaire',
-                      );
-                      final logement =
-                          (_asMap(conv['logement'])['title'] ?? 'Logement')
-                              .toString();
+                      final participants = _conversationParticipants(conv);
+                      final conversationTitle = _conversationTitle(conv);
+                      final subject = _conversationSubject(conv);
+                      final typeLabel = _conversationTypeLabel(conv);
                       final preview = _extractLastMessagePreview(conv);
                       final relativeTime = _relativeTime(
                         _extractLastActivityDate(conv),
@@ -355,13 +741,24 @@ class _ConversationsManagementPageState
                                     CircleAvatar(
                                       radius: 24,
                                       backgroundColor: AppColors.hexFFEAF0FF,
-                                      child: Text(
-                                        _initials(studentName, ownerName),
-                                        style: const AppTextStyles.style(
-                                          color: AppColors.primary,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
+                                      child: (_isAgentIAConversation(conv) ||
+                                              _isRoommateConversation(conv))
+                                          ? Icon(
+                                              _conversationIcon(conv),
+                                              color: AppColors.primary,
+                                            )
+                                          : Text(
+                                              _initials(
+                                                participants.first,
+                                                participants.second,
+                                              ),
+                                              style:
+                                                  const AppTextStyles.style(
+                                                    color: AppColors.primary,
+                                                    fontWeight:
+                                                        FontWeight.w800,
+                                                  ),
+                                            ),
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
@@ -373,7 +770,7 @@ class _ConversationsManagementPageState
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  '$studentName ↔ $ownerName',
+                                                  conversationTitle,
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -401,13 +798,51 @@ class _ConversationsManagementPageState
                                             ],
                                           ),
                                           const SizedBox(height: 4),
-                                          Text(
-                                            logement,
-                                            style: const AppTextStyles.style(
-                                              color: AppColors.hexFF475569,
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 6,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const AppSpacingInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: _isAgentIAConversation(
+                                                    conv,
+                                                  )
+                                                      ? AppColors.hexFFE8F0FF
+                                                      : AppColors.hexFFF1F5F9,
+                                                  borderRadius:
+                                                      AppRadius.circular(999),
+                                                ),
+                                                child: Text(
+                                                  typeLabel,
+                                                  style:
+                                                      const AppTextStyles.style(
+                                                        color:
+                                                            AppColors.primary,
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                ),
+                                              ),
+                                              Text(
+                                                subject,
+                                                style:
+                                                    const AppTextStyles.style(
+                                                      color:
+                                                          AppColors.hexFF475569,
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                            ],
                                           ),
                                           const SizedBox(height: 6),
                                           Text(

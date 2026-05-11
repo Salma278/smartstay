@@ -9,6 +9,11 @@ const STATUS_SUGGESTED = "suggested";
 const STATUS_ACCEPTED = "accepted";
 const STATUS_REJECTED = "rejected";
 const STATUS_EXPIRED = "expired";
+const APPROVED_LOGEMENT_STATUSES = ["approved", "APPROVED"];
+const PUBLIC_LOGEMENT_WHERE = {
+  moderationStatus: { $in: APPROVED_LOGEMENT_STATUSES },
+  publicationPaymentStatus: "paid",
+};
 
 const MATCH_POPULATE = {
   student: {
@@ -32,6 +37,10 @@ const normalizeNumber = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
+
+const isPublicLogement = (logement) =>
+  APPROVED_LOGEMENT_STATUSES.includes(logement?.moderationStatus) &&
+  logement?.publicationPaymentStatus === "paid";
 
 const clampScore = (value) => Math.max(0, Math.min(100, Math.round(value)));
 
@@ -244,7 +253,7 @@ const getLogementById = async (logementId) => {
   }
 
   const logement = await strapi.db.query("api::logement.logement").findOne({
-    where: { id: Number(logementId) },
+    where: { id: Number(logementId), ...PUBLIC_LOGEMENT_WHERE },
     populate: {
       owner: {
         populate: ["user"],
@@ -612,6 +621,7 @@ const findLogementMatches = async (userId, query = {}) => {
   const currentStudent = await getEtudiantByUserId(userId);
 
   const logements = await strapi.db.query("api::logement.logement").findMany({
+    where: PUBLIC_LOGEMENT_WHERE,
     populate: {
       images: true,
       owner: {
@@ -694,7 +704,7 @@ const listMatches = async (userId, query = {}) => {
   if (normalizedRole === "owner") {
     const owner = await getOwnerByUserId(userId);
     const logements = await strapi.db.query("api::logement.logement").findMany({
-      where: { owner: owner.id },
+      where: { owner: owner.id, ...PUBLIC_LOGEMENT_WHERE },
       populate: {
         images: true,
         owner: {
@@ -894,6 +904,10 @@ const resolveMatchAction = async (userId, matchId, action) => {
 
   if (!(await isUserAllowedOnMatch(match, userId))) {
     throw new Error("Accès refusé au match");
+  }
+
+  if (action === "accept" && match.matchType === MATCH_TYPE_LOGEMENT && !isPublicLogement(match.logement)) {
+    throw new Error("Ce logement n'est pas activé pour le matching");
   }
 
   const newStatus = action === "accept" ? STATUS_ACCEPTED : action === "reject" ? STATUS_REJECTED : STATUS_EXPIRED;

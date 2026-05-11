@@ -1,19 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:smartstay/core/constants/app_setting.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/error_formatter.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 import 'package:smartstay/core/utils/image_picker_service.dart';
-import 'package:smartstay/core/utils/picked_image_data.dart';
 import 'package:smartstay/model/colocation/domain/entities/colocation_models.dart';
 import 'package:smartstay/model/chat/domain/entities/chat_models.dart';
+import 'package:smartstay/services/realtime_presence_service.dart';
+import 'package:smartstay/services/presence_manager.dart';
 import 'package:smartstay/views/colocation/roommate_chat_page.dart';
 import 'package:smartstay/views/chat/notifications_inbox_page.dart';
 import 'package:smartstay/views/chat/public_profile_page.dart';
 import 'package:smartstay/views/home/property_details_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../navigation/navigator_screen.dart';
 
@@ -26,7 +33,7 @@ class MessagePage extends StatefulWidget {
   State<MessagePage> createState() => _MessagePageState();
 }
 
-class _MessagePageState extends State<MessagePage> {
+class _MessagePageState extends State<MessagePage> with WidgetsBindingObserver {
   final _fetchConversationsUseCase =
       InjectionContainer.I.chat.fetchConversationsUseCase;
   final _fetchRoommateChatsUseCase =
@@ -44,32 +51,47 @@ class _MessagePageState extends State<MessagePage> {
   int _notificationUnreadCount = 0;
   List<ChatConversationSummary> _conversations = const [];
   Timer? _refreshTimer;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-  _realtimeNotificationSub;
+  RealtimePresenceService get _realtimePresenceService =>
+      PresenceManager().service ?? RealtimePresenceService();
+  final Map<int, PresenceSnapshot> _livePresenceByUserId = {};
+  final Map<int, StreamSubscription<PresenceSnapshot>> _presenceSubscriptions =
+      {};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadSession();
     _loadConversations();
     _loadNotificationUnreadCount();
-    _attachRealtimeNotificationListener();
     _startRealtimeRefresh();
     _searchController.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _realtimeNotificationSub?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    for (final subscription in _presenceSubscriptions.values) {
+      unawaited(subscription.cancel());
+    }
+    _presenceSubscriptions.clear();
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_loadConversations(withLoader: false));
+    }
   }
 
   Future<void> _loadSession() async {
     final session = await _getSavedSessionUseCase();
     if (!mounted) return;
-    setState(() => _currentUserId = session?.userId);
+    final userId = session?.userId;
+    setState(() => _currentUserId = userId);
   }
 
   Future<void> _loadConversations({bool withLoader = true}) async {
@@ -81,25 +103,47 @@ class _MessagePageState extends State<MessagePage> {
     }
 
     try {
-      final results = await Future.wait([
-        _fetchConversationsUseCase(),
-        _fetchRoommateChatsUseCase(),
-      ]);
-      final data = results[0] as List<ChatConversationSummary>;
-      final roommateChats = results[1] as List<RoommateChatPreview>;
-      final merged = [
-        ...data,
-        ...roommateChats.map(_mapRoommatePreviewToConversation),
-      ]..sort((a, b) {
-          final at = a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          final bt = b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-          return bt.compareTo(at);
-        });
+      final session = await _getSavedSessionUseCase();
+      final isStudent = session?.isStudent == true;
+
+      final data = await _fetchConversationsUseCase();
+      List<RoommateChatPreview> roommateChats = const [];
+      if (isStudent) {
+        try {
+          roommateChats = await _fetchRoommateChatsUseCase();
+        } catch (_) {
+          // Keep chat page usable even if student-only colocation chats fail.
+          roommateChats = const [];
+        }
+      }
+      final roommatePresence = await _fetchPresenceByUserIds(
+        roommateChats.map((chat) => chat.peerId).toList(),
+      );
+      final merged =
+          [
+            ...data,
+            ...roommateChats.map(
+              (chat) => _mapRoommatePreviewToConversation(
+                chat,
+                roommatePresence[chat.peerId],
+              ),
+            ),
+          ]..sort((a, b) {
+            final at =
+                a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bt =
+                b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bt.compareTo(at);
+          });
+      final withLivePresence = merged
+          .map((chat) => _applyLivePresence(chat))
+          .toList();
       if (!mounted) return;
       setState(() {
-        _conversations = merged;
+        _conversations = withLivePresence;
         _errorMessage = null;
       });
+      _syncPresenceSubscriptions(withLivePresence);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -115,6 +159,7 @@ class _MessagePageState extends State<MessagePage> {
 
   ChatConversationSummary _mapRoommatePreviewToConversation(
     RoommateChatPreview chat,
+    _PresenceSnapshot? presence,
   ) {
     return ChatConversationSummary(
       id: -chat.id,
@@ -132,6 +177,8 @@ class _MessagePageState extends State<MessagePage> {
       contactStatus: chat.contactStatus,
       otherUserId: chat.peerId,
       avatarUrl: chat.peerAvatarUrl,
+      isOnline: presence?.isOnline ?? false,
+      lastSeenAt: presence?.lastSeenAt,
       requestedByUserId: chat.requestedByUserId,
       studentProfileId: chat.peerProfileId,
       isRoommateChat: true,
@@ -141,6 +188,100 @@ class _MessagePageState extends State<MessagePage> {
       blockedByUserId: chat.blockedByUserId,
       blockedUserId: chat.blockedUserId,
     );
+  }
+
+  Future<Map<int, _PresenceSnapshot>> _fetchPresenceByUserIds(
+    List<int> userIds,
+  ) async {
+    final ids = userIds.where((id) => id > 0).toSet().toList();
+    if (ids.isEmpty) return const {};
+
+    try {
+      final session = await _getSavedSessionUseCase();
+      final token = session?.token;
+      final response = await http.post(
+        Uri.parse(AppSetting.apiUrl('/presence/batch')),
+        headers: {
+          if (token != null && token.trim().isNotEmpty)
+            'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({'userIds': ids}),
+      );
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return const {};
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return const {};
+
+      final items = decoded['data'];
+      if (items is! List) return const {};
+
+      final presenceByUser = <int, _PresenceSnapshot>{};
+      for (final item in items.whereType<Map<String, dynamic>>()) {
+        final userId = item['userId'];
+        final parsedUserId = userId is int
+            ? userId
+            : int.tryParse(userId?.toString() ?? '') ?? 0;
+        if (parsedUserId <= 0) continue;
+
+        final lastSeenText = item['lastSeen']?.toString();
+        presenceByUser[parsedUserId] = _PresenceSnapshot(
+          isOnline: item['isOnline'] == true,
+          lastSeenAt: lastSeenText == null || lastSeenText.isEmpty
+              ? null
+              : DateTime.tryParse(lastSeenText),
+        );
+      }
+
+      return presenceByUser;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  ChatConversationSummary _applyLivePresence(ChatConversationSummary chat) {
+    final presence = _livePresenceByUserId[chat.otherUserId];
+    if (presence == null) return chat;
+    return _copyConversationWithPresence(chat, presence);
+  }
+
+  void _syncPresenceSubscriptions(List<ChatConversationSummary> conversations) {
+    final userIds = conversations
+        .map((chat) => chat.otherUserId)
+        .where((userId) => userId > 0)
+        .toSet();
+
+    final staleUserIds = _presenceSubscriptions.keys
+        .where((userId) => !userIds.contains(userId))
+        .toList();
+    for (final userId in staleUserIds) {
+      unawaited(_presenceSubscriptions.remove(userId)?.cancel());
+      _livePresenceByUserId.remove(userId);
+    }
+
+    for (final userId in userIds) {
+      if (_presenceSubscriptions.containsKey(userId)) continue;
+
+      _presenceSubscriptions[userId] = _realtimePresenceService
+          .watchUser(userId)
+          .listen((presence) {
+            if (!mounted) return;
+            setState(() {
+              _livePresenceByUserId[userId] = presence;
+              _conversations = _conversations
+                  .map(
+                    (chat) => chat.otherUserId == userId
+                        ? _copyConversationWithPresence(chat, presence)
+                        : chat,
+                  )
+                  .toList();
+            });
+          }, onError: (_) {});
+    }
   }
 
   Future<void> _loadNotificationUnreadCount() async {
@@ -158,26 +299,6 @@ class _MessagePageState extends State<MessagePage> {
       await _loadConversations(withLoader: false);
       await _loadNotificationUnreadCount();
     });
-  }
-
-  Future<void> _attachRealtimeNotificationListener() async {
-    try {
-      if (Firebase.apps.isEmpty) return;
-      final session = await _getSavedSessionUseCase();
-      final userId = session?.userId;
-      if (userId == null || userId <= 0) return;
-
-      await _realtimeNotificationSub?.cancel();
-      _realtimeNotificationSub = FirebaseFirestore.instance
-          .collection('notifications')
-          .where('recipientId', isEqualTo: '$userId')
-          .snapshots()
-          .listen((_) async {
-            if (!mounted) return;
-            await _loadConversations(withLoader: false);
-            await _loadNotificationUnreadCount();
-          });
-    } catch (_) {}
   }
 
   List<ChatConversationSummary> get _filteredConversations {
@@ -299,7 +420,9 @@ class _MessagePageState extends State<MessagePage> {
                     builder: (_) => RoommateChatPage(
                       chatId: chat.roommateChatId ?? chat.id.abs(),
                       title: chat.displayName,
-                      peerUserId: chat.otherUserId > 0 ? chat.otherUserId : null,
+                      peerUserId: chat.otherUserId > 0
+                          ? chat.otherUserId
+                          : null,
                       peerName: chat.displayName,
                       peerAvatarUrl: chat.avatarUrl,
                     ),
@@ -447,16 +570,17 @@ class _MessagePageState extends State<MessagePage> {
 
   Widget _iconBox({required Widget child}) {
     return Container(
-      height: 48,
-      width: 48,
+      height: 46,
+      width: 46,
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: AppRadius.circular(16),
+        borderRadius: AppRadius.circular(14),
+        border: Border.all(color: AppColors.hexFFE5E7EB),
         boxShadow: [
           AppShadows.custom(
-            color: AppColors.black.withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+            color: AppColors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -473,19 +597,20 @@ class _MessagePageState extends State<MessagePage> {
           Text(
             'Messages',
             style: AppTextStyles.style(
-              fontSize: 30,
+              fontSize: 31,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
-              height: 1.15,
+              letterSpacing: -0.25,
+              height: 1.1,
             ),
           ),
-          SizedBox(height: 8),
+          SizedBox(height: 7),
           Text(
             'Demandes de contact, conversations en attente et chats acceptés au même endroit.',
             style: AppTextStyles.style(
-              fontSize: 14,
+              fontSize: 13.6,
               color: AppColors.textGrey,
-              height: 1.6,
+              height: 1.55,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -498,15 +623,16 @@ class _MessagePageState extends State<MessagePage> {
     return Padding(
       padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Container(
-        height: 58,
+        height: 56,
         decoration: BoxDecoration(
           color: AppColors.white,
-          borderRadius: AppRadius.circular(20),
+          borderRadius: AppRadius.circular(18),
+          border: Border.all(color: AppColors.hexFFE5E7EB),
           boxShadow: [
             AppShadows.custom(
-              color: AppColors.black.withValues(alpha: 0.05),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
+              color: AppColors.black.withValues(alpha: 0.03),
+              blurRadius: 11,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
@@ -517,6 +643,7 @@ class _MessagePageState extends State<MessagePage> {
             hintStyle: AppTextStyles.style(
               color: AppColors.grey.shade400,
               fontWeight: FontWeight.w500,
+              fontSize: 14.2,
             ),
             prefixIcon: Icon(
               Icons.search_rounded,
@@ -535,7 +662,7 @@ class _MessagePageState extends State<MessagePage> {
                     color: AppColors.grey.shade400,
                   ),
             border: InputBorder.none,
-            contentPadding: const AppSpacingInsets.symmetric(vertical: 18),
+            contentPadding: const AppSpacingInsets.symmetric(vertical: 16),
           ),
         ),
       ),
@@ -546,7 +673,7 @@ class _MessagePageState extends State<MessagePage> {
     final tabs = const ['All', 'Unread', 'Pending'];
 
     return SizedBox(
-      height: 46,
+      height: 44,
       child: ListView.separated(
         padding: const AppSpacingInsets.symmetric(horizontal: 18),
         scrollDirection: Axis.horizontal,
@@ -560,17 +687,20 @@ class _MessagePageState extends State<MessagePage> {
             onTap: () => setState(() => _selectedTab = tab),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
-              padding: const AppSpacingInsets.symmetric(horizontal: 18),
+              padding: const AppSpacingInsets.symmetric(horizontal: 17),
               decoration: BoxDecoration(
                 color: isSelected ? AppColors.primary : AppColors.white,
-                borderRadius: AppRadius.circular(14),
+                borderRadius: AppRadius.circular(13),
+                border: Border.all(
+                  color: isSelected ? AppColors.primary : AppColors.hexFFE5E7EB,
+                ),
                 boxShadow: [
                   AppShadows.custom(
                     color: isSelected
-                        ? AppColors.primary.withValues(alpha: 0.22)
-                        : AppColors.black.withValues(alpha: 0.03),
-                    blurRadius: 12,
-                    offset: const Offset(0, 5),
+                        ? AppColors.primary.withValues(alpha: 0.2)
+                        : AppColors.black.withValues(alpha: 0.02),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
@@ -580,7 +710,7 @@ class _MessagePageState extends State<MessagePage> {
                   style: AppTextStyles.style(
                     color: isSelected ? AppColors.white : AppColors.hexFF707070,
                     fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                    fontSize: 12.6,
                   ),
                 ),
               ),
@@ -599,9 +729,10 @@ class _MessagePageState extends State<MessagePage> {
           const Text(
             'Conversations',
             style: AppTextStyles.style(
-              fontSize: 23,
+              fontSize: 25,
               fontWeight: FontWeight.w800,
               color: AppColors.textDark,
+              letterSpacing: -0.2,
             ),
           ),
           const Spacer(),
@@ -673,7 +804,11 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
   int? _currentUserId;
   late ChatConversationSummary _chat;
   List<ChatMessageItem> _messages = const [];
-  PickedImageData? _pendingAttachment;
+  _PendingAttachment? _pendingAttachment;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _otherTypingSub;
+  StreamSubscription<PresenceSnapshot>? _otherPresenceSub;
+  Timer? _typingDebounceTimer;
+  bool _otherIsTyping = false;
 
   final List<String> _aiSuggestions = const [
     "Bonjour, merci d'avoir accepté ma demande.",
@@ -687,12 +822,20 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
   void initState() {
     super.initState();
     _chat = widget.chat;
+    _messageController.addListener(_onComposerChanged);
     _loadSession();
     _loadMessages();
+    _startOtherTypingListener();
+    _startOtherPresenceListener();
   }
 
   @override
   void dispose() {
+    _otherTypingSub?.cancel();
+    _otherPresenceSub?.cancel();
+    _typingDebounceTimer?.cancel();
+    unawaited(_writeTypingState(false));
+    _messageController.removeListener(_onComposerChanged);
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -711,15 +854,14 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     });
 
     try {
-      final conversation = await _fetchConversationUseCase(
-        widget.chat.id,
-      );
+      final conversation = await _fetchConversationUseCase(widget.chat.id);
       final data = await _fetchMessagesUseCase(widget.chat.id);
       await _markAllMessagesReadUseCase(widget.chat.id);
+      final normalized = _normalizeConversationMessages(conversation, data);
       if (!mounted) return;
       setState(() {
         _chat = conversation;
-        _messages = data;
+        _messages = normalized;
       });
       _jumpToBottom();
     } catch (error) {
@@ -754,16 +896,14 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
               mimeType: _pendingAttachment!.mimeType,
               text: text.isEmpty ? null : text,
             )
-          : await _sendMessageUseCase(
-              conversationId: _chat.id,
-              text: text,
-            );
+          : await _sendMessageUseCase(conversationId: _chat.id, text: text);
       if (!mounted) return;
       setState(() {
         _messages = [..._messages, message];
         _messageController.clear();
         _pendingAttachment = null;
       });
+      unawaited(_writeTypingState(false));
       _jumpToBottom();
     } catch (error) {
       if (!mounted) return;
@@ -788,7 +928,219 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     }
 
     if (!mounted) return;
-    setState(() => _pendingAttachment = picked);
+    setState(
+      () => _pendingAttachment = _PendingAttachment(
+        bytes: picked.bytes,
+        fileName: picked.fileName,
+        mimeType: picked.mimeType,
+        kind: _PendingAttachmentKind.image,
+      ),
+    );
+  }
+
+  void _startOtherTypingListener() {
+    final otherId = _chat.otherUserId;
+    if (_chat.id <= 0 || otherId <= 0) return;
+    _otherTypingSub?.cancel();
+    _otherTypingSub = FirebaseFirestore.instance
+        .collection('typing')
+        .doc('${_chat.id}')
+        .collection('users')
+        .doc('$otherId')
+        .snapshots()
+        .listen((snapshot) {
+          if (!mounted || !snapshot.exists) return;
+          final data = snapshot.data() ?? const {};
+          final isTyping = data['isTyping'] == true;
+          final updatedAt = (data['updatedAt'] as Timestamp?)?.toDate();
+          final fresh =
+              updatedAt != null &&
+              DateTime.now().difference(updatedAt.toLocal()).inSeconds <= 6;
+          setState(() => _otherIsTyping = isTyping && fresh);
+        });
+  }
+
+  void _startOtherPresenceListener() {
+    final otherId = _chat.otherUserId;
+    if (otherId <= 0) return;
+
+    _otherPresenceSub?.cancel();
+    _otherPresenceSub = (PresenceManager().service ?? RealtimePresenceService())
+        .watchUser(otherId)
+        .listen((presence) {
+          if (!mounted) return;
+          setState(() {
+            _chat = _copyConversationWithPresence(_chat, presence);
+          });
+        }, onError: (_) {});
+  }
+
+  void _onComposerChanged() {
+    final text = _messageController.text.trim();
+    if (text.isEmpty) {
+      _typingDebounceTimer?.cancel();
+      unawaited(_writeTypingState(false));
+      return;
+    }
+    unawaited(_writeTypingState(true));
+    _typingDebounceTimer?.cancel();
+    _typingDebounceTimer = Timer(const Duration(seconds: 2), () {
+      unawaited(_writeTypingState(false));
+    });
+  }
+
+  Future<void> _writeTypingState(bool isTyping) async {
+    if (_chat.id <= 0) return;
+    final userId = _currentUserId;
+    if (userId == null || userId <= 0) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('typing')
+          .doc('${_chat.id}')
+          .collection('users')
+          .doc('$userId')
+          .set({
+            'isTyping': isTyping,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  String get _otherPresenceLabel {
+    if (_chat.isReallyOnline) return 'En ligne';
+    final seenAt = _chat.lastSeenAt;
+    if (seenAt == null) return 'Hors ligne';
+    final diff = DateTime.now().toUtc().difference(seenAt.toUtc()).abs();
+    if (diff.inMinutes < 1) return 'En ligne à l’instant';
+    if (diff.inMinutes < 60) return 'En ligne il y a ${diff.inMinutes} min';
+    if (diff.inHours < 24) return 'En ligne il y a ${diff.inHours} h';
+    if (diff.inDays < 7) return 'En ligne il y a ${diff.inDays} j';
+    final day = seenAt.day.toString().padLeft(2, '0');
+    final month = seenAt.month.toString().padLeft(2, '0');
+    return 'En ligne le $day/$month';
+  }
+
+  Future<void> _pickAudioForMessage() async {
+    if (_isSending || !_chat.isAccepted) return;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['mp3', 'm4a', 'wav', 'ogg', 'aac'],
+      withData: true,
+    );
+    final files = result?.files;
+    if (files == null || files.isEmpty) return;
+    final picked = files.first;
+    if (picked.bytes == null || picked.name.trim().isEmpty) return;
+    if (!mounted) return;
+    setState(
+      () => _pendingAttachment = _PendingAttachment(
+        bytes: picked.bytes!,
+        fileName: picked.name,
+        mimeType: picked.extension != null ? 'audio/${picked.extension}' : null,
+        kind: _PendingAttachmentKind.audio,
+      ),
+    );
+  }
+
+  Future<void> _sendCurrentLocation() async {
+    if (_isSending || !_chat.isAccepted || _isBlockedByOther) return;
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        throw Exception('Active la localisation sur ton téléphone.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw Exception('Permission localisation refusée.');
+      }
+
+      final pos = await Geolocator.getCurrentPosition();
+      final url = 'https://maps.google.com/?q=${pos.latitude},${pos.longitude}';
+      await _sendMessageUseCase(
+        conversationId: _chat.id,
+        text: 'Localisation partagée: $url',
+      );
+      await _loadMessages();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(ErrorFormatter.message(error))));
+    }
+  }
+
+  Future<void> _pickGeneralFileForMessage() async {
+    if (_isSending || !_chat.isAccepted) return;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      withData: true,
+    );
+    final files = result?.files;
+    if (files == null || files.isEmpty) return;
+    final picked = files.first;
+    if (picked.bytes == null || picked.name.trim().isEmpty) return;
+    if (!mounted) return;
+    setState(
+      () => _pendingAttachment = _PendingAttachment(
+        bytes: picked.bytes!,
+        fileName: picked.name,
+        mimeType: picked.extension != null
+            ? 'application/${picked.extension}'
+            : null,
+        kind: _PendingAttachmentKind.file,
+      ),
+    );
+  }
+
+  void _openFileAndLocationMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(
+                Icons.insert_drive_file_outlined,
+                color: AppColors.primary,
+              ),
+              title: const Text(
+                'Partager un fichier',
+                style: AppTextStyles.style(fontWeight: FontWeight.w600),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                _pickGeneralFileForMessage();
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.location_on_outlined,
+                color: AppColors.primary,
+              ),
+              title: const Text(
+                'Partager ma localisation',
+                style: AppTextStyles.style(fontWeight: FontWeight.w600),
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                _sendCurrentLocation();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   void _jumpToBottom() {
@@ -868,6 +1220,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     }
   }
 
+  // ignore: unused_element
   void _openAiSuggestions() {
     if (!_chat.isAccepted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -985,9 +1338,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     }
 
     try {
-      final property = await _fetchPropertyByIdUseCase(
-        _chat.logementId,
-      );
+      final property = await _fetchPropertyByIdUseCase(_chat.logementId);
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => DetailsPage(property: property)),
@@ -998,6 +1349,35 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
         context,
       ).showSnackBar(SnackBar(content: Text(ErrorFormatter.message(error))));
     }
+  }
+
+  List<ChatMessageItem> _normalizeConversationMessages(
+    ChatConversationSummary conversation,
+    List<ChatMessageItem> source,
+  ) {
+    if (source.isNotEmpty) {
+      final byId = <int, ChatMessageItem>{};
+      for (final item in source) {
+        byId[item.id] = item;
+      }
+      return byId.values.toList();
+    }
+
+    final requestMessage = (conversation.contactRequestMessage ?? '').trim();
+    if (requestMessage.isEmpty) {
+      return source;
+    }
+
+    final requestedBy = conversation.requestedByUserId;
+    final isMine = requestedBy != null && requestedBy == _currentUserId;
+    return [
+      ChatMessageItem(
+        id: -conversation.id,
+        isMine: isMine,
+        timeLabel: 'Maintenant',
+        text: requestMessage,
+      ),
+    ];
   }
 
   Future<void> _toggleConversationBlock() async {
@@ -1043,12 +1423,11 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     if (confirmed != true) return;
 
     try {
-      await _deleteMessageUseCase(
-        conversationId: _chat.id,
-        messageId: item.id,
-      );
+      await _deleteMessageUseCase(conversationId: _chat.id, messageId: item.id);
       if (!mounted) return;
-      setState(() => _messages = _messages.where((m) => m.id != item.id).toList());
+      setState(
+        () => _messages = _messages.where((m) => m.id != item.id).toList(),
+      );
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Message supprime')));
@@ -1090,6 +1469,7 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
                             name: chat.displayName,
                             size: 48,
                             radius: 16,
+                            showOnlineDot: _chat.isReallyOnline,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -1113,6 +1493,42 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    _OnlineStatusDot(
+                                      isOnline: _chat.isReallyOnline,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        _otherPresenceLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyles.style(
+                                          fontSize: 11.2,
+                                          color: _chat.isReallyOnline
+                                              ? const Color(0xFF16A34A)
+                                              : AppColors.grey.shade600,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (_otherIsTyping) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Tape en ce moment…',
+                                    style: AppTextStyles.style(
+                                      fontSize: 11,
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.9,
+                                      ),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1334,6 +1750,11 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
       itemBuilder: (context, index) {
         final item = _messages[index];
         final isMe = item.isMine;
+        final isLastOutgoing = _isLastOutgoingMessage(index);
+        final text = (item.text ?? '').trim();
+        final isLocationOnly = _extractLocationUrl(item) != null;
+        final isAttachmentOnly = item.hasAttachment && text.isEmpty;
+        final isMediaOnly = isAttachmentOnly || isLocationOnly;
 
         return Align(
           alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -1341,37 +1762,58 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
             onLongPress: isMe ? () => _deleteMessage(item) : null,
             child: Container(
               margin: const AppSpacingInsets.only(bottom: 12),
-              padding: const AppSpacingInsets.symmetric(
-                horizontal: 14,
-                vertical: 12,
-              ),
+              padding: isMediaOnly
+                  ? EdgeInsets.zero
+                  : const AppSpacingInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width * 0.76,
               ),
               decoration: BoxDecoration(
-                color: isMe ? AppColors.primary : AppColors.white,
+                color: isMediaOnly
+                    ? AppColors.transparent
+                    : isMe
+                    ? AppColors.primary
+                    : AppColors.white,
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(18),
                   topRight: const Radius.circular(18),
                   bottomLeft: Radius.circular(isMe ? 18 : 6),
                   bottomRight: Radius.circular(isMe ? 6 : 18),
                 ),
-                boxShadow: [
-                  AppShadows.custom(
-                    color: AppColors.black.withValues(alpha: 0.04),
-                    blurRadius: 12,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
+                boxShadow: isMediaOnly
+                    ? const []
+                    : [
+                        AppShadows.custom(
+                          color: AppColors.black.withValues(alpha: 0.04),
+                          blurRadius: 12,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
               ),
               child: item.hasAttachment
-                  ? _buildFileBubble(item, isMe)
-                  : _buildTextBubble(item, isMe),
+                  ? _buildFileBubble(item, isMe, isLastOutgoing: isLastOutgoing)
+                  : _buildTextBubble(
+                      item,
+                      isMe,
+                      isLastOutgoing: isLastOutgoing,
+                    ),
             ),
           ),
         );
       },
     );
+  }
+
+  bool _isLastOutgoingMessage(int index) {
+    if (index < 0 || index >= _messages.length) return false;
+    if (!_messages[index].isMine) return false;
+    for (var i = _messages.length - 1; i > index; i--) {
+      if (_messages[i].isMine) return false;
+    }
+    return true;
   }
 
   Widget _buildPropertyCard(ChatConversationSummary chat) {
@@ -1457,7 +1899,110 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     );
   }
 
-  Widget _buildTextBubble(ChatMessageItem item, bool isMe) {
+  Widget _buildLocationCard(String url, bool isMine) {
+    return Container(
+      width: 240,
+      padding: const AppSpacingInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const AppSpacingInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.hexFFF1F4FF,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.location_on_rounded,
+                  color: AppColors.primary,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Position en direct',
+                      style: AppTextStyles.style(
+                        color: AppColors.textDark,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'SmartStay Location',
+                      style: AppTextStyles.style(
+                        color: AppColors.textGrey,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 36,
+            child: ElevatedButton.icon(
+              onPressed: () async {
+                await _openLocation(url);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: AppRadius.circular(10),
+                ),
+                padding: EdgeInsets.zero,
+              ),
+              icon: const Icon(Icons.map_rounded, size: 16),
+              label: const Text(
+                'Ouvrir Google Maps',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTextBubble(
+    ChatMessageItem item,
+    bool isMe, {
+    required bool isLastOutgoing,
+  }) {
+    final locationUrl = _extractLocationUrl(item);
+    if (locationUrl != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildLocationCard(locationUrl, isMe),
+          const SizedBox(height: 6),
+          _messageMetaRow(
+            item,
+            isMe,
+            isLastOutgoing: isLastOutgoing,
+            neutral: true,
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1472,22 +2017,79 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
             ),
           ),
         const SizedBox(height: 6),
-        Text(
-          item.timeLabel,
-          style: AppTextStyles.style(
-            fontSize: 10.5,
-            color: isMe
-                ? AppColors.white.withValues(alpha: 0.75)
-                : AppColors.grey.shade500,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        _messageMetaRow(item, isMe, isLastOutgoing: isLastOutgoing),
       ],
     );
   }
 
-  Widget _buildFileBubble(ChatMessageItem item, bool isMe) {
+  Widget _messageMetaRow(
+    ChatMessageItem item,
+    bool isMe, {
+    required bool isLastOutgoing,
+    bool neutral = false,
+  }) {
+    final metaColor = neutral
+        ? AppColors.grey.shade500
+        : isMe
+        ? AppColors.white.withValues(alpha: 0.78)
+        : AppColors.grey.shade500;
+    final seenColor = neutral
+        ? AppColors.primary.withValues(alpha: 0.82)
+        : const Color(0xFFBFE1FF);
+    if (!isMe) {
+      return Text(
+        item.timeLabel,
+        style: AppTextStyles.style(
+          fontSize: 10.5,
+          color: metaColor,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+    if (!isLastOutgoing) {
+      return Text(
+        item.timeLabel,
+        style: AppTextStyles.style(
+          fontSize: 10.5,
+          color: metaColor,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          item.timeLabel,
+          style: AppTextStyles.style(
+            fontSize: 10.5,
+            color: metaColor,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (item.isRead) ...[
+          const SizedBox(width: 6),
+          Text(
+            'Vu',
+            style: AppTextStyles.style(
+              fontSize: 10.3,
+              color: seenColor,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFileBubble(
+    ChatMessageItem item,
+    bool isMe, {
+    required bool isLastOutgoing,
+  }) {
     final isImage = _isImageAttachment(item);
+    final hasCaption = (item.text ?? '').trim().isNotEmpty;
+    final isStandaloneMedia = !hasCaption;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1508,8 +2110,8 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
           ),
           const SizedBox(height: 8),
         ] else
-          _buildAttachmentHeader(item, isMe),
-        if ((item.text ?? '').trim().isNotEmpty) ...[
+          _buildAttachmentHeader(item, isMe, standalone: isStandaloneMedia),
+        if (hasCaption) ...[
           const SizedBox(height: 8),
           Text(
             item.text!,
@@ -1524,36 +2126,43 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
           ),
         ],
         const SizedBox(height: 6),
-        Text(
-          item.timeLabel,
-          style: AppTextStyles.style(
-            fontSize: 10.5,
-            color: isMe
-                ? AppColors.white.withValues(alpha: 0.75)
-                : AppColors.grey.shade500,
-            fontWeight: FontWeight.w600,
-          ),
+        _messageMetaRow(
+          item,
+          isMe,
+          isLastOutgoing: isLastOutgoing,
+          neutral: isStandaloneMedia,
         ),
       ],
     );
   }
 
-  Widget _buildAttachmentHeader(ChatMessageItem item, bool isMe) {
+  Widget _buildAttachmentHeader(
+    ChatMessageItem item,
+    bool isMe, {
+    bool standalone = false,
+  }) {
     final isImage = _isImageAttachment(item);
-    return Row(
+    final isAudio = _isAudioAttachment(item);
+    final content = Row(
       children: [
         Container(
           height: 38,
           width: 38,
           decoration: BoxDecoration(
-            color: isMe
+            color: standalone
+                ? AppColors.hexFFF1F4FF
+                : isMe
                 ? AppColors.white.withValues(alpha: 0.18)
                 : AppColors.hexFFF1F4FF,
             borderRadius: AppRadius.circular(12),
           ),
           child: Icon(
-            isImage ? Icons.image_rounded : Icons.picture_as_pdf_rounded,
-            color: isMe ? AppColors.white : AppColors.primary,
+            isImage
+                ? Icons.image_rounded
+                : isAudio
+                ? Icons.mic_rounded
+                : Icons.picture_as_pdf_rounded,
+            color: standalone || !isMe ? AppColors.primary : AppColors.white,
           ),
         ),
         const SizedBox(width: 10),
@@ -1564,12 +2173,25 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
             overflow: TextOverflow.ellipsis,
             style: AppTextStyles.style(
               fontSize: 13.5,
-              color: isMe ? AppColors.white : AppColors.textDark,
+              color: standalone || !isMe ? AppColors.textDark : AppColors.white,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
       ],
+    );
+
+    if (!standalone) return content;
+
+    return Container(
+      width: 240,
+      padding: const AppSpacingInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: AppRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: content,
     );
   }
 
@@ -1579,6 +2201,44 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
         name.endsWith('.jpg') ||
         name.endsWith('.jpeg') ||
         name.endsWith('.webp');
+  }
+
+  bool _isAudioAttachment(ChatMessageItem item) {
+    if (item.messageType == 'audio') return true;
+    final name = item.attachmentName?.toLowerCase() ?? '';
+    return name.endsWith('.mp3') ||
+        name.endsWith('.wav') ||
+        name.endsWith('.m4a') ||
+        name.endsWith('.ogg') ||
+        name.endsWith('.aac');
+  }
+
+  String? _extractLocationUrl(ChatMessageItem item) {
+    if (item.messageType == 'location' &&
+        item.locationLat != null &&
+        item.locationLng != null) {
+      return 'https://maps.google.com/?q=${item.locationLat},${item.locationLng}';
+    }
+    final value = (item.text ?? '').trim();
+    if (value.toLowerCase().contains('maps.google.com/?q=')) {
+      final idx = value.indexOf('https://');
+      if (idx != -1) {
+        return value.substring(idx).trim();
+      }
+    }
+    final valLower = value.toLowerCase();
+    if (!valLower.startsWith('localisation partagée:') &&
+        !valLower.startsWith('localisation partagee:')) {
+      return null;
+    }
+    final url = value.split(':').skip(1).join(':').trim();
+    return url.isEmpty ? null : url;
+  }
+
+  Future<void> _openLocation(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   void _openImagePreview(String imageUrl, String? attachmentName) {
@@ -1661,12 +2321,12 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
     return Container(
       padding: const AppSpacingInsets.fromLTRB(18, 12, 18, 18),
       decoration: BoxDecoration(
-        color: AppColors.background,
+        color: AppColors.white,
         boxShadow: [
           AppShadows.custom(
-            color: AppColors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, -4),
+            color: AppColors.black.withValues(alpha: 0.08),
+            blurRadius: 12,
+            offset: const Offset(0, -3),
           ),
         ],
       ),
@@ -1684,31 +2344,53 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
               ),
               child: Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: AppRadius.circular(14),
-                    child: Image.memory(
-                      _pendingAttachment!.bytes,
-                      height: 54,
-                      width: 54,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        height: 54,
-                        width: 54,
-                        color: AppColors.hexFFF1F4FF,
-                        child: const Icon(
-                          Icons.image_rounded,
-                          color: AppColors.primary,
+                  _pendingAttachment!.kind == _PendingAttachmentKind.image
+                      ? ClipRRect(
+                          borderRadius: AppRadius.circular(14),
+                          child: Image.memory(
+                            _pendingAttachment!.bytes,
+                            height: 54,
+                            width: 54,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              height: 54,
+                              width: 54,
+                              color: AppColors.hexFFF1F4FF,
+                              child: const Icon(
+                                Icons.image_rounded,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Container(
+                          height: 54,
+                          width: 54,
+                          decoration: BoxDecoration(
+                            color: AppColors.hexFFF1F4FF,
+                            borderRadius: AppRadius.circular(14),
+                          ),
+                          child: Icon(
+                            _pendingAttachment!.kind ==
+                                    _PendingAttachmentKind.audio
+                                ? Icons.mic_rounded
+                                : Icons.insert_drive_file_rounded,
+                            color: AppColors.primary,
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Photo prête à envoyer',
+                        Text(
+                          _pendingAttachment!.kind ==
+                                  _PendingAttachmentKind.image
+                              ? 'Photo prête à envoyer'
+                              : _pendingAttachment!.kind ==
+                                    _PendingAttachmentKind.audio
+                              ? 'Vocal prêt à envoyer'
+                              : 'Fichier prêt à envoyer',
                           style: AppTextStyles.style(
                             fontWeight: FontWeight.w800,
                             color: AppColors.textDark,
@@ -1736,105 +2418,94 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
             ),
           Row(
             children: [
-              GestureDetector(
-                onTap: _openAiSuggestions,
-                child: Container(
-                  height: 58,
-                  width: 58,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppColors.hexFFF4E8FF, AppColors.hexFFE6F0FF],
-                    ),
-                    borderRadius: AppRadius.circular(20),
-                  ),
-                  child: const Icon(
-                    Icons.auto_awesome_rounded,
-                    color: AppColors.primary,
-                    size: 22,
-                  ),
-                ),
+              _attachmentActionIcon(
+                icon: Icons.add_rounded,
+                onTap: _chat.isAccepted && !_isBlockedByOther
+                    ? _openFileAndLocationMenu
+                    : null,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 6),
+              _attachmentActionIcon(
+                icon: Icons.photo_camera_outlined,
+                onTap: _chat.isAccepted && !_isBlockedByOther
+                    ? _pickImageForMessage
+                    : null,
+              ),
+              const SizedBox(width: 6),
+              _attachmentActionIcon(
+                icon: Icons.image_outlined,
+                onTap: _chat.isAccepted && !_isBlockedByOther
+                    ? _pickImageForMessage
+                    : null,
+              ),
+              const SizedBox(width: 6),
+              _attachmentActionIcon(
+                icon: Icons.mic_none_rounded,
+                onTap: _chat.isAccepted && !_isBlockedByOther
+                    ? _pickAudioForMessage
+                    : null,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Container(
-                  height: 64,
-                  padding: const AppSpacingInsets.symmetric(horizontal: 10),
+                  height: 48,
+                  padding: const AppSpacingInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
                     color: AppColors.white,
-                    borderRadius: AppRadius.circular(20),
-                    border: Border.all(color: AppColors.hexFFE7ECF5),
-                    boxShadow: [
-                      AppShadows.custom(
-                        color: AppColors.black.withValues(alpha: 0.04),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+                    borderRadius: AppRadius.circular(24),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
                     children: [
-                      GestureDetector(
-                        onTap: _chat.isAccepted && !_isBlockedByOther
-                            ? _pickImageForMessage
-                            : null,
-                        child: Container(
-                          height: 42,
-                          width: 42,
-                          decoration: BoxDecoration(
-                            color: _chat.isAccepted && !_isBlockedByOther
-                                ? AppColors.hexFFF1F4FF
-                                : AppColors.hexFFF4F4F4,
-                            borderRadius: AppRadius.circular(14),
-                          ),
-                          child: Icon(
-                            _pendingAttachment == null
-                                ? Icons.image_outlined
-                                : Icons.check_circle_rounded,
-                            color: _chat.isAccepted && !_isBlockedByOther
-                                ? AppColors.primary
-                                : AppColors.hint,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
                       Expanded(
                         child: TextField(
                           controller: _messageController,
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _sendMessage(),
                           enabled: _chat.isAccepted && !_isBlockedByOther,
+                          style: const AppTextStyles.style(
+                            color: AppColors.textDark,
+                          ),
                           decoration: InputDecoration(
                             hintText: _isBlockedByOther
                                 ? 'Conversation bloquee'
                                 : _chat.isAccepted
                                 ? _pendingAttachment == null
                                       ? 'Ecrire un message...'
-                                      : 'Ajouter un texte à la photo...'
+                                      : 'Ajouter un texte...'
                                 : 'En attente d’acceptation...',
                             border: InputBorder.none,
                             hintStyle: AppTextStyles.style(
-                              color: AppColors.grey.shade500,
+                              color: AppColors.textGrey,
                             ),
                           ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: null,
+                        child: Icon(
+                          Icons.emoji_emotions_outlined,
+                          color: AppColors.textGrey,
+                          size: 22,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               GestureDetector(
                 onTap: _isSending || !_chat.isAccepted || _isBlockedByOther
                     ? null
                     : _sendMessage,
                 child: Container(
-                  height: 58,
-                  width: 58,
+                  height: 48,
+                  width: 48,
                   decoration: BoxDecoration(
                     color: _isSending || !_chat.isAccepted || _isBlockedByOther
-                        ? AppColors.hint
+                        ? const Color(0xFF5A6070)
                         : AppColors.primary,
-                    borderRadius: AppRadius.circular(20),
+                    borderRadius: AppRadius.circular(24),
                     boxShadow: [
                       AppShadows.custom(
                         color: AppColors.primary.withValues(alpha: 0.24),
@@ -1887,6 +2558,153 @@ class _ChatConversationPageState extends State<ChatConversationPage> {
       ),
     );
   }
+
+  Widget _attachmentActionIcon({
+    required IconData icon,
+    required VoidCallback? onTap,
+  }) {
+    final enabled = onTap != null;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 36,
+        width: 36,
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: AppRadius.circular(12),
+          border: Border.all(
+            color: enabled ? AppColors.border : AppColors.hint,
+          ),
+        ),
+        child: Icon(
+          icon,
+          size: 20,
+          color: enabled ? AppColors.primary : AppColors.textGrey,
+        ),
+      ),
+    );
+  }
+}
+
+enum _PendingAttachmentKind { image, audio, file }
+
+ChatConversationSummary _copyConversationWithPresence(
+  ChatConversationSummary chat,
+  PresenceSnapshot presence,
+) {
+  return ChatConversationSummary(
+    id: chat.id,
+    logementId: chat.logementId,
+    displayName: chat.displayName,
+    lastMessage: chat.lastMessage,
+    lastMessageAt: chat.lastMessageAt,
+    unreadCount: chat.unreadCount,
+    roleLabel: chat.roleLabel,
+    propertyTitle: chat.propertyTitle,
+    propertyPrice: chat.propertyPrice,
+    propertyLocation: chat.propertyLocation,
+    contactStatus: chat.contactStatus,
+    otherUserId: chat.otherUserId,
+    avatarUrl: chat.avatarUrl,
+    isOnline: presence.isOnline,
+    lastSeenAt: presence.lastSeenAt ?? presence.lastActivityAt,
+    hasAttachment: chat.hasAttachment,
+    contactRequestMessage: chat.contactRequestMessage,
+    contactResponseMessage: chat.contactResponseMessage,
+    requestedByUserId: chat.requestedByUserId,
+    studentProfileId: chat.studentProfileId,
+    ownerProfileId: chat.ownerProfileId,
+    studentUserId: chat.studentUserId,
+    ownerUserId: chat.ownerUserId,
+    isRoommateChat: chat.isRoommateChat,
+    roommateChatId: chat.roommateChatId,
+    isBlocked: chat.isBlocked,
+    blockedByUserId: chat.blockedByUserId,
+    blockedUserId: chat.blockedUserId,
+  );
+}
+
+class _PresenceSnapshot {
+  const _PresenceSnapshot({required this.isOnline, this.lastSeenAt});
+
+  final bool isOnline;
+  final DateTime? lastSeenAt;
+}
+
+class _PendingAttachment {
+  const _PendingAttachment({
+    required this.bytes,
+    required this.fileName,
+    required this.kind,
+    this.mimeType,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final _PendingAttachmentKind kind;
+  final String? mimeType;
+}
+
+class _OnlineStatusDot extends StatefulWidget {
+  const _OnlineStatusDot({required this.isOnline});
+
+  final bool isOnline;
+
+  @override
+  State<_OnlineStatusDot> createState() => _OnlineStatusDotState();
+}
+
+class _OnlineStatusDotState extends State<_OnlineStatusDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _scale = Tween<double>(
+      begin: 0.92,
+      end: 1.12,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+    if (widget.isOnline) _controller.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _OnlineStatusDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isOnline && !_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    } else if (!widget.isOnline && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaleTransition(
+      scale: widget.isOnline ? _scale : const AlwaysStoppedAnimation(1),
+      child: Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(
+          color: widget.isOnline
+              ? const Color(0xFF22C55E)
+              : AppColors.grey.shade400,
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+  }
 }
 
 class _ChatCard extends StatelessWidget {
@@ -1907,36 +2725,42 @@ class _ChatCard extends StatelessWidget {
               ? 'Demande envoyée'
               : 'Demande en attente')
         : chat.lastMessage;
+    final hasUnread = chat.unreadCount > 0;
+    final timeLabel = _formatConversationTime(chat.lastMessageAt);
 
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const AppSpacingInsets.all(14),
+        padding: const AppSpacingInsets.symmetric(horizontal: 14, vertical: 13),
         decoration: BoxDecoration(
           color: AppColors.white,
-          borderRadius: AppRadius.circular(24),
+          borderRadius: AppRadius.circular(22),
+          border: Border.all(color: AppColors.hexFFE5E7EB),
           boxShadow: [
             AppShadows.custom(
-              color: AppColors.black.withValues(alpha: 0.05),
-              blurRadius: 16,
-              offset: const Offset(0, 8),
+              color: AppColors.black.withValues(alpha: 0.035),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _Avatar(
               imageUrl: chat.avatarUrl,
               name: chat.displayName,
-              size: 64,
-              radius: 20,
+              size: 62,
+              radius: 18,
+              showOnlineDot: chat.isReallyOnline,
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Text(
@@ -1944,39 +2768,71 @@ class _ChatCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const AppTextStyles.style(
-                            fontSize: 15.5,
+                            fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: AppColors.hexFF242424,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _formatConversationTime(chat.lastMessageAt),
-                        style: AppTextStyles.style(
-                          fontSize: 11.5,
-                          color: AppColors.grey.shade500,
-                          fontWeight: FontWeight.w600,
+                      if (timeLabel.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          timeLabel,
+                          style: AppTextStyles.style(
+                            fontSize: 11.3,
+                            color: AppColors.grey.shade500,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: chat.isReallyOnline
+                              ? const Color(0xFF22C55E)
+                              : AppColors.grey.shade400,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _presenceText(chat),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.style(
+                            fontSize: 11.4,
+                            color: chat.isReallyOnline
+                                ? const Color(0xFF16A34A)
+                                : AppColors.grey.shade600,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Container(
                         padding: const AppSpacingInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
+                          horizontal: 9,
+                          vertical: 3.5,
                         ),
                         decoration: BoxDecoration(
                           color: AppColors.hexFFF1F4FF,
-                          borderRadius: AppRadius.circular(10),
+                          borderRadius: AppRadius.circular(999),
                         ),
                         child: Text(
                           chat.roleLabel,
                           style: const AppTextStyles.style(
-                            fontSize: 11,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             color: AppColors.primary,
                           ),
@@ -1989,8 +2845,8 @@ class _ChatCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const AppTextStyles.style(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 11.8,
+                            fontWeight: FontWeight.w600,
                             color: AppColors.textGrey,
                           ),
                         ),
@@ -1998,62 +2854,70 @@ class _ChatCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const AppTextStyles.style(
-                      fontSize: 13.5,
-                      color: AppColors.textDark,
-                      fontWeight: FontWeight.w500,
-                      height: 1.45,
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const AppTextStyles.style(
+                            fontSize: 13.2,
+                            color: AppColors.textDark,
+                            fontWeight: FontWeight.w500,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                      if (chat.isPending) ...[
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const AppSpacingInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.hexFFFFF3D6,
+                            borderRadius: AppRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'Pending',
+                            style: AppTextStyles.style(
+                              color: AppColors.hexFFB36B00,
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ] else if (hasUnread) ...[
+                        const SizedBox(width: 10),
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 22),
+                          padding: const AppSpacingInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: AppRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${chat.unreadCount}',
+                            textAlign: TextAlign.center,
+                            style: const AppTextStyles.style(
+                              color: AppColors.white,
+                              fontSize: 10.8,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
             ),
-            if (chat.isPending) ...[
-              const SizedBox(width: 10),
-              Container(
-                padding: const AppSpacingInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.hexFFFFF3D6,
-                  borderRadius: AppRadius.circular(999),
-                ),
-                child: const Text(
-                  'Pending',
-                  style: AppTextStyles.style(
-                    color: AppColors.hexFFB36B00,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-            if (chat.unreadCount > 0) ...[
-              const SizedBox(width: 10),
-              Container(
-                padding: const AppSpacingInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: AppRadius.circular(999),
-                ),
-                child: Text(
-                  '${chat.unreadCount}',
-                  style: const AppTextStyles.style(
-                    color: AppColors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -2075,6 +2939,27 @@ class _ChatCard extends StatelessWidget {
     final month = local.month.toString().padLeft(2, '0');
     return '$day/$month';
   }
+
+  String _presenceText(ChatConversationSummary chat) {
+    if (chat.isReallyOnline) return 'En ligne';
+    final seenAt = chat.lastSeenAt;
+    if (seenAt == null) return 'Hors ligne';
+    final diff = DateTime.now().toUtc().difference(seenAt.toUtc()).abs();
+    if (diff.inMinutes < 1) return 'En ligne à l’instant';
+    if (diff.inMinutes < 60) return 'En ligne il y a ${diff.inMinutes} min';
+    if (diff.inHours < 24) {
+      final hours = diff.inHours;
+      final mins = diff.inMinutes % 60;
+      return mins == 0
+          ? 'En ligne il y a ${hours}h'
+          : 'En ligne il y a ${hours}h $mins min';
+    }
+    final days = diff.inDays;
+    final remainingHours = diff.inHours % 24;
+    return remainingHours == 0
+        ? 'En ligne il y a ${days}j'
+        : 'En ligne il y a ${days}j ${remainingHours}h';
+  }
 }
 
 class _Avatar extends StatelessWidget {
@@ -2083,12 +2968,14 @@ class _Avatar extends StatelessWidget {
     required this.name,
     required this.size,
     required this.radius,
+    this.showOnlineDot = false,
   });
 
   final String? imageUrl;
   final String name;
   final double size;
   final double radius;
+  final bool showOnlineDot;
 
   String _getInitials(String value) {
     final parts = value.trim().split(RegExp(r'\s+'));
@@ -2100,22 +2987,37 @@ class _Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: size,
-      width: size,
-      decoration: BoxDecoration(
-        borderRadius: AppRadius.circular(radius),
-        gradient: const LinearGradient(
-          colors: [AppColors.hexFFDFE8FF, AppColors.hexFFF1F4FF],
-        ),
-      ),
-      child: imageUrl != null && imageUrl!.isNotEmpty
-          ? ClipRRect(
-              borderRadius: AppRadius.circular(radius),
-              child: Image.network(
-                imageUrl!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Center(
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          height: size,
+          width: size,
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.circular(radius),
+            gradient: const LinearGradient(
+              colors: [AppColors.hexFFDFE8FF, AppColors.hexFFF1F4FF],
+            ),
+          ),
+          child: imageUrl != null && imageUrl!.isNotEmpty
+              ? ClipRRect(
+                  borderRadius: AppRadius.circular(radius),
+                  child: Image.network(
+                    imageUrl!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Center(
+                      child: Text(
+                        _getInitials(name),
+                        style: AppTextStyles.style(
+                          fontWeight: FontWeight.w800,
+                          fontSize: size * 0.28,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : Center(
                   child: Text(
                     _getInitials(name),
                     style: AppTextStyles.style(
@@ -2125,18 +3027,22 @@ class _Avatar extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            )
-          : Center(
-              child: Text(
-                _getInitials(name),
-                style: AppTextStyles.style(
-                  fontWeight: FontWeight.w800,
-                  fontSize: size * 0.28,
-                  color: AppColors.primary,
-                ),
+        ),
+        if (showOnlineDot)
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: const Color(0xFF22C55E),
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.white, width: 2),
               ),
             ),
+          ),
+      ],
     );
   }
 }

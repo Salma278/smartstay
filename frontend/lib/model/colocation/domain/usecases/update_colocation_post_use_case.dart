@@ -9,6 +9,7 @@ class UpdateColocationPostUseCase {
   Future<void> call(
     int postId, {
     List<ColocationImageAttachment>? images,
+    String? wilaya,
     required String city,
     required String budget,
     required String logementType,
@@ -21,6 +22,7 @@ class UpdateColocationPostUseCase {
     return _repository.updatePost(
       postId,
       images: images,
+      wilaya: wilaya,
       city: city,
       budget: budget,
       logementType: logementType,

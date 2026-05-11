@@ -1,5 +1,9 @@
+/*
+ * TUN: Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
 enum AdminPublicationModerationAction { create, update, delete }
 
+// Classe metier/utilitaire du module admin.
 class AdminStudentPublication {
   const AdminStudentPublication({
     required this.id,
@@ -11,6 +15,9 @@ class AdminStudentPublication {
     required this.status,
     required this.description,
     required this.moderationAction,
+    this.gender = 'mixed',
+    this.smoker = false,
+    this.lifestyle = 'calme',
     this.createdAt,
     this.updatedAt,
   });
@@ -24,12 +31,19 @@ class AdminStudentPublication {
   final String status;
   final String description;
   final AdminPublicationModerationAction moderationAction;
+  final String gender;
+  final bool smoker;
+  final String lifestyle;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
-  bool get isPending => status.trim().toLowerCase() == 'pending';
+  bool get isPending =>
+      status.trim().toLowerCase() == 'pending' ||
+      moderationAction == AdminPublicationModerationAction.update ||
+      moderationAction == AdminPublicationModerationAction.delete;
 }
 
+// Widget page: point d'entree de cet ecran admin.
 class AdminStudentPublicationPage {
   const AdminStudentPublicationPage({
     required this.items,

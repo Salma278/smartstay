@@ -1,3 +1,7 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +24,7 @@ import 'package:smartstay/admin/presentation/pages/audit_logs_page.dart';
 import 'package:smartstay/admin/presentation/pages/colocation_requests_page.dart';
 import 'package:smartstay/admin/presentation/pages/conversations_management_page.dart';
 import 'package:smartstay/admin/presentation/pages/logements_management_page.dart';
+import 'package:smartstay/admin/presentation/pages/payments_management_page.dart';
 import 'package:smartstay/admin/presentation/pages/reviews_management_page.dart';
 import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
 import 'package:smartstay/admin/presentation/pages/users_management_page.dart';
@@ -28,7 +33,7 @@ import 'package:smartstay/admin/widgets/reject_logement_dialog.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 import 'package:smartstay/model/auth/domain/usecases/clear_session_use_case.dart';
 import 'package:smartstay/core/utils/password_policy.dart';
-import 'package:smartstay/views/chat/firebase_push_service.dart';
+import 'package:smartstay/services/chat/firebase_push_service.dart';
 import 'package:smartstay/views/home/add_listing_page.dart';
 import 'package:smartstay/views/home/property.dart';
 
@@ -42,6 +47,7 @@ enum _ModerationIntent { details, approve, reject }
 
 enum _DashboardPeriod { today, sevenDays, thirtyDays, custom }
 
+// Widget page: point d'entree de cet ecran admin.
 class AdminDashboardPage extends StatefulWidget {
   AdminDashboardPage({
     super.key,
@@ -120,6 +126,7 @@ class AdminDashboardPage extends StatefulWidget {
   State<AdminDashboardPage> createState() => _AdminDashboardPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _AdminDashboardPageState extends State<AdminDashboardPage> {
   final FirebasePushService _pushService = FirebasePushService();
   final TextEditingController _headerSearchController = TextEditingController();
@@ -140,13 +147,14 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   DateTime? _lastUpdatedAt;
   Timer? _autoRefreshTimer;
   Timer? _lastUpdateTicker;
-
+  // Execute cette etape metier puis retourne le resultat attendu.
   @override
   void initState() {
     super.initState();
-    _loadDashboard();
+    _loadDashboard(); //charge les donnees du dashboard depuis le backend et met a jour l'interface en fonction du resultat. Affiche un indicateur de chargement pendant le processus.
     _startAutoRefresh();
-    _pushService.initialize();
+    _pushService
+        .initialize(); //initialise le service de notifications push pour recevoir les mises a jour en temps reel
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       setState(() => _deferCharts = true);
@@ -154,31 +162,36 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   }
 
   AdminDashboardData get dashboardData =>
-      _dashboardData ?? _buildFallbackDashboardData();
+      _dashboardData ??
+      _buildFallbackDashboardData(); //fournit les donnees du dashboard, ou des donnees par defaut si le chargement a echoue ou n'est pas encore termine.
   AdminAccessProfile get accessProfile => dashboardData.accessProfile;
   bool get isSuperAdmin => accessProfile.isSuperAdmin;
   bool get canManageAdmins => widget._canManageAdminUseCase(accessProfile);
   bool get canViewAuditLogs => widget._canViewAuditLogsUseCase(accessProfile);
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _canManageCurrentZoneResource({String? resourceZone}) {
     return widget._canManageZoneResourceUseCase(
       accessProfile: accessProfile,
       resourceZone: resourceZone ?? accessProfile.adminZone,
-    );
+    ); //verifie si l'administrateur a le droit de gerer une ressource d'une zone specifique, en comparant la zone de la ressource avec la zone de l'administrateur et les permissions associees.
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageAdmins() {
     if (canManageAdmins) return true;
     showAdminError(context, 'Acces reserve au super administrateur');
     return false;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanViewAuditLogs() {
     if (canViewAuditLogs) return true;
     showAdminError(context, 'Acces reserve au super administrateur');
     return false;
   }
 
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
   Future<void> _openAuditLogs({String? search}) async {
     if (!_ensureCanViewAuditLogs()) return;
     await Navigator.push(
@@ -187,14 +200,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageZoneResource({String? resourceZone}) {
     if (_canManageCurrentZoneResource(resourceZone: resourceZone)) return true;
     showAdminError(context, 'Action interdite hors de votre zone');
     return false;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _normalizeSearch(String value) => value.trim().toLowerCase();
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _matchesSearch(Iterable<String?> values) {
     final query = _normalizeSearch(_headerSearchQuery);
     if (query.isEmpty) return true;
@@ -205,6 +221,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return false;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _matchesFilterValue({
     required String? value,
     required String selectedFilter,
@@ -217,6 +234,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return normalizedValue.contains(normalizedFilter);
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   void _resetFilters() {
     setState(() {
       _headerSearchController.clear();
@@ -228,7 +246,9 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     _loadDashboard(showLoader: false);
   }
 
+  // Recupere les donnees depuis le backend puis met a jour l'etat de l'interface.
   Future<void> _loadDashboard({bool showLoader = true}) async {
+    //yjib les donnees du dashboard depuis le backend en fonction de la periode selectionnee et des filtres appliques, et met a jour l'interface en fonction du resultat. Si showLoader est vrai, affiche un indicateur de chargement pendant le processus.
     if (showLoader && mounted) {
       setState(() => _isLoading = true);
     }
@@ -236,7 +256,8 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     try {
       final data = await widget._getAdminDashboardUseCase(
         period: _periodKey,
-        from: _customRange?.start.toIso8601String(),
+        from: _customRange?.start
+            .toIso8601String(), //si une periode personnalisee est selectionnee, inclut les dates de debut et de fin dans la requete pour filtr
         to: _customRange?.end.toIso8601String(),
       );
       if (!mounted) return;
@@ -258,6 +279,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   AdminDashboardData _buildFallbackDashboardData() {
     return const AdminDashboardData(
       totalProperties: 0,
@@ -283,10 +305,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     _DashboardPeriod.custom => 'custom',
   };
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   void _startAutoRefresh() {
-    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer
+        ?.cancel(); //annule les timers existants pour eviter les appels multiples en cas de changement rapide de periode ou de navigation
     _lastUpdateTicker?.cancel();
     _autoRefreshTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      //toutes les 45 secondes, rafraichit les donnees du dashboard pour assurer que l'administrateur voit des informations a jour sans avoir a le faire manuellement. Le ticker de mise a jour est egalement relance pour mettre a jour le texte de la derniere mise a jour en temps reel.
       _loadDashboard(showLoader: false);
     });
     _lastUpdateTicker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -295,6 +320,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     });
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _selectDashboardPeriod(_DashboardPeriod period) async {
     if (period == _DashboardPeriod.custom) {
       final picked = await showDateRangePicker(
@@ -321,6 +347,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     await _loadDashboard();
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _lastUpdateText() {
     if (_lastUpdatedAt == null) return 'Derniere mise a jour: --';
     final diff = DateTime.now().difference(_lastUpdatedAt!);
@@ -334,6 +361,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return 'Derniere mise a jour: il y a ${diff.inHours} h';
   }
 
+  //courbe de l’evolution des utilisateurs et logements publies sur la periode selectionnee, avec gestion des cas sans donnees ou sans activite.
   _ChartPayload _buildChartPayload(AdminDashboardData data) {
     final evolution = data.evolution;
     final usersSeries = evolution.usersDaily.map((v) => v.toDouble()).toList();
@@ -375,6 +403,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
+  void _openPaymentsManagement() {
+    if (!mounted) return;
+    setState(() => _selectedSidebarIndex = 4);
+  }
+
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
   Future<void> _openAddLogement() async {
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const AddListingPage()),
@@ -395,6 +430,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Valide l'element selectionne, puis actualise la liste.
   Future<void> _approveLogement(int logementId) async {
     if (logementId <= 0) return;
     if (!_ensureCanManageZoneResource()) return;
@@ -415,6 +451,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Refuse l'element selectionne avec un motif, puis actualise la liste.
   Future<void> _rejectLogement(int logementId) async {
     if (logementId <= 0) return;
     if (!_ensureCanManageZoneResource()) return;
@@ -438,10 +475,12 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<String?> _promptRejectReason() async {
     return showRejectLogementDialog(context);
   }
 
+  // Ferme la session admin et redirige vers l'ecran de connexion.
   Future<void> _logoutAdmin() async {
     await widget._clearSessionUseCase();
     if (!mounted) return;
@@ -471,23 +510,28 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   int get _totalModerated => totalApproved + totalRejected;
 
   int get _approvalRatePercent => _totalModerated > 0
-      ? ((totalApproved / _totalModerated) * 100).round()
+      ? ((totalApproved / _totalModerated) * 100)
+            .round() //si il y a des logements moderes, calcule le pourcentage de logements approuves par rapport au total des logements moderes (approuves + refuses), sinon retourne 0 pour eviter la division par zero et indiquer qu'il n'y a pas de taux d'approbation definissable.
       : 0;
 
   int get _rejectionRatePercent => _totalModerated > 0
-      ? ((totalRejected / _totalModerated) * 100).round()
+      ? ((totalRejected / _totalModerated) * 100)
+            .round() //si il y a des logements moderes, calcule le pourcentage de logements refuses par rapport au total des logements moderes (approuves + refuses), sinon retourne 0 pour eviter la division par zero et indiquer qu'il n'y a pas de taux de rejet definissable.
       : 0;
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _weeklyTrendText(int value) {
     if (value == 0) return '0 cette semaine';
     return '${value > 0 ? '+' : ''}$value cette semaine';
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _dailyTrendText(int value) {
     if (value == 0) return '0 aujourd\'hui';
     return '${value > 0 ? '+' : ''}$value aujourd\'hui';
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _vsLastWeekText({
     required int currentValue,
     required int deltaValue,
@@ -594,6 +638,43 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                 ? () => _openAuditLogs(search: 'LOGEMENT_REJECT')
                 : null,
           );
+        case 'PAYMENT_SUCCEEDED':
+          return _ActivityItem(
+            icon: Icons.payments_rounded,
+            iconColor: AppColors.hexFF16A34A,
+            iconBackground: AppColors.hexFFEAF9EF,
+            title: item.title,
+            subtitle: item.subtitle,
+            onTap: _openPaymentsManagement,
+          );
+        case 'PAYMENT_REJECTED':
+          return _ActivityItem(
+            icon: Icons.money_off_rounded,
+            iconColor: AppColors.hexFFB91C1C,
+            iconBackground: AppColors.hexFFFEE2E2,
+            title: item.title,
+            subtitle: item.subtitle,
+            onTap: _openPaymentsManagement,
+          );
+        case 'PAYMENT_PENDING':
+          return _ActivityItem(
+            icon: Icons.hourglass_top_rounded,
+            iconColor: AppColors.hexFFF59E0B,
+            iconBackground: AppColors.hexFFFFF7E6,
+            title: item.title,
+            subtitle: item.subtitle,
+            onTap: _openPaymentsManagement,
+          );
+        case 'PAYMENT_FAILED':
+        case 'PAYMENT_CANCELLED':
+          return _ActivityItem(
+            icon: Icons.error_outline_rounded,
+            iconColor: AppColors.hexFFDC2626,
+            iconBackground: AppColors.hexFFFEE2E2,
+            title: item.title,
+            subtitle: item.subtitle,
+            onTap: _openPaymentsManagement,
+          );
         default:
           return _ActivityItem(
             icon: Icons.history_rounded,
@@ -644,6 +725,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         .toList();
   }
 
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
   void _openApprovalNotificationTarget(String target) {
     switch (target) {
       case 'colocation':
@@ -813,6 +895,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
   Future<void> _openModerationSheet(
     _OwnerManagementItem item, {
     _ModerationIntent initialIntent = _ModerationIntent.details,
@@ -838,6 +921,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   }
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 1100;
@@ -918,6 +1002,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _isAnalyticsEmpty() {
     final d = dashboardData;
     final hasKpis =
@@ -934,6 +1019,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return !hasKpis && !hasChartActivity;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildDashboardLoadingSkeleton({required bool isDesktop}) {
     final card = Expanded(
       child: Container(
@@ -986,19 +1072,23 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildHeader({required bool isDesktop}) {
     final title = switch (_selectedSidebarIndex) {
       1 => 'Gestion des logements',
       2 => 'Activite des administrateurs',
       3 => 'Gestion des administrateurs',
+      4 => 'Paiements',
       _ => 'Tableau de bord',
     };
     final subtitle = switch (_selectedSidebarIndex) {
       1 => 'Consultez les logements recents et le suivi des proprietaires',
       2 => 'Suivez l activite admin et les validations',
-      3 => isSuperAdmin
-          ? 'Ajoutez, modifiez et activez/desactivez les comptes admins'
-          : 'Meme interface admin, limitee a votre zone',
+      3 =>
+        isSuperAdmin
+            ? 'Ajoutez, modifiez et activez/desactivez les comptes admins'
+            : 'Meme interface admin, limitee a votre zone',
+      4 => 'Suivez les paiements des publications logement',
       _ =>
         isSuperAdmin
             ? 'Bienvenue dans votre espace super administrateur'
@@ -1044,6 +1134,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildHeaderTitles({required String title, required String subtitle}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1082,6 +1173,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
   Future<void> _openUsersManagement({String? role, String? status}) async {
     await Navigator.push(
       context,
@@ -1092,6 +1184,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Ouvre un ecran ou une fenetre de detail pour continuer l'action.
   Future<void> _openLogementsManagement({String? moderationStatus}) async {
     await Navigator.push(
       context,
@@ -1102,7 +1195,9 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildPeriodFilters() {
+    // Execute cette etape metier puis retourne le resultat attendu.
     Widget chip({required String label, required _DashboardPeriod period}) {
       final selected = _selectedPeriod == period;
       return InkWell(
@@ -1152,6 +1247,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   List<Widget> _buildSelectedContent({
     required bool isDesktop,
     required bool isTablet,
@@ -1167,6 +1263,8 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         return [_buildNotificationsSection(isDesktop: isDesktop)];
       case 3:
         return [_buildManagementSection(isDesktop: isDesktop)];
+      case 4:
+        return const [PaymentsManagementPage(embedded: true)];
       default:
         return [
           _buildAnalyticsHub(
@@ -1178,6 +1276,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildAnalyticsHub({
     required bool isDesktop,
     required bool isTablet,
@@ -1266,6 +1365,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildChartSkeleton() {
     return Container(
       width: double.infinity,
@@ -1312,6 +1412,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildHeaderActions({required bool compact}) {
     final searchBox = Container(
       width: compact ? double.infinity : 330,
@@ -1443,7 +1544,9 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.//les KPIs en haut du dashboard
   Widget _buildStatsRow({required bool isDesktop, required bool isTablet}) {
+    //les cadres chiffres en haut du dashboard
     final trends = dashboardData.kpiTrends;
     final usersValue = totalStudents + ownerOffers;
     final rejectedComparisonColor = trends.rejectedDeltaWeek == 0
@@ -1489,7 +1592,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       _DashboardStatData(
         icon: Icons.home_rounded,
         value: '$totalProperties',
-        label: 'Props',
+        label: 'Logements',
         onTap: () => _openLogementsManagement(),
         trendText: _weeklyTrendText(trends.propsDeltaWeek),
         trendIcon: _trendIcon(trends.propsDeltaWeek, inverse: false),
@@ -1592,6 +1695,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildPerformanceMetrics() {
     final approval = _approvalRatePercent;
     final rejection = _rejectionRatePercent;
@@ -1655,6 +1759,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildLineChartSection({
     required List<double> usersSeries,
     required List<double> logementsSeries,
@@ -1706,6 +1811,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.split donuts pour taux approbation et rejet
   Widget _buildDonutSection() {
     final approved = totalApproved;
     final rejected = totalRejected;
@@ -1765,6 +1871,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildRecentActivityCompact() {
     final list = recentActivities
         .where((item) => _matchesSearch([item.title, item.subtitle]))
@@ -1796,6 +1903,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildQuickActionsCompact(bool canManageAdmins) {
     final actions = <_QuickActionItem>[
       _QuickActionItem(
@@ -1852,6 +1960,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildInsightsCompact() {
     return _DashboardPanel(
       title: 'Insights',
@@ -1863,6 +1972,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.pour insights generes par le backend ou calcules localement
   List<_InsightViewModel> _resolvedInsights() {
     final backendInsights = dashboardData.smartInsights
         .map(
@@ -1932,6 +2042,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildInsightsSection() {
     final insights = _resolvedInsights();
 
@@ -1971,6 +2082,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildEvolutionSection() {
     final evolution = dashboardData.evolution;
     final usersGrowth = evolution.usersGrowthPercent;
@@ -2033,6 +2145,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildEvolutionRow({
     required String label,
     required String value,
@@ -2094,6 +2207,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _trendDisplayText({
     required int current,
     required int previous,
@@ -2108,6 +2222,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return '${percent >= 0 ? '+' : ''}$percent% cette semaine';
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildActionRequiredAndInsightRow({required bool isDesktop}) {
     final actionCard = _buildActionRequiredCard();
     final insightCard = _buildSmartInsightCard();
@@ -2147,6 +2262,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildActionRequiredCard() {
     final data = dashboardData.actionRequired;
     final hasUrgent = data.pendingLogements > 0;
@@ -2159,6 +2275,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildSmartInsightCard() {
     final insights = _resolvedInsights();
     final insight = insights.isNotEmpty
@@ -2180,6 +2297,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildRejectionAnalysisCard() {
     final top = dashboardData.rejectionAnalysis.take(2).toList();
     final text = top.isEmpty
@@ -2195,6 +2313,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildZoneStatsCard() {
     final entries = dashboardData.zoneStats;
     final text = entries.isEmpty
@@ -2213,6 +2332,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildAnalyticsMiniCard({
     required String title,
     required String body,
@@ -2258,6 +2378,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildLogementSection({required bool isDesktop}) {
     final actions = Wrap(
       spacing: 12,
@@ -2307,7 +2428,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       actionLabel: 'Voir tout',
       onActionTap: () => Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => LogementsManagementPage()),
+        MaterialPageRoute(
+          builder: (_) =>
+              LogementsManagementPage(initialModerationStatus: 'pending'),
+        ),
       ),
       child: Column(
         children: [
@@ -2372,6 +2496,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return const SizedBox.shrink();
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildNotificationsSection({required bool isDesktop}) {
     final filteredActivities = recentActivities
         .where((item) => _matchesSearch([item.title, item.subtitle]))
@@ -2445,7 +2570,8 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                       padding: const AppSpacingInsets.only(bottom: 16),
                       child: _NotificationTile(
                         item: item,
-                        onTap: () => _openApprovalNotificationTarget(item.target),
+                        onTap: () =>
+                            _openApprovalNotificationTarget(item.target),
                       ),
                     ),
                   )
@@ -2487,6 +2613,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return const SizedBox.shrink();
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildManagementGrid({required bool isDesktop}) {
     final users = filteredUserManagementItems;
     final owners = filteredOwnerManagementItems;
@@ -2614,9 +2741,18 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             spacing: 10,
             runSpacing: 10,
             children: [
-              _StatusBadge(text: '$pendingItems en attente', color: AppColors.hexFFF59E0B),
-              _StatusBadge(text: '$totalStudents etudiants', color: AppColors.hexFF2563EB),
-              _StatusBadge(text: '$totalApproved approuvees', color: AppColors.hexFF16A34A),
+              _StatusBadge(
+                text: '$pendingItems en attente',
+                color: AppColors.hexFFF59E0B,
+              ),
+              _StatusBadge(
+                text: '$totalStudents etudiants',
+                color: AppColors.hexFF2563EB,
+              ),
+              _StatusBadge(
+                text: '$totalApproved approuvees',
+                color: AppColors.hexFF16A34A,
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -2635,7 +2771,8 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: () => _openLogementsManagement(moderationStatus: 'pending'),
+                  onPressed: () =>
+                      _openLogementsManagement(moderationStatus: 'pending'),
                   icon: const Icon(Icons.pending_actions_rounded, size: 18),
                   label: const Text('Voir en attente'),
                 ),
@@ -2680,6 +2817,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildManagementSection({required bool isDesktop}) {
     final actionCards = isDesktop
         ? Row(
@@ -2841,6 +2979,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildManagementFilters() {
     final zoneOptions = <String>{
       if ((accessProfile.adminZone ?? '').trim().isNotEmpty)
@@ -2939,6 +3078,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _showAddEntityDialog(String entityType) async {
     final formKey = GlobalKey<FormState>();
     final nomCtrl = TextEditingController();
@@ -3187,6 +3327,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _showAddAdminDialog() async {
     if (!_ensureCanManageAdmins()) return;
 
@@ -3321,6 +3462,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur (edition d'un admin).
   Future<void> _editDashboardUser(_UserManagementItem item) async {
     if (item.userId <= 0) {
       return;
@@ -3393,6 +3535,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Supprime l'element cible apres verification, puis rafraichit les donnees.
   Future<void> _deleteDashboardUser(_UserManagementItem item) async {
     if (item.userId <= 0) {
       return;
@@ -3504,6 +3647,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Supprime l'element cible apres verification, puis rafraichit les donnees.
   Future<void> _deleteDashboardLogement(_OwnerManagementItem item) async {
     if (item.logementId <= 0) {
       return;
@@ -3548,6 +3692,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _editDashboardLogement(_OwnerManagementItem item) async {
     if (item.logementId <= 0) return;
     if (!_ensureCanManageZoneResource()) return;
@@ -3673,6 +3818,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     }
   }
 
+  // Nettoie les controllers pour eviter les fuites memoire quand la page se ferme.
   @override
   void dispose() {
     _autoRefreshTimer?.cancel();
@@ -3682,6 +3828,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.selectedIndex,
@@ -3696,6 +3843,7 @@ class _Sidebar extends StatelessWidget {
   final VoidCallback onBack;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       width: 84,
@@ -3741,6 +3889,13 @@ class _Sidebar extends StatelessWidget {
             selected: selectedIndex == 3,
             onTap: () => onSelect(3),
           ),
+          const SizedBox(height: 16),
+          _SidebarButton(
+            icon: Icons.payments_rounded,
+            label: 'Paiements',
+            selected: selectedIndex == 4,
+            onTap: () => onSelect(4),
+          ),
           const Spacer(),
           _SidebarButton(
             icon: Icons.logout_rounded,
@@ -3754,6 +3909,7 @@ class _Sidebar extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _SidebarButton extends StatefulWidget {
   const _SidebarButton({
     required this.icon,
@@ -3771,10 +3927,12 @@ class _SidebarButton extends StatefulWidget {
   State<_SidebarButton> createState() => _SidebarButtonState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _SidebarButtonState extends State<_SidebarButton> {
   bool _hovered = false;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final active = widget.selected || _hovered;
     return Material(
@@ -3821,6 +3979,7 @@ class _SidebarButtonState extends State<_SidebarButton> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _DashboardStatData {
   const _DashboardStatData({
     required this.icon,
@@ -3848,6 +4007,7 @@ class _DashboardStatData {
   bool get comparisonIsNegative => comparisonText.trim().startsWith('-');
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _PerfMetric {
   const _PerfMetric({
     required this.label,
@@ -3862,6 +4022,7 @@ class _PerfMetric {
   final IconData icon;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _HoverMetricCard extends StatefulWidget {
   const _HoverMetricCard({required this.item});
 
@@ -3871,10 +4032,12 @@ class _HoverMetricCard extends StatefulWidget {
   State<_HoverMetricCard> createState() => _HoverMetricCardState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _HoverMetricCardState extends State<_HoverMetricCard> {
   bool _hovered = false;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -3942,6 +4105,7 @@ class _HoverMetricCardState extends State<_HoverMetricCard> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _InsightViewModel {
   const _InsightViewModel({
     required this.type,
@@ -3954,12 +4118,14 @@ class _InsightViewModel {
   final String? recommendation;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _InsightTile extends StatelessWidget {
   const _InsightTile({required this.insight});
 
   final _InsightViewModel insight;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final normalizedType = insight.type.toLowerCase();
     final color = switch (normalizedType) {
@@ -4024,6 +4190,7 @@ class _InsightTile extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _WebStatCard extends StatefulWidget {
   const _WebStatCard({required this.data});
 
@@ -4033,10 +4200,12 @@ class _WebStatCard extends StatefulWidget {
   State<_WebStatCard> createState() => _WebStatCardState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _WebStatCardState extends State<_WebStatCard> {
   bool _hovered = false;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -4208,6 +4377,7 @@ class _WebStatCardState extends State<_WebStatCard> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _DashboardPanel extends StatelessWidget {
   const _DashboardPanel({
     required this.title,
@@ -4222,6 +4392,7 @@ class _DashboardPanel extends StatelessWidget {
   final VoidCallback? onActionTap;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
@@ -4284,6 +4455,7 @@ class _DashboardPanel extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ActivityItem {
   const _ActivityItem({
     required this.icon,
@@ -4302,12 +4474,14 @@ class _ActivityItem {
   final VoidCallback? onTap;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ActivityTile extends StatelessWidget {
   const _ActivityTile({required this.item});
 
   final _ActivityItem item;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final content = Row(
       children: [
@@ -4363,6 +4537,7 @@ class _ActivityTile extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _NotificationItem {
   const _NotificationItem({
     required this.title,
@@ -4381,6 +4556,7 @@ class _NotificationItem {
   final Color iconBackground;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _NotificationTile extends StatelessWidget {
   const _NotificationTile({required this.item, this.onTap});
 
@@ -4388,6 +4564,7 @@ class _NotificationTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final content = Row(
       children: [
@@ -4443,12 +4620,14 @@ class _NotificationTile extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ListingTile extends StatelessWidget {
   const _ListingTile({required this.property});
 
   final Property property;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Row(
       children: [
@@ -4492,6 +4671,7 @@ class _ListingTile extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _EmptyBlock extends StatelessWidget {
   const _EmptyBlock({
     required this.text,
@@ -4506,6 +4686,7 @@ class _EmptyBlock extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
@@ -4542,6 +4723,7 @@ class _EmptyBlock extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _UserManagementItem {
   const _UserManagementItem({
     required this.userId,
@@ -4562,6 +4744,7 @@ class _UserManagementItem {
   final Color statusColor;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _QuickActionItem {
   const _QuickActionItem({
     required this.icon,
@@ -4574,6 +4757,7 @@ class _QuickActionItem {
   final VoidCallback onTap;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _LegendChip extends StatelessWidget {
   const _LegendChip({required this.color, required this.label});
 
@@ -4581,6 +4765,7 @@ class _LegendChip extends StatelessWidget {
   final String label;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 6),
@@ -4612,6 +4797,7 @@ class _LegendChip extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _CompactActionButton extends StatefulWidget {
   const _CompactActionButton({
     required this.icon,
@@ -4627,10 +4813,12 @@ class _CompactActionButton extends StatefulWidget {
   State<_CompactActionButton> createState() => _CompactActionButtonState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _CompactActionButtonState extends State<_CompactActionButton> {
   bool _hovered = false;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -4674,6 +4862,7 @@ class _CompactActionButtonState extends State<_CompactActionButton> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _HoverLift extends StatefulWidget {
   const _HoverLift({required this.child});
 
@@ -4683,10 +4872,12 @@ class _HoverLift extends StatefulWidget {
   State<_HoverLift> createState() => _HoverLiftState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _HoverLiftState extends State<_HoverLift> {
   bool _hovered = false;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -4701,6 +4892,7 @@ class _HoverLiftState extends State<_HoverLift> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ChartPayload {
   const _ChartPayload({
     required this.usersSeries,
@@ -4724,6 +4916,7 @@ class _ChartPayload {
   final bool hasData;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _SaaSLineChart extends StatefulWidget {
   const _SaaSLineChart({
     required this.usersSeries,
@@ -4741,10 +4934,12 @@ class _SaaSLineChart extends StatefulWidget {
   State<_SaaSLineChart> createState() => _SaaSLineChartState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _SaaSLineChartState extends State<_SaaSLineChart> {
   Offset? _hoverPosition;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final hasData =
         widget.usersSeries.length >= 2 &&
@@ -4832,6 +5027,7 @@ class _SaaSLineChartState extends State<_SaaSLineChart> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _valueAt(List<double> values, double x, double width) {
     if (values.isEmpty) return '0';
     final idx = ((x / width) * (values.length - 1))
@@ -4840,6 +5036,7 @@ class _SaaSLineChartState extends State<_SaaSLineChart> {
     return values[idx].round().toString();
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _labelAt(double x, double width) {
     if (widget.dayLabels.isEmpty) return '--/--';
     final idx = ((x / width) * (widget.dayLabels.length - 1))
@@ -4848,6 +5045,7 @@ class _SaaSLineChartState extends State<_SaaSLineChart> {
     return widget.dayLabels[idx];
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _timestampAt(double x, double width) {
     if (widget.dayTimestamps.isEmpty) return _labelAt(x, width);
     final idx = ((x / width) * (widget.dayTimestamps.length - 1))
@@ -4862,6 +5060,7 @@ class _SaaSLineChartState extends State<_SaaSLineChart> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _LineChartPainter extends CustomPainter {
   _LineChartPainter({
     required this.usersSeries,
@@ -4898,6 +5097,7 @@ class _LineChartPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), axisPaint);
     }
 
+    // Execute cette etape metier puis retourne le resultat attendu.
     void drawSeries(List<double> values, Paint paint) {
       if (values.length < 2) return;
       final minValue = values.reduce((a, b) => a < b ? a : b);
@@ -4977,6 +5177,7 @@ class _LineChartPainter extends CustomPainter {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _SaaSDonutChart extends StatelessWidget {
   const _SaaSDonutChart({required this.approvedRate, required this.centerText});
 
@@ -4984,6 +5185,7 @@ class _SaaSDonutChart extends StatelessWidget {
   final String centerText;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: approvedRate.clamp(0.0, 1.0)),
@@ -5017,6 +5219,7 @@ class _SaaSDonutChart extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface. de donut dissine
 class _DonutPainter extends CustomPainter {
   _DonutPainter({required this.approvedRate});
 
@@ -5074,6 +5277,7 @@ class _DonutPainter extends CustomPainter {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _OwnerManagementItem {
   const _OwnerManagementItem({
     required this.logementId,
@@ -5096,12 +5300,14 @@ class _OwnerManagementItem {
   final Property? property;
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ManagementHeaderRow extends StatelessWidget {
   const _ManagementHeaderRow({required this.columns});
 
   final List<String> columns;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 14, vertical: 12),
@@ -5129,6 +5335,7 @@ class _ManagementHeaderRow extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _UserManagementTile extends StatelessWidget {
   const _UserManagementTile({
     required this.item,
@@ -5141,6 +5348,7 @@ class _UserManagementTile extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 14, vertical: 14),
@@ -5227,6 +5435,7 @@ class _UserManagementTile extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _OwnerManagementTile extends StatelessWidget {
   const _OwnerManagementTile({
     required this.item,
@@ -5245,6 +5454,7 @@ class _OwnerManagementTile extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final property = item.property;
     final imageUrl = property?.imageUrl ?? '';
@@ -5364,12 +5574,14 @@ class _OwnerManagementTile extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _PreviewThumb extends StatelessWidget {
   const _PreviewThumb({required this.imageUrl});
 
   final String imageUrl;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: AppRadius.circular(14),
@@ -5393,12 +5605,14 @@ class _PreviewThumb extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _MetaBadge extends StatelessWidget {
   const _MetaBadge({required this.label});
 
   final String label;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 10, vertical: 6),
@@ -5418,6 +5632,7 @@ class _MetaBadge extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _OwnerPublicationSheet extends StatelessWidget {
   const _OwnerPublicationSheet({
     required this.item,
@@ -5428,6 +5643,7 @@ class _OwnerPublicationSheet extends StatelessWidget {
   final _ModerationIntent initialIntent;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final property = item.property;
     if (property == null) {
@@ -5578,12 +5794,14 @@ class _OwnerPublicationSheet extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _SheetGallery extends StatelessWidget {
   const _SheetGallery({required this.imageUrls});
 
   final List<String> imageUrls;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     if (imageUrls.isEmpty) {
       return Container(
@@ -5634,6 +5852,7 @@ class _SheetGallery extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _SheetInfoChip extends StatelessWidget {
   const _SheetInfoChip({required this.icon, required this.label});
 
@@ -5641,6 +5860,7 @@ class _SheetInfoChip extends StatelessWidget {
   final String label;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 12, vertical: 10),
@@ -5667,6 +5887,7 @@ class _SheetInfoChip extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _DetailSection extends StatelessWidget {
   const _DetailSection({required this.title, required this.child});
 
@@ -5674,6 +5895,7 @@ class _DetailSection extends StatelessWidget {
   final Widget child;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5693,6 +5915,7 @@ class _DetailSection extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ModerationFooter extends StatelessWidget {
   const _ModerationFooter({
     required this.initialIntent,
@@ -5703,6 +5926,7 @@ class _ModerationFooter extends StatelessWidget {
   final bool canModerate;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     if (!canModerate) {
       return SizedBox(
@@ -5762,6 +5986,7 @@ class _ModerationFooter extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _StatusBadge extends StatelessWidget {
   const _StatusBadge({required this.text, required this.color});
 
@@ -5769,6 +5994,7 @@ class _StatusBadge extends StatelessWidget {
   final Color color;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 12, vertical: 8),
@@ -5788,6 +6014,7 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ModerationButtons extends StatelessWidget {
   const _ModerationButtons({
     required this.canModerate,
@@ -5800,6 +6027,7 @@ class _ModerationButtons extends StatelessWidget {
   final VoidCallback onReject;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -5822,6 +6050,7 @@ class _ModerationButtons extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ActionButtons extends StatelessWidget {
   const _ActionButtons({this.onEdit, this.onDelete});
 
@@ -5829,6 +6058,7 @@ class _ActionButtons extends StatelessWidget {
   final VoidCallback? onDelete;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -5851,6 +6081,7 @@ class _ActionButtons extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _MiniActionButton extends StatelessWidget {
   const _MiniActionButton({
     required this.icon,
@@ -5865,6 +6096,7 @@ class _MiniActionButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.transparent,
@@ -5885,6 +6117,7 @@ class _MiniActionButton extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _AddEntityButton extends StatelessWidget {
   const _AddEntityButton({
     required this.icon,
@@ -5897,6 +6130,7 @@ class _AddEntityButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.transparent,
@@ -5940,6 +6174,7 @@ class _AddEntityButton extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ManagementActionCard extends StatelessWidget {
   const _ManagementActionCard({
     required this.icon,
@@ -5956,6 +6191,7 @@ class _ManagementActionCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
@@ -6028,6 +6264,7 @@ class _ManagementActionCard extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _InfoChip extends StatelessWidget {
   const _InfoChip({
     required this.icon,
@@ -6042,6 +6279,7 @@ class _InfoChip extends StatelessWidget {
   final Color color;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Container(
       padding: const AppSpacingInsets.symmetric(horizontal: 16, vertical: 14),
@@ -6097,6 +6335,7 @@ class _InfoChip extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _AdminFormField extends StatelessWidget {
   const _AdminFormField({
     required this.controller,
@@ -6115,6 +6354,7 @@ class _AdminFormField extends StatelessWidget {
   final String? Function(String?)? validator;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -6168,6 +6408,7 @@ class _AdminFormField extends StatelessWidget {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _ManagementQuickButton extends StatelessWidget {
   const _ManagementQuickButton({
     required this.icon,
@@ -6180,6 +6421,7 @@ class _ManagementQuickButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.transparent,

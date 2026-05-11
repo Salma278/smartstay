@@ -23,6 +23,22 @@ const parseRequestData = (ctx) => {
 };
 
 module.exports = {
+  async matchColocation(ctx) {
+    try {
+      const user = ctx.state.user;
+
+      if (!user || !user.id) {
+        return ctx.unauthorized("Utilisateur non connecté");
+      }
+
+      const result = await colocationService.matchColocation(user.id);
+      ctx.body = result;
+    } catch (err) {
+      strapi.log.error("Erreur matchColocation", err);
+      ctx.badRequest(err.message || "Erreur lors du matching colocation");
+    }
+  },
+
   async createRequest(ctx) {
     try {
       const user = ctx.state.user;

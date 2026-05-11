@@ -1,13 +1,17 @@
 "use strict";
 
 const notificationService = require("../../notification/services/notification");
+const firebaseAdmin = require("../../../firebase/admin");
 
 const CONVERSATION_ENTITY = "api::conversation.conversation";
 const MESSAGE_ENTITY = "api::message.message";
 const CONTACT_PENDING = "pending";
 const CONTACT_ACCEPTED = "accepted";
 const CONTACT_REJECTED = "rejected";
+const APPROVED_LOGEMENT_STATUSES = ["approved", "APPROVED"];
 const MESSAGE_DELETE_WINDOW_MS = 10 * 60 * 1000;
+const PRESENCE_ONLINE_TTL_MS = 90 * 1000;
+const PRESENCE_TABLE = "user_presence";
 
 const CONVERSATION_POPULATE = {
   logement: {
@@ -43,6 +47,10 @@ const getOwnerProfileByUserId = async (userId) => {
     populate: ["user", "main_image"],
   });
 };
+
+const isPublicLogement = (logement) =>
+  APPROVED_LOGEMENT_STATUSES.includes(logement?.moderationStatus) &&
+  logement?.publicationPaymentStatus === "paid";
 
 const getStudentProfileByUserId = async (userId) => {
   return await strapi.db.query("api::etudiant.etudiant").findOne({
@@ -119,6 +127,288 @@ const getConversation = async (conversationId) => {
   return conversation;
 };
 
+const toRelationId = (value) => Number(value?.id || value || 0) || null;
+
+const relationIds = (values) => {
+  if (!Array.isArray(values)) return [];
+  return values.map(toRelationId).filter(Boolean);
+};
+
+const toIsoDate = (value) => {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+};
+
+const toNullableNumber = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+
+const firestoreNow = () => firebaseAdmin.admin.firestore.FieldValue.serverTimestamp();
+
+const compactUserForFirestore = (user) => {
+  if (!user) return null;
+  return {
+    id: toRelationId(user),
+    username: user.username || null,
+    email: user.email || null,
+    role: user.user_role || user.role || null,
+  };
+};
+
+const compactLogementForFirestore = (logement) => {
+  if (!logement) return null;
+  const latitude = toNullableNumber(logement.latitude);
+  const longitude = toNullableNumber(logement.longitude);
+  const images = Array.isArray(logement.images)
+    ? logement.images
+        .map((image) => image?.url || null)
+        .filter(Boolean)
+    : [];
+
+  return {
+    id: toRelationId(logement),
+    title: logement.title || logement.titre || logement.name || null,
+    price: toNullableNumber(logement.price),
+    location: logement.location || null,
+    address: logement.address || null,
+    city: logement.city || null,
+    wilaya: logement.wilaya || null,
+    zone: logement.zone || null,
+    latitude,
+    longitude,
+    coordinates:
+      latitude !== null && longitude !== null
+        ? { latitude, longitude }
+        : null,
+    details: logement.details || null,
+    rooms: toNullableNumber(logement.rooms),
+    campusDistanceKm: toNullableNumber(logement.campusDistanceKm),
+    availableNow: logement.availableNow === true,
+    images,
+  };
+};
+
+const buildFirestoreConversationPayload = (conversation) => ({
+  id: Number(conversation.id),
+  strapiId: String(conversation.id),
+  logementId: toRelationId(conversation.logement),
+  logementTitle:
+    conversation.logement?.title ||
+    conversation.logement?.titre ||
+    conversation.logement?.name ||
+    null,
+  logement: compactLogementForFirestore(conversation.logement),
+  studentUserId: toRelationId(conversation.student),
+  student: compactUserForFirestore(conversation.student),
+  ownerUserId: toRelationId(conversation.owner),
+  owner: compactUserForFirestore(conversation.owner),
+  participantIds: normalizeParticipants(conversation)
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id) && id > 0),
+  participants: Array.isArray(conversation.participants)
+    ? conversation.participants.map(compactUserForFirestore).filter(Boolean)
+    : [],
+  participantKeys: conversation.participantKeys || null,
+  contactStatus: conversation.contactStatus || null,
+  contactRequestedByUserId: toRelationId(conversation.contactRequestedBy),
+  contactRequestMessage: conversation.contactRequestMessage || null,
+  contactResponseMessage: conversation.contactResponseMessage || null,
+  contactRespondedAt: toIsoDate(conversation.contactRespondedAt),
+  lastMessage: conversation.lastMessage || null,
+  lastMessageAt: toIsoDate(conversation.lastMessageAt),
+  archivedByUserIds: relationIds(conversation.archivedBy),
+  deletedByUserIds: relationIds(conversation.deletedBy),
+  blockedByUserId: toRelationId(conversation.blockedBy),
+  blockedUserId: toRelationId(conversation.blockedUser),
+  blockedAt: toIsoDate(conversation.blockedAt),
+  strapiCreatedAt: toIsoDate(conversation.createdAt),
+  strapiUpdatedAt: toIsoDate(conversation.updatedAt),
+  syncedAt: firestoreNow(),
+});
+
+const buildFirestoreMessagePayload = (message) => {
+  const attachment = message.attachment || null;
+  const sender = message.sender || null;
+
+  return {
+    id: Number(message.id),
+    strapiId: String(message.id),
+    conversationId: toRelationId(message.conversation),
+    senderId: toRelationId(sender),
+    senderName: sender?.username || sender?.email || null,
+    text: message.text || null,
+    messageType: message.messageType || (attachment ? "file" : "text"),
+    attachmentId: toRelationId(attachment),
+    attachmentName: attachment?.name || null,
+    attachmentUrl: attachment?.url || null,
+    attachmentMimeType: attachment?.mime || attachment?.mimeType || null,
+    locationLat: toNullableNumber(message.locationLat),
+    locationLng: toNullableNumber(message.locationLng),
+    locationLabel: message.locationLabel || null,
+    isRead: message.isRead === true,
+    strapiCreatedAt: toIsoDate(message.createdAt),
+    strapiUpdatedAt: toIsoDate(message.updatedAt),
+    syncedAt: firestoreNow(),
+  };
+};
+
+const syncConversationToFirestore = async (conversationOrId) => {
+  try {
+    const conversation =
+      typeof conversationOrId === "object"
+        ? conversationOrId
+        : await getConversation(conversationOrId);
+
+    if (!conversation?.id) return;
+    await firebaseAdmin.writeConversation(
+      conversation.id,
+      buildFirestoreConversationPayload(conversation)
+    );
+  } catch (error) {
+    strapi.log?.warn?.("Conversation Firestore non synchronisée", error);
+  }
+};
+
+const syncMessageToFirestore = async (message) => {
+  try {
+    const conversationId = toRelationId(message?.conversation);
+    if (!message?.id || !conversationId) return;
+    await firebaseAdmin.writeConversationMessage(
+      conversationId,
+      message.id,
+      buildFirestoreMessagePayload(message)
+    );
+  } catch (error) {
+    strapi.log?.warn?.("Message Firestore non synchronisé", error);
+  }
+};
+
+const deleteMessageFromFirestore = async (conversationId, messageId) => {
+  try {
+    await firebaseAdmin.deleteConversationMessage(conversationId, messageId);
+  } catch (error) {
+    strapi.log?.warn?.("Message Firestore non supprimé", error);
+  }
+};
+
+const syncMessageReadStateToFirestore = async (conversationId, messageId, isRead) => {
+  try {
+    await firebaseAdmin.writeConversationMessage(conversationId, messageId, {
+      isRead: isRead === true,
+      strapiUpdatedAt: new Date().toISOString(),
+      syncedAt: firestoreNow(),
+    });
+  } catch (error) {
+    strapi.log?.warn?.("État de lecture Firestore non synchronisé", error);
+  }
+};
+
+const normalizeResyncBatchSize = (value, fallback = 100) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(Math.max(Math.trunc(number), 1), 500);
+};
+
+const resyncClassicConversationsToFirestore = async (options = {}) => {
+  const batchSize = normalizeResyncBatchSize(options.batchSize);
+  const dryRun = options.dryRun === true;
+  const logger = options.logger || strapi.log || console;
+  const stats = {
+    dryRun,
+    conversations: { total: 0, synced: 0, failed: 0 },
+    messages: { total: 0, synced: 0, failed: 0, skipped: 0 },
+  };
+
+  const conversationTotal = await strapi.db.query(CONVERSATION_ENTITY).count();
+  for (let start = 0; start < conversationTotal; start += batchSize) {
+    const conversations = await strapi.db.query(CONVERSATION_ENTITY).findMany({
+      populate: CONVERSATION_POPULATE,
+      orderBy: { id: "asc" },
+      start,
+      limit: batchSize,
+    });
+
+    for (const conversation of conversations) {
+      stats.conversations.total += 1;
+      if (dryRun) {
+        stats.conversations.synced += 1;
+        continue;
+      }
+
+      try {
+        await firebaseAdmin.writeConversation(
+          conversation.id,
+          buildFirestoreConversationPayload(conversation)
+        );
+        stats.conversations.synced += 1;
+      } catch (error) {
+        stats.conversations.failed += 1;
+        logger?.warn?.(
+          `[FIRESTORE_RESYNC] conversation ${conversation.id} non synchronisee`,
+          error
+        );
+      }
+    }
+
+    logger?.info?.(
+      `[FIRESTORE_RESYNC] conversations ${Math.min(
+        start + conversations.length,
+        conversationTotal
+      )}/${conversationTotal}`
+    );
+  }
+
+  const messageTotal = await strapi.db.query(MESSAGE_ENTITY).count();
+  for (let start = 0; start < messageTotal; start += batchSize) {
+    const messages = await strapi.db.query(MESSAGE_ENTITY).findMany({
+      populate: MESSAGE_POPULATE,
+      orderBy: { id: "asc" },
+      start,
+      limit: batchSize,
+    });
+
+    for (const message of messages) {
+      stats.messages.total += 1;
+      const conversationId = toRelationId(message.conversation);
+      if (!conversationId) {
+        stats.messages.skipped += 1;
+        continue;
+      }
+
+      if (dryRun) {
+        stats.messages.synced += 1;
+        continue;
+      }
+
+      try {
+        await firebaseAdmin.writeConversationMessage(
+          conversationId,
+          message.id,
+          buildFirestoreMessagePayload(message)
+        );
+        stats.messages.synced += 1;
+      } catch (error) {
+        stats.messages.failed += 1;
+        logger?.warn?.(
+          `[FIRESTORE_RESYNC] message ${message.id} non synchronise`,
+          error
+        );
+      }
+    }
+
+    logger?.info?.(
+      `[FIRESTORE_RESYNC] messages ${Math.min(
+        start + messages.length,
+        messageTotal
+      )}/${messageTotal}`
+    );
+  }
+
+  return stats;
+};
+
 const ensureConversationAccess = async (user, conversationId) => {
   const conversation = await getConversation(conversationId);
   const userId = Number(user.id);
@@ -173,6 +463,55 @@ const normalizeParticipants = (conversation) => {
   return Array.from(participants).filter(Boolean);
 };
 
+const getPresenceRowsByUserIds = async (userIds) => {
+  const ids = Array.from(
+    new Set(userIds.map((id) => Number(id)).filter((id) => id > 0))
+  );
+
+  if (ids.length === 0) {
+    return {};
+  }
+
+  const rows = await strapi.db.connection(PRESENCE_TABLE).whereIn("user_id", ids);
+
+  return rows.reduce((map, row) => {
+    map[Number(row.user_id)] = row;
+    return map;
+  }, {});
+};
+
+const LOCATION_PREFIX = "Localisation partagée:";
+
+const extractLocationFromText = (rawText) => {
+  const text = String(rawText || "").trim();
+  if (!text.toLowerCase().startsWith(LOCATION_PREFIX.toLowerCase())) {
+    return null;
+  }
+  const urlText = text.split(":").slice(1).join(":").trim();
+  try {
+    const parsed = new URL(urlText);
+    const q = parsed.searchParams.get("q") || "";
+    const [latText, lngText] = q.split(",").map((v) => v.trim());
+    const lat = Number(latText);
+    const lng = Number(lngText);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return {
+        label: "Localisation partagée",
+        lat,
+        lng,
+      };
+    }
+  } catch (_) {}
+  return { label: "Localisation partagée", lat: null, lng: null };
+};
+
+const inferAttachmentType = (file) => {
+  const mime = String(file?.type || file?.mimetype || "").toLowerCase();
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  return "file";
+};
+
 const createMessageRecord = async ({ conversationId, senderId, text, files = null }) => {
   const conversation = await strapi.db.query(CONVERSATION_ENTITY).findOne({
     where: { id: Number(conversationId) },
@@ -183,16 +522,8 @@ const createMessageRecord = async ({ conversationId, senderId, text, files = nul
     throw new Error("Conversation introuvable");
   }
 
-  const message = await strapi.entityService.create(MESSAGE_ENTITY, {
-    data: {
-      conversation: Number(conversationId),
-      sender: Number(senderId),
-      text: text || null,
-      isRead: false,
-    },
-    populate: MESSAGE_POPULATE,
-  });
-
+  const locationData = extractLocationFromText(text);
+  const messageTypeFromText = locationData ? "location" : "text";
   const fileInput =
     files?.attachment ||
     files?.file ||
@@ -201,6 +532,22 @@ const createMessageRecord = async ({ conversationId, senderId, text, files = nul
     files?.files?.attachment ||
     files?.files?.file ||
     null;
+  const firstFile = Array.isArray(fileInput) ? fileInput[0] : fileInput;
+  const messageType = firstFile ? inferAttachmentType(firstFile) : messageTypeFromText;
+
+  const message = await strapi.entityService.create(MESSAGE_ENTITY, {
+    data: {
+      conversation: Number(conversationId),
+      sender: Number(senderId),
+      text: text || null,
+      messageType,
+      locationLat: locationData?.lat ?? null,
+      locationLng: locationData?.lng ?? null,
+      locationLabel: locationData?.label ?? null,
+      isRead: false,
+    },
+    populate: MESSAGE_POPULATE,
+  });
 
   if (fileInput) {
     const fileArray = Array.isArray(fileInput) ? fileInput : [fileInput];
@@ -218,7 +565,15 @@ const createMessageRecord = async ({ conversationId, senderId, text, files = nul
   await strapi.db.query(CONVERSATION_ENTITY).update({
     where: { id: Number(conversationId) },
     data: {
-      lastMessage: text || "Pièce jointe",
+      lastMessage:
+        text ||
+        (messageType === "image"
+          ? "Photo"
+          : messageType === "audio"
+          ? "Message vocal"
+          : messageType === "location"
+          ? "Localisation partagée"
+          : "Pièce jointe"),
       lastMessageAt: new Date().toISOString(),
     },
   });
@@ -249,10 +604,15 @@ const createMessageRecord = async ({ conversationId, senderId, text, files = nul
     strapi.log.warn("Notification message non envoyée", error);
   }
 
-  return await strapi.db.query(MESSAGE_ENTITY).findOne({
+  const savedMessage = await strapi.db.query(MESSAGE_ENTITY).findOne({
     where: { id: message.id },
     populate: MESSAGE_POPULATE,
   });
+
+  await syncConversationToFirestore(conversationId);
+  await syncMessageToFirestore(savedMessage);
+
+  return savedMessage;
 };
 
 const formatConversation = async (conversation) => {
@@ -273,6 +633,57 @@ const formatConversation = async (conversation) => {
     .join(" ")
     .trim();
   const ownerDisplayName = String(ownerProfile?.agencyName || "").trim();
+
+  const toDate = (value) => {
+    if (!value) return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+
+  const presenceRows = await getPresenceRowsByUserIds([studentUserId, ownerUserId]);
+
+  const resolveUserPresence = (user, presenceRow) => {
+    if (!user) {
+      return { isOnline: false, lastSeenAt: null, lastHeartbeatAt: null };
+    }
+    const isOnlineRaw =
+      presenceRow?.is_online === true ||
+      presenceRow?.is_online === 1 ||
+      user.is_online === true ||
+      user.isOnline === true;
+    const lastHeartbeatAt =
+      toDate(presenceRow?.last_activity) ||
+      toDate(user.last_heartbeat_at || user.lastHeartbeatAt);
+    const lastSeenAtRaw =
+      toDate(presenceRow?.last_seen) ||
+      toDate(user.last_seen_at || user.lastSeenAt);
+    const lastLogoutAt = toDate(user.last_logout_at || user.lastLogoutAt);
+    const lastActivityAt = lastHeartbeatAt;
+    const candidates = [lastSeenAtRaw, lastLogoutAt, lastActivityAt].filter(
+      (value) => value instanceof Date
+    );
+    const lastSeenAt = candidates.reduce(
+      (best, current) =>
+        !best || current.getTime() > best.getTime() ? current : best,
+      null
+    );
+    const heartbeatFresh =
+      lastHeartbeatAt && Date.now() - lastHeartbeatAt.getTime() <= PRESENCE_ONLINE_TTL_MS;
+    return {
+      isOnline: Boolean(isOnlineRaw && heartbeatFresh),
+      lastSeenAt,
+      lastHeartbeatAt,
+    };
+  };
+
+  const studentPresence = resolveUserPresence(
+    conversation.student,
+    presenceRows[Number(studentUserId)]
+  );
+  const ownerPresence = resolveUserPresence(
+    conversation.owner,
+    presenceRows[Number(ownerUserId)]
+  );
 
   return {
     ...conversation,
@@ -297,6 +708,12 @@ const formatConversation = async (conversation) => {
       ownerProfile?.main_image?.url ||
       conversation.logement?.owner?.main_image?.url ||
       null,
+    studentIsOnline: studentPresence.isOnline,
+    ownerIsOnline: ownerPresence.isOnline,
+    studentLastSeenAt: studentPresence.lastSeenAt,
+    ownerLastSeenAt: ownerPresence.lastSeenAt,
+    studentLastHeartbeatAt: studentPresence.lastHeartbeatAt,
+    ownerLastHeartbeatAt: ownerPresence.lastHeartbeatAt,
     isBlocked:
       Number(conversation?.blockedBy?.id || conversation?.blockedBy || 0) > 0 &&
       Number(conversation?.blockedUser?.id || conversation?.blockedUser || 0) > 0,
@@ -311,6 +728,10 @@ const formatConversation = async (conversation) => {
 };
 
 module.exports = {
+  async resyncFirestore(options = {}) {
+    return await resyncClassicConversationsToFirestore(options);
+  },
+
   async createConversation(user, data) {
     const userId = Number(user.id);
     const logementId = Number(data.logementId || data.logement || 0);
@@ -355,6 +776,10 @@ module.exports = {
       let contactRequestedBy = userId;
 
       if (studentProfile) {
+        if (!isPublicLogement(logement)) {
+          throw new Error("Ce logement n'est pas disponible pour contact");
+        }
+
         studentUserId = userId;
         ownerUserId = logement.owner?.user?.id;
 
@@ -398,7 +823,26 @@ module.exports = {
       });
 
       if (existingConversation) {
-        return await formatConversation(existingConversation);
+        if (initialMessage) {
+          await createMessageRecord({
+            conversationId: existingConversation.id,
+            senderId: userId,
+            text: initialMessage,
+          });
+
+          if (existingConversation.contactStatus === CONTACT_PENDING) {
+            await strapi.db.query(CONVERSATION_ENTITY).update({
+              where: { id: Number(existingConversation.id) },
+              data: {
+                contactRequestMessage: initialMessage,
+                lastMessageAt: new Date().toISOString(),
+              },
+            });
+          }
+        }
+
+        await syncConversationToFirestore(existingConversation.id);
+        return await formatConversation(await getConversation(existingConversation.id));
       }
 
       const participantKey = buildParticipantKey([studentUserId, ownerUserId], logementId);
@@ -417,7 +861,7 @@ module.exports = {
         populate: CONVERSATION_POPULATE,
       });
 
-      if (contactStatus === CONTACT_ACCEPTED && initialMessage) {
+      if (initialMessage) {
         await createMessageRecord({
           conversationId: createdConversation.id,
           senderId: userId,
@@ -425,6 +869,7 @@ module.exports = {
         });
       }
 
+      await syncConversationToFirestore(createdConversation.id);
       return await formatConversation(await getConversation(createdConversation.id));
     }
 
@@ -439,6 +884,7 @@ module.exports = {
     });
 
     if (existingConversation) {
+      await syncConversationToFirestore(existingConversation.id);
       return await formatConversation(existingConversation);
     }
 
@@ -454,6 +900,7 @@ module.exports = {
       populate: CONVERSATION_POPULATE,
     });
 
+    await syncConversationToFirestore(conversation.id);
     return await formatConversation(conversation);
   },
 
@@ -643,6 +1090,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -660,6 +1108,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -677,6 +1126,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -694,6 +1144,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -711,6 +1162,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -805,6 +1257,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -831,6 +1284,7 @@ module.exports = {
       },
     });
 
+    await syncConversationToFirestore(conversationId);
     return await formatConversation(await getConversation(conversationId));
   },
 
@@ -857,6 +1311,7 @@ module.exports = {
     }
 
     await strapi.entityService.delete(MESSAGE_ENTITY, Number(messageId));
+    await deleteMessageFromFirestore(conversationId, messageId);
 
     return { deleted: true, id: Number(messageId), conversationId: Number(conversationId) };
   },
@@ -885,6 +1340,7 @@ module.exports = {
         where: { id: messageId },
         data: { isRead: true },
       });
+      await syncMessageReadStateToFirestore(conversation.id, messageId, true);
     }
 
     return {

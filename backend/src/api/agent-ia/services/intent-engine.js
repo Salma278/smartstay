@@ -1,3 +1,9 @@
+/*
+ *
+ * - Y7added chnya niyet user (search, info, comparaison, suivi...).
+ * - 3la hasb intent, ynajjem ybaddel flow mta3 traitement.
+ * - Faida: réponses a9wa selon el besoin réel.
+ */
 "use strict";
 
 const CITY_DICTIONARY = [

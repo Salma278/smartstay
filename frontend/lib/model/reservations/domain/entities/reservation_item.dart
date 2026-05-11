@@ -16,6 +16,11 @@ class ReservationItem {
     this.numberOfMonths,
     this.message,
     this.ownerResponseMessage,
+    this.paymentStatus = 'unpaid',
+    this.paymentProvider,
+    this.paymentCurrency,
+    this.paymentAmount,
+    this.paidAt,
   });
 
   final int id;
@@ -34,6 +39,11 @@ class ReservationItem {
   final int? numberOfMonths;
   final String? message;
   final String? ownerResponseMessage;
+  final String paymentStatus;
+  final String? paymentProvider;
+  final String? paymentCurrency;
+  final double? paymentAmount;
+  final DateTime? paidAt;
 
   bool get canCancel => status == 'pending' || status == 'accepted';
   bool get canOwnerAccept => status == 'pending';
@@ -42,4 +52,7 @@ class ReservationItem {
   bool get canOwnerCancel => status == 'pending' || status == 'accepted';
   bool get isVisit => type == 'visit';
   bool get isBooking => type == 'booking';
+  bool get isPaid => paymentStatus == 'paid';
+  bool get canPay => isBooking && status == 'accepted' && !isPaid;
+  bool get canSyncPayment => isBooking && paymentStatus == 'pending';
 }

@@ -1,20 +1,29 @@
+/*
+ * Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'package:flutter/material.dart';
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/entities/admin_student_publication.dart';
 import 'package:smartstay/admin/domain/usecases/approve_colocation_request_usecase.dart';
+import 'package:smartstay/admin/domain/usecases/delete_colocation_post_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/get_admin_access_profile_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/get_colocation_requests_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/reject_colocation_request_usecase.dart';
+import 'package:smartstay/admin/domain/usecases/update_colocation_post_usecase.dart';
 import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 
+// Widget page: point d'entree de cet ecran admin.
 class ColocationRequestsPage extends StatefulWidget {
   ColocationRequestsPage({
     super.key,
     GetColocationRequestsUseCase? getColocationRequestsUseCase,
     ApproveColocationRequestUseCase? approveColocationRequestUseCase,
     RejectColocationRequestUseCase? rejectColocationRequestUseCase,
+    UpdateAdminColocationPostUseCase? updateAdminColocationPostUseCase,
+    DeleteAdminColocationPostUseCase? deleteAdminColocationPostUseCase,
     GetAdminAccessProfileUseCase? getAdminAccessProfileUseCase,
   }) : _getColocationRequestsUseCase =
            getColocationRequestsUseCase ??
@@ -25,6 +34,12 @@ class ColocationRequestsPage extends StatefulWidget {
        _rejectColocationRequestUseCase =
            rejectColocationRequestUseCase ??
            InjectionContainer.I.admin.rejectColocationRequestUseCase,
+       _updateAdminColocationPostUseCase =
+           updateAdminColocationPostUseCase ??
+           InjectionContainer.I.admin.updateAdminColocationPostUseCase,
+       _deleteAdminColocationPostUseCase =
+           deleteAdminColocationPostUseCase ??
+           InjectionContainer.I.admin.deleteAdminColocationPostUseCase,
        _getAdminAccessProfileUseCase =
            getAdminAccessProfileUseCase ??
            InjectionContainer.I.admin.getAdminAccessProfileUseCase;
@@ -32,12 +47,15 @@ class ColocationRequestsPage extends StatefulWidget {
   final GetColocationRequestsUseCase _getColocationRequestsUseCase;
   final ApproveColocationRequestUseCase _approveColocationRequestUseCase;
   final RejectColocationRequestUseCase _rejectColocationRequestUseCase;
+  final UpdateAdminColocationPostUseCase _updateAdminColocationPostUseCase;
+  final DeleteAdminColocationPostUseCase _deleteAdminColocationPostUseCase;
   final GetAdminAccessProfileUseCase _getAdminAccessProfileUseCase;
 
   @override
   State<ColocationRequestsPage> createState() => _ColocationRequestsPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
   List<AdminStudentPublication> _requests = [];
   AdminAccessProfile? _accessProfile;
@@ -48,12 +66,14 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
   String? _errorMessage;
   int _totalRequests = 0;
 
+  // Demarre la page: charge le contexte initial (profil, droits, puis donnees).
   @override
   void initState() {
     super.initState();
     _initialize();
   }
 
+  // Verifie les droits d'acces puis lance le premier chargement des donnees.
   Future<void> _initialize() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -79,11 +99,13 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _canManageColocations(AdminAccessProfile profile) {
     final role = profile.adminRole.trim().toLowerCase();
     return profile.isActive && (role == 'admin' || role == 'super_admin');
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageColocations() {
     final profile = _accessProfile;
     final allowed = profile != null && _canManageColocations(profile);
@@ -92,6 +114,7 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     return false;
   }
 
+  // Recupere les donnees depuis le backend puis met a jour l'etat de l'interface.
   Future<void> _loadRequests() async {
     final profile = _accessProfile;
     if (profile != null && !_canManageColocations(profile)) {
@@ -126,6 +149,7 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     }
   }
 
+  // Valide l'element selectionne, puis actualise la liste.
   Future<void> _approveRequest(int requestId) async {
     if (!_ensureCanManageColocations()) return;
     if (requestId <= 0) return;
@@ -146,6 +170,7 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     }
   }
 
+  // Refuse l'element selectionne avec un motif, puis actualise la liste.
   Future<void> _rejectRequest(int requestId) async {
     if (!_ensureCanManageColocations()) return;
     if (requestId <= 0) return;
@@ -169,6 +194,249 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     }
   }
 
+  Future<void> _editPost(AdminStudentPublication request) async {
+    if (!_ensureCanManageColocations()) return;
+    if (request.id <= 0) return;
+
+    final formKey = GlobalKey<FormState>();
+    final wilayaCtrl = TextEditingController(text: request.wilaya);
+    final cityCtrl = TextEditingController(text: request.city);
+    final budgetCtrl = TextEditingController(
+      text: request.budget.toStringAsFixed(request.budget % 1 == 0 ? 0 : 1),
+    );
+    final descriptionCtrl = TextEditingController(text: request.description);
+    var logementType = request.logementType.trim().toLowerCase();
+    if (![
+      'studio',
+      'appartement',
+      'colocation',
+      'chambre',
+    ].contains(logementType)) {
+      logementType = 'colocation';
+    }
+    var gender = request.gender.trim().isEmpty
+        ? 'mixed'
+        : request.gender.trim();
+    if (!['male', 'female', 'mixed'].contains(gender)) {
+      gender = 'mixed';
+    }
+    var lifestyle = request.lifestyle.trim().isEmpty
+        ? 'calme'
+        : request.lifestyle.trim();
+    if (!['calme', 'sociable', 'fetard'].contains(lifestyle)) {
+      lifestyle = 'calme';
+    }
+    var smoker = request.smoker;
+
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: const Text('Modifier colocation'),
+          content: Form(
+            key: formKey,
+            child: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: wilayaCtrl,
+                      decoration: const InputDecoration(labelText: 'Wilaya'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: cityCtrl,
+                      decoration: const InputDecoration(labelText: 'Ville'),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Ville obligatoire'
+                          : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: budgetCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Budget'),
+                      validator: (value) {
+                        final parsed = double.tryParse((value ?? '').trim());
+                        if (parsed == null || parsed <= 0) {
+                          return 'Budget invalide';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: logementType,
+                      decoration: const InputDecoration(labelText: 'Type'),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'studio',
+                          child: Text('Studio'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'appartement',
+                          child: Text('Appartement'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'colocation',
+                          child: Text('Colocation'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'chambre',
+                          child: Text('Chambre'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() => logementType = value);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: gender,
+                      decoration: const InputDecoration(labelText: 'Sexe'),
+                      items: const [
+                        DropdownMenuItem(value: 'male', child: Text('Homme')),
+                        DropdownMenuItem(value: 'female', child: Text('Femme')),
+                        DropdownMenuItem(value: 'mixed', child: Text('Mixte')),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() => gender = value);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: lifestyle,
+                      decoration: const InputDecoration(
+                        labelText: 'Style de vie',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'calme', child: Text('Calme')),
+                        DropdownMenuItem(
+                          value: 'sociable',
+                          child: Text('Sociable'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'fetard',
+                          child: Text('Fêtard'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() => lifestyle = value);
+                      },
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Fumeur'),
+                      value: smoker,
+                      onChanged: (value) =>
+                          setDialogState(() => smoker = value),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: descriptionCtrl,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                      ),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Description obligatoire'
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                Navigator.pop(dialogCtx, true);
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final wilaya = wilayaCtrl.text.trim();
+    final city = cityCtrl.text.trim();
+    final budget = budgetCtrl.text.trim();
+    final description = descriptionCtrl.text.trim();
+
+    wilayaCtrl.dispose();
+    cityCtrl.dispose();
+    budgetCtrl.dispose();
+    descriptionCtrl.dispose();
+
+    if (shouldSave != true || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await widget._updateAdminColocationPostUseCase(request.id, {
+        'wilaya': wilaya,
+        'city': city,
+        'budget': budget,
+        'logementType': logementType,
+        'description': description,
+        'preferences': {
+          'gender': gender,
+          'smoker': smoker,
+          'lifestyle': lifestyle,
+        },
+      });
+      if (!mounted) return;
+      showAdminSuccess(context, 'Publication colocation modifiee');
+      await _loadRequests();
+    } catch (e) {
+      if (!mounted) return;
+      showAdminError(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  Future<void> _deletePost(AdminStudentPublication request) async {
+    if (!_ensureCanManageColocations()) return;
+    if (request.id <= 0) return;
+
+    final reason = await _askDeleteReason();
+    if (reason == null || reason.trim().isEmpty) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await widget._deleteAdminColocationPostUseCase(
+        request.id,
+        reason: reason,
+      );
+      if (!mounted) return;
+      showAdminSuccess(context, 'Publication colocation supprimee');
+      await _loadRequests();
+    } catch (e) {
+      if (!mounted) return;
+      showAdminError(context, e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<String?> _askRejectReason() async {
     const predefinedReasons = <String>[
       'Informations incomplètes',
@@ -293,6 +561,132 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     );
   }
 
+  Future<String?> _askDeleteReason() async {
+    const predefinedReasons = <String>[
+      'Annonce non conforme',
+      'Informations fausses',
+      'Contenu inapproprié',
+      'Doublon',
+      'Demande du propriétaire',
+      'Autre (écrire un motif)',
+    ];
+    final controller = TextEditingController();
+    String? selectedReason = predefinedReasons.first;
+    String? errorText;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setLocalState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+          ),
+          contentPadding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+          title: const Text('Motif de suppression'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Choisissez une cause ou écrivez un motif personnalisé.',
+                style: TextStyle(
+                  color: AppColors.hexFF64748B,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: selectedReason,
+                decoration: const InputDecoration(
+                  labelText: 'Cause',
+                  filled: true,
+                  fillColor: AppColors.hexFFF8FAFE,
+                  border: OutlineInputBorder(),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: AppColors.hexFFE2E8F0),
+                  ),
+                ),
+                items: predefinedReasons
+                    .map(
+                      (reason) => DropdownMenuItem<String>(
+                        value: reason,
+                        child: Text(reason),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  setLocalState(() {
+                    selectedReason = value;
+                    errorText = null;
+                  });
+                },
+              ),
+              if (selectedReason == 'Autre (écrire un motif)') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    hintText: 'Ecrivez le motif de suppression...',
+                    filled: true,
+                    fillColor: AppColors.hexFFF8FAFE,
+                    border: OutlineInputBorder(),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: AppColors.hexFFE2E8F0),
+                    ),
+                  ),
+                ),
+              ],
+              if (errorText != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorText!,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.hexFFDC2626,
+                foregroundColor: AppColors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () {
+                final isOther = selectedReason == 'Autre (écrire un motif)';
+                final custom = controller.text.trim();
+                final finalReason = isOther ? custom : (selectedReason ?? '');
+
+                if (finalReason.isEmpty) {
+                  setLocalState(() {
+                    errorText = isOther
+                        ? 'Merci d\'écrire le motif.'
+                        : 'Merci de sélectionner une cause.';
+                  });
+                  return;
+                }
+
+                Navigator.pop(ctx, finalReason);
+              },
+              child: const Text('Supprimer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
   Color _statusColor(String status) {
     switch (status.toLowerCase()) {
       case 'active':
@@ -307,6 +701,7 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _statusLabel(String status) {
     switch (status.toLowerCase()) {
       case 'active':
@@ -322,12 +717,14 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _requesterName(AdminStudentPublication request) {
     return request.studentName.trim().isEmpty
         ? 'Etudiant'
         : request.studentName;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _subtitle(AdminStudentPublication request) {
     final city = request.city.trim();
     final wilaya = request.wilaya.trim();
@@ -346,13 +743,37 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
     return 'Annonce colocation';
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _budgetLabel(AdminStudentPublication request) {
     final budget = request.budget;
     if (budget <= 0) return '-';
     return '${budget.toStringAsFixed(budget % 1 == 0 ? 0 : 1)} TND';
   }
 
+  String _actionLabel(AdminPublicationModerationAction action) {
+    switch (action) {
+      case AdminPublicationModerationAction.update:
+        return 'Modification';
+      case AdminPublicationModerationAction.delete:
+        return 'Suppression';
+      case AdminPublicationModerationAction.create:
+        return 'Création';
+    }
+  }
+
+  Color _actionColor(AdminPublicationModerationAction action) {
+    switch (action) {
+      case AdminPublicationModerationAction.update:
+        return AppColors.hexFF2563EB;
+      case AdminPublicationModerationAction.delete:
+        return AppColors.hexFFDC2626;
+      case AdminPublicationModerationAction.create:
+        return AppColors.hexFF16A34A;
+    }
+  }
+
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final pageSize = 25;
     final maxPage = ((_totalRequests / pageSize).ceil()).clamp(1, 999999);
@@ -523,6 +944,38 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
+                                  if (isPending ||
+                                      request.moderationAction !=
+                                          AdminPublicationModerationAction
+                                              .create) ...[
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Container(
+                                        padding:
+                                            const AppSpacingInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 6,
+                                            ),
+                                        decoration: BoxDecoration(
+                                          color: _actionColor(
+                                            request.moderationAction,
+                                          ),
+                                          borderRadius: AppRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          _actionLabel(
+                                            request.moderationAction,
+                                          ),
+                                          style: const AppTextStyles.style(
+                                            color: AppColors.white,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                   if (description.isNotEmpty) ...[
                                     const SizedBox(height: 8),
                                     Text(
@@ -574,6 +1027,46 @@ class _ColocationRequestsPageState extends State<ColocationRequestsPage> {
                                               size: 18,
                                             ),
                                             label: const Text('Approuver'),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  if (!isPending &&
+                                      status.trim().toLowerCase() == 'active')
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: OutlinedButton.icon(
+                                            onPressed:
+                                                _isSubmitting || requestId <= 0
+                                                ? null
+                                                : () => _editPost(request),
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 18,
+                                            ),
+                                            label: const Text('Modifier'),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: OutlinedButton.icon(
+                                            onPressed:
+                                                _isSubmitting || requestId <= 0
+                                                ? null
+                                                : () => _deletePost(request),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor:
+                                                  AppColors.hexFFB91C1C,
+                                              side: const BorderSide(
+                                                color: AppColors.hexFFFCA5A5,
+                                              ),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 18,
+                                            ),
+                                            label: const Text('Supprimer'),
                                           ),
                                         ),
                                       ],

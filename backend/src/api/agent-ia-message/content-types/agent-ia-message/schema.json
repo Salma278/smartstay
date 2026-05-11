@@ -1,0 +1,67 @@
+{
+  "kind": "collectionType",
+  "collectionName": "agent_ia_messages",
+  "info": {
+    "singularName": "agent-ia-message",
+    "pluralName": "agent-ia-messages",
+    "displayName": "Agent IA Message",
+    "description": "Historique des messages entre les utilisateurs et l'assistant IA"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "sessionId": {
+      "type": "string",
+      "required": true
+    },
+    "interactionId": {
+      "type": "string",
+      "required": true
+    },
+    "clientMessageKey": {
+      "type": "string"
+    },
+    "clientTimestamp": {
+      "type": "datetime"
+    },
+    "role": {
+      "type": "enumeration",
+      "enum": ["user", "assistant"],
+      "required": true
+    },
+    "text": {
+      "type": "text",
+      "required": true
+    },
+    "intent": {
+      "type": "string"
+    },
+    "effectiveIntent": {
+      "type": "string"
+    },
+    "responseStyle": {
+      "type": "string"
+    },
+    "aiUsed": {
+      "type": "boolean",
+      "default": false
+    },
+    "metadata": {
+      "type": "json"
+    },
+    "syncedToFirestore": {
+      "type": "boolean",
+      "default": false
+    },
+    "firestorePath": {
+      "type": "text"
+    }
+  }
+}

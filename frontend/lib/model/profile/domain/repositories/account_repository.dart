@@ -13,8 +13,16 @@ abstract class AccountRepository {
     String? address,
     String? bio,
     String? university,
+    int? universityId,
+    String? universityName,
+    double? universityLatitude,
+    double? universityLongitude,
     String? preferredLocation,
     String? roommatePreference,
+    String? preferenceLifestyle,
+    String? preferenceGender,
+    String? preferenceLogementType,
+    bool? preferenceSmoker,
     num? budget,
   });
 

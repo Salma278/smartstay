@@ -37,6 +37,10 @@
         "LOGEMENT_APPROVED",
         "LOGEMENT_REJECTED",
         "LOGEMENT_AVAILABLE",
+        "PAYMENT_REQUIRED",
+        "PAYMENT_SUCCEEDED",
+        "PAYMENT_REJECTED",
+        "PAYMENT_FAILED",
         "NEW_AVIS",
         "SYSTEM_ALERT"
       ],

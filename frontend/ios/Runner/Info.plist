@@ -49,5 +49,7 @@
 	<string>Le micro est utilise pour dicter vos messages a l'assistant IA.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>La reconnaissance vocale convertit votre voix en texte pour l'assistant IA.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Cette application nécessite l'accès à la localisation pour partager votre position dans le chat.</string>
 </dict>
 </plist>

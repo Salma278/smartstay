@@ -1,1 +1,1 @@
-export 'package:smartstay/model/logement/data/repositories/api_owner_listing_repository.dart';
+export 'package:smartstay/services/logement/api_owner_listing_repository.dart';

@@ -1,4 +1,4 @@
-import 'package:smartstay/model/notification/data/repositories/api_notification_repository.dart';
+import 'package:smartstay/services/notification/api_notification_repository.dart';
 import 'package:smartstay/model/notification/domain/entities/notification_models.dart';
 
 class GetNotificationUnreadCountUseCase {

@@ -20,10 +20,16 @@ const RESERVATION_POPULATE = {
 
 const VALID_TYPES = ["visit", "booking"];
 const APPROVED_LOGEMENT_STATUSES = ["approved", "APPROVED"];
+const REQUIRED_PUBLICATION_PAYMENT_STATUS = "paid";
 const ACTIVE_BOOKING_STATUSES = ["pending", "accepted", "confirmed"];
 const ACTIVE_VISIT_STATUSES = ["pending", "accepted"];
 const GLOBAL_VISIT_START_MINUTES = 8 * 60;
 const GLOBAL_VISIT_END_MINUTES = 20 * 60;
+const DEFAULT_PAYMENT_CURRENCY = String(
+  process.env.PAYMENT_CURRENCY || process.env.STRIPE_PAYMENT_CURRENCY || "tnd"
+)
+  .trim()
+  .toLowerCase();
 const DEFAULT_VISIT_AVAILABILITY = {
   startTime: "08:00",
   endTime: "20:00",
@@ -33,6 +39,16 @@ const DEFAULT_VISIT_AVAILABILITY = {
 
 const getReservationTypeLabel = (type) =>
   type === "visit" ? "visite" : "réservation";
+
+const assertLogementCanReceiveReservation = (logement) => {
+  if (!APPROVED_LOGEMENT_STATUSES.includes(logement?.moderationStatus)) {
+    throw new Error("Ce logement n'est pas approuvé pour réservation");
+  }
+
+  if (logement?.publicationPaymentStatus !== REQUIRED_PUBLICATION_PAYMENT_STATUS) {
+    throw new Error("Ce logement n'est pas encore activé pour réservation");
+  }
+};
 
 const getCreateNotificationText = (type) => {
   const label = getReservationTypeLabel(type);
@@ -195,6 +211,9 @@ const buildReservationFirestorePayload = (reservation, options = {}) => {
     ownerId: String(ownerUser.id || ""),
     ownerName: getUserDisplayName(ownerUser) || "Propriétaire",
     status: reservation.status,
+    paymentStatus: reservation.paymentStatus || null,
+    paymentAmount: reservation.paymentAmount ? Number(reservation.paymentAmount) : null,
+    paymentCurrency: reservation.paymentCurrency || null,
     price: logement.price ? Number(logement.price) : null,
   };
 
@@ -532,9 +551,7 @@ module.exports = {
     const logement = await getLogementById(data.logementId);
     const ownerUserId = logement.owner?.user?.id;
 
-    if (!APPROVED_LOGEMENT_STATUSES.includes(logement.moderationStatus)) {
-      throw new Error("Ce logement n'est pas approuvé pour réservation");
-    }
+    assertLogementCanReceiveReservation(logement);
 
     if (!ownerUserId) {
       throw new Error("Propriétaire du logement introuvable");
@@ -625,6 +642,8 @@ module.exports = {
           startDate,
           endDate,
           numberOfMonths,
+          paymentStatus: normalizedType === "booking" ? "unpaid" : "not_required",
+          paymentCurrency: DEFAULT_PAYMENT_CURRENCY || "tnd",
           student: student.id,
           logement: logement.id,
         },
@@ -663,6 +682,7 @@ module.exports = {
 
   async getAvailableVisitSlots({ logementId, visitDate, preference }) {
     const logement = await getLogementById(logementId);
+    assertLogementCanReceiveReservation(logement);
     const availability = resolveVisitAvailability(logement);
     if (!availability.enabled) {
       throw new Error("Les visites sont désactivées pour ce logement");
@@ -1385,6 +1405,10 @@ module.exports = {
 
     if (reservation.status !== "accepted") {
       throw new Error("Seules les réservations acceptées peuvent être complétées");
+    }
+
+    if (reservation.type === "booking" && reservation.paymentStatus !== "paid") {
+      throw new Error("La réservation doit être payée avant d'être complétée");
     }
 
     const updatedReservation = await strapi.entityService.update(

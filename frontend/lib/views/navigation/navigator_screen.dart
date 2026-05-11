@@ -14,7 +14,7 @@ import 'package:smartstay/views/home/saved_page.dart';
 import 'package:smartstay/views/assistant/assistant_memory_store.dart';
 import 'package:smartstay/views/assistant/assistant_page.dart';
 import 'package:smartstay/views/assistant/provider/assistant_provider.dart';
-import 'package:smartstay/views/chat/firebase_push_service.dart';
+import 'package:smartstay/services/chat/firebase_push_service.dart';
 import 'package:smartstay/model/chat/domain/entities/chat_models.dart';
 import 'package:smartstay/model/colocation/domain/entities/colocation_models.dart';
 
@@ -87,13 +87,15 @@ class NavigatorScreenState extends State<NavigatorScreen> {
   Future<void> _loadProperties([PropertyFilter? nextFilter]) async {
     final filter = nextFilter ?? _activeFilter;
     setState(() {
-      _isLoading = true;
+      if (produits.isEmpty) {
+        _isLoading = true;
+      }
       _errorMessage = null;
       _activeFilter = filter;
     });
 
     try {
-      final data = await _fetchPropertiesUseCase(filter: filter);
+      final data = await _fetchPropertiesUseCase();
       if (!mounted) return;
       setState(() {
         produits = data;
@@ -217,6 +219,9 @@ class NavigatorScreenState extends State<NavigatorScreen> {
           .listen((_) {
             if (!mounted) return;
             _loadUnreadChatCount();
+          }, onError: (Object error) {
+            // Firestore realtime notifications are optional; ignore permission issues.
+            debugPrint('notifications listener disabled: $error');
           });
     } catch (_) {}
   }
@@ -376,6 +381,17 @@ class NavigatorScreenState extends State<NavigatorScreen> {
                   subtitle: const Text('Publier une nouvelle annonce'),
                   onTap: () => Navigator.of(context).pop('listing'),
                 ),
+                const SizedBox(height: 10),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadius.circular(18),
+                  ),
+                  tileColor: AppColors.hexFFF7F9FC,
+                  leading: const Icon(Icons.payments_rounded),
+                  title: const Text('Paiements logements'),
+                  subtitle: const Text('Payer ou refuser les frais de publication'),
+                  onTap: () => Navigator.of(context).pop('payments'),
+                ),
               ],
             ),
           ),
@@ -391,6 +407,8 @@ class NavigatorScreenState extends State<NavigatorScreen> {
       await Navigator.of(context).pushNamed('/reservations');
     } else if (action == 'listing') {
       await Navigator.of(context).pushNamed('/add-listing');
+    } else if (action == 'payments') {
+      await Navigator.of(context).pushNamed('/owner-payments');
     }
 
     if (mounted) {
@@ -400,6 +418,7 @@ class NavigatorScreenState extends State<NavigatorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     final pages = [
       HomePage(
         produits: produits,
@@ -421,70 +440,73 @@ class NavigatorScreenState extends State<NavigatorScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      extendBody: true,
+      extendBody: false,
+      resizeToAvoidBottomInset: true,
       body: _buildBody(pages),
-      bottomNavigationBar: Padding(
-        padding: const AppSpacingInsets.fromLTRB(14, 0, 14, 8),
-        child: Container(
-          height: 78,
-          padding: const AppSpacingInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: AppRadius.circular(26),
-            boxShadow: [
-              AppShadows.custom(
-                color: AppColors.black.withValues(alpha: 0.06),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _NavButton(
-                  icon: Icons.home_rounded,
-                  label: 'Accueil',
-                  selected: _selectedIndex == 0,
-                  onTap: () async => _onTap(0),
+      bottomNavigationBar: isKeyboardOpen
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const AppSpacingInsets.fromLTRB(14, 0, 14, 8),
+              child: Container(
+                height: 78,
+                padding: const AppSpacingInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: AppRadius.circular(26),
+                  boxShadow: [
+                    AppShadows.custom(
+                      color: AppColors.black.withValues(alpha: 0.06),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _NavButton(
+                        icon: Icons.home_rounded,
+                        label: 'Accueil',
+                        selected: _selectedIndex == 0,
+                        onTap: () async => _onTap(0),
+                      ),
+                    ),
+                    Expanded(
+                      child: _NavButton(
+                        icon: Icons.favorite_rounded,
+                        label: 'Favoris',
+                        selected: _selectedIndex == 1,
+                        onTap: () async => _onTap(1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _CenterActionButton(
+                      icon: Icons.event_note_rounded,
+                      label: 'Publier',
+                      onTap: _openCenterAction,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _NavButton(
+                        icon: Icons.chat_bubble_rounded,
+                        label: 'Chat',
+                        selected: _selectedIndex == 2,
+                        badgeCount: _chatUnreadCount,
+                        onTap: () async => _onTap(2),
+                      ),
+                    ),
+                    Expanded(
+                      child: _NavButton(
+                        icon: Icons.person_rounded,
+                        label: 'Profil',
+                        selected: _selectedIndex == 3,
+                        onTap: () async => _onTap(3),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Expanded(
-                child: _NavButton(
-                  icon: Icons.favorite_rounded,
-                  label: 'Favoris',
-                  selected: _selectedIndex == 1,
-                  onTap: () async => _onTap(1),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _CenterActionButton(
-                icon: Icons.event_note_rounded,
-                label: 'Publier',
-                onTap: _openCenterAction,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _NavButton(
-                  icon: Icons.chat_bubble_rounded,
-                  label: 'Chat',
-                  selected: _selectedIndex == 2,
-                  badgeCount: _chatUnreadCount,
-                  onTap: () async => _onTap(2),
-                ),
-              ),
-              Expanded(
-                child: _NavButton(
-                  icon: Icons.person_rounded,
-                  label: 'Profil',
-                  selected: _selectedIndex == 3,
-                  onTap: () async => _onTap(3),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 

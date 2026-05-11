@@ -1,3 +1,5 @@
+//ProtectedRoute vérifie si l’utilisateur est connecté avant d’accéder à une page, sinon il le redirige vers login
+
 import 'package:smartstay/admin/data/repositories/api_admin_auth_repository.dart';
 import 'package:smartstay/admin/data/repositories/api_admin_management_repository.dart';
 import 'package:smartstay/admin/domain/usecases/admin_login_usecase.dart';
@@ -16,6 +18,7 @@ import 'package:smartstay/admin/domain/usecases/create_admin_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/create_owner_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/create_student_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/delete_colocation_request_usecase.dart';
+import 'package:smartstay/admin/domain/usecases/delete_colocation_post_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/delete_logement_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/delete_review_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/delete_user_usecase.dart';
@@ -37,8 +40,9 @@ import 'package:smartstay/admin/domain/usecases/reject_logement_delete_request_u
 import 'package:smartstay/admin/domain/usecases/reject_logement_update_request_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/resolve_report_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/update_logement_usecase.dart';
+import 'package:smartstay/admin/domain/usecases/update_colocation_post_usecase.dart';
 import 'package:smartstay/admin/domain/usecases/update_user_usecase.dart';
-import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/services/auth/api_auth_repository.dart';
 import 'package:smartstay/model/auth/domain/usecases/clear_session_use_case.dart';
 import 'package:smartstay/model/auth/domain/usecases/get_saved_session_use_case.dart';
 import 'package:smartstay/model/auth/domain/usecases/register_use_case.dart';
@@ -47,13 +51,13 @@ import 'package:smartstay/model/auth/domain/usecases/restore_session_use_case.da
 import 'package:smartstay/model/auth/domain/usecases/send_reset_code_use_case.dart';
 import 'package:smartstay/model/auth/domain/usecases/sign_in_use_case.dart';
 import 'package:smartstay/model/auth/domain/usecases/verify_reset_code_use_case.dart';
-import 'package:smartstay/model/logement/data/repositories/api_owner_listing_repository.dart';
+import 'package:smartstay/services/logement/api_owner_listing_repository.dart';
 import 'package:smartstay/model/logement/domain/usecases/fetch_my_listings_use_case.dart';
 import 'package:smartstay/model/logement/domain/usecases/create_owner_listing_use_case.dart';
 import 'package:smartstay/model/logement/domain/usecases/property_usecases.dart';
 import 'package:smartstay/model/logement/domain/usecases/request_delete_listing_use_case.dart';
 import 'package:smartstay/model/logement/domain/usecases/update_owner_listing_use_case.dart';
-import 'package:smartstay/model/profile/data/repositories/api_account_repository.dart';
+import 'package:smartstay/services/profile/api_account_repository.dart';
 import 'package:smartstay/model/profile/domain/usecases/change_password_use_case.dart';
 import 'package:smartstay/model/profile/domain/usecases/fetch_my_profile_use_case.dart';
 import 'package:smartstay/model/profile/domain/usecases/update_my_profile_use_case.dart';
@@ -74,12 +78,12 @@ import 'package:smartstay/model/colocation/domain/usecases/publish_colocation_po
 import 'package:smartstay/model/colocation/domain/usecases/send_roommate_message_use_case.dart';
 import 'package:smartstay/model/colocation/domain/usecases/update_colocation_post_use_case.dart';
 import 'package:smartstay/model/colocation/domain/usecases/manage_roommate_chat_usecases.dart';
-import 'package:smartstay/model/colocation/data/repositories/api_colocation_repository.dart';
+import 'package:smartstay/services/colocation/api_colocation_repository.dart';
 import 'package:smartstay/model/colocation/domain/repositories/colocation_repository.dart';
-import 'package:smartstay/model/chat/data/repositories/api_chat_repository.dart';
-import 'package:smartstay/model/notification/data/repositories/api_notification_repository.dart';
-import 'package:smartstay/model/logement/data/repositories/api_property_repository.dart';
-import 'package:smartstay/model/reservations/data/repositories/api_reservation_repository.dart';
+import 'package:smartstay/services/chat/api_chat_repository.dart';
+import 'package:smartstay/services/notification/api_notification_repository.dart';
+import 'package:smartstay/services/logement/api_property_repository.dart';
+import 'package:smartstay/services/reservations/api_reservation_repository.dart';
 
 class InjectionContainer {
   InjectionContainer._internal();
@@ -119,7 +123,9 @@ class InjectionContainer {
   ColocationRepository get colocationRepository => _colocationRepository;
 
   late final OwnerListingDI ownerListing = OwnerListingDI._(
-    createOwnerListingUseCase: CreateOwnerListingUseCase(_ownerListingRepository),
+    createOwnerListingUseCase: CreateOwnerListingUseCase(
+      _ownerListingRepository,
+    ),
     fetchMyListingsUseCase: FetchMyListingsUseCase(_ownerListingRepository),
     updateOwnerListingUseCase: UpdateOwnerListingUseCase(
       _ownerListingRepository,
@@ -170,6 +176,9 @@ class InjectionContainer {
       _colocationRepository,
     ),
     contactColocationPostUseCase: ContactColocationPostUseCase(
+      _colocationRepository,
+    ),
+    contactRoommateByUserIdUseCase: ContactRoommateByUserIdUseCase(
       _colocationRepository,
     ),
     fetchRoommateChatsUseCase: FetchRoommateChatsUseCase(_colocationRepository),
@@ -224,8 +233,12 @@ class InjectionContainer {
     unreadCountUseCase: GetNotificationUnreadCountUseCase(
       _notificationRepository,
     ),
-    listNotificationsUseCase: ListNotificationsUseCase(_notificationRepository),
-    markAsReadUseCase: MarkNotificationAsReadUseCase(_notificationRepository),
+    listNotificationsUseCase: ListNotificationsUseCase(
+      _notificationRepository,
+    ), //Récupérer la liste des notifications de l’utilisateur
+    markAsReadUseCase: MarkNotificationAsReadUseCase(
+      _notificationRepository,
+    ), //Marquer une notification comme lue
     markAllAsReadUseCase: MarkAllNotificationsAsReadUseCase(
       _notificationRepository,
     ),
@@ -241,10 +254,18 @@ class InjectionContainer {
     fetchPropertiesUseCase: FetchPropertiesUseCase(_propertyRepository),
     toggleFavoriteUseCase: ToggleFavoriteUseCase(_propertyRepository),
     fetchPropertyByIdUseCase: FetchPropertyByIdUseCase(_propertyRepository),
-    fetchPropertyReviewsUseCase: FetchPropertyReviewsUseCase(_propertyRepository),
-    fetchMyPropertyReviewUseCase: FetchMyPropertyReviewUseCase(_propertyRepository),
-    createPropertyReviewUseCase: CreatePropertyReviewUseCase(_propertyRepository),
-    updatePropertyReviewUseCase: UpdatePropertyReviewUseCase(_propertyRepository),
+    fetchPropertyReviewsUseCase: FetchPropertyReviewsUseCase(
+      _propertyRepository,
+    ),
+    fetchMyPropertyReviewUseCase: FetchMyPropertyReviewUseCase(
+      _propertyRepository,
+    ),
+    createPropertyReviewUseCase: CreatePropertyReviewUseCase(
+      _propertyRepository,
+    ),
+    updatePropertyReviewUseCase: UpdatePropertyReviewUseCase(
+      _propertyRepository,
+    ),
   );
 
   late final AdminDI admin = AdminDI._(
@@ -304,6 +325,12 @@ class InjectionContainer {
     deleteColocationRequestUseCase: DeleteColocationRequestUseCase(
       _adminRepository,
     ),
+    updateAdminColocationPostUseCase: UpdateAdminColocationPostUseCase(
+      _adminRepository,
+    ),
+    deleteAdminColocationPostUseCase: DeleteAdminColocationPostUseCase(
+      _adminRepository,
+    ),
     approveColocationRequestUseCase: ApproveColocationRequestUseCase(
       _adminRepository,
     ),
@@ -314,6 +341,7 @@ class InjectionContainer {
 }
 
 class AuthDI {
+  //regroupe tous les cas d’utilisation liés à l’authentification, comme la connexion, l’inscription, la gestion de session et la réinitialisation du mot de passe. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const AuthDI._({
     required this.signInUseCase,
     required this.clearSessionUseCase,
@@ -337,6 +365,7 @@ class AuthDI {
 
 class ProfileDI {
   const ProfileDI._({
+    //regroupe tous les cas d’utilisation liés au profil de l’utilisateur, comme la récupération des informations du profil, la mise à jour du profil, le changement de mot de passe et l’upload de la photo de profil. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
     required this.fetchMyProfileUseCase,
     required this.updateMyProfileUseCase,
     required this.changePasswordUseCase,
@@ -350,6 +379,7 @@ class ProfileDI {
 }
 
 class ReservationDI {
+  //regroupe tous les cas d’utilisation liés aux réservations, comme la récupération de la liste des réservations, la création d’une nouvelle réservation et la gestion des réservations existantes. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const ReservationDI._({
     required this.fetchReservationsUseCase,
     required this.createReservationUseCase,
@@ -362,6 +392,7 @@ class ReservationDI {
 }
 
 class ColocationDI {
+  // regroupe tous les cas d’utilisation liés à la colocation, comme la gestion des annonces, des contacts et des chats entre colocataires. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const ColocationDI._({
     required this.fetchColocationPostsUseCase,
     required this.fetchColocationPostDetailsUseCase,
@@ -370,6 +401,7 @@ class ColocationDI {
     required this.updateColocationPostUseCase,
     required this.deleteColocationPostUseCase,
     required this.contactColocationPostUseCase,
+    required this.contactRoommateByUserIdUseCase,
     required this.fetchRoommateChatsUseCase,
     required this.fetchRoommateChatMessagesUseCase,
     required this.sendRoommateMessageUseCase,
@@ -388,6 +420,7 @@ class ColocationDI {
   final UpdateColocationPostUseCase updateColocationPostUseCase;
   final DeleteColocationPostUseCase deleteColocationPostUseCase;
   final ContactColocationPostUseCase contactColocationPostUseCase;
+  final ContactRoommateByUserIdUseCase contactRoommateByUserIdUseCase;
   final FetchRoommateChatsUseCase fetchRoommateChatsUseCase;
   final FetchRoommateChatMessagesUseCase fetchRoommateChatMessagesUseCase;
   final SendRoommateMessageUseCase sendRoommateMessageUseCase;
@@ -400,6 +433,7 @@ class ColocationDI {
 }
 
 class AdminDI {
+  //regroupe tous les cas d’utilisation liés à l’administration de la plateforme, comme la gestion des utilisateurs, des annonces, des rapports et des activités administratives. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const AdminDI._({
     required this.adminLoginUseCase,
     required this.getAdminDashboardUseCase,
@@ -437,6 +471,8 @@ class AdminDI {
     required this.deleteReviewUseCase,
     required this.getColocationRequestsUseCase,
     required this.deleteColocationRequestUseCase,
+    required this.updateAdminColocationPostUseCase,
+    required this.deleteAdminColocationPostUseCase,
     required this.approveColocationRequestUseCase,
     required this.rejectColocationRequestUseCase,
   });
@@ -477,11 +513,14 @@ class AdminDI {
   final DeleteReviewUseCase deleteReviewUseCase;
   final GetColocationRequestsUseCase getColocationRequestsUseCase;
   final DeleteColocationRequestUseCase deleteColocationRequestUseCase;
+  final UpdateAdminColocationPostUseCase updateAdminColocationPostUseCase;
+  final DeleteAdminColocationPostUseCase deleteAdminColocationPostUseCase;
   final ApproveColocationRequestUseCase approveColocationRequestUseCase;
   final RejectColocationRequestUseCase rejectColocationRequestUseCase;
 }
 
 class OwnerListingDI {
+  //regroupe tous les cas d’utilisation liés à la gestion des annonces par les propriétaires, comme la création, la mise à jour, la suppression et la demande de suppression d’une annonce. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const OwnerListingDI._({
     required this.createOwnerListingUseCase,
     required this.fetchMyListingsUseCase,
@@ -496,6 +535,7 @@ class OwnerListingDI {
 }
 
 class ChatDI {
+  //regroupe tous les cas d’utilisation liés au chat, comme la gestion des conversations, des messages, des demandes de contact et des profils publics. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const ChatDI._({
     required this.fetchConversationsUseCase,
     required this.fetchConversationUseCase,
@@ -536,6 +576,7 @@ class ChatDI {
 }
 
 class NotificationDI {
+  //classe regroupe tous les cas d’utilisation liés aux notifications, comme la récupération du nombre de notifications non lues, la liste des notifications, la gestion de la lecture des notifications et l’enregistrement des tokens de notification. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const NotificationDI._({
     required this.unreadCountUseCase,
     required this.listNotificationsUseCase,
@@ -554,6 +595,7 @@ class NotificationDI {
 }
 
 class PropertyDI {
+  //Cette classe regroupe tous les cas d’utilisation liés aux propriétés, comme la récupération de la liste des propriétés, la gestion des favoris et la consultation des avis sur les propriétés. Elle permet de centraliser ces fonctionnalités et de les injecter facilement dans les widgets qui en ont besoin.
   const PropertyDI._({
     required this.fetchPropertiesUseCase,
     required this.toggleFavoriteUseCase,

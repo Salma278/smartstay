@@ -34,6 +34,7 @@ module.exports = [
       jsonLimit: '50mb',
       formLimit: '50mb',
       textLimit: '50mb',
+      includeUnparsed: true,
       formidable: {
         maxFileSize: 50 * 1024 * 1024,
       },

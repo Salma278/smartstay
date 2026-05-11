@@ -9,6 +9,10 @@ class StudentProfile {
     this.address,
     this.bio,
     this.university,
+    this.universityId,
+    this.universityName,
+    this.universityLatitude,
+    this.universityLongitude,
     this.faculty,
     this.preferences,
     this.duration,
@@ -29,6 +33,10 @@ class StudentProfile {
   final String? address;
   final String? bio;
   final String? university;
+  final int? universityId;
+  final String? universityName;
+  final double? universityLatitude;
+  final double? universityLongitude;
   final String? faculty;
   final String? preferences;
   final String? duration;

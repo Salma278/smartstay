@@ -1,3 +1,7 @@
+/*- Yfasser texte user w ykharrej entities/filters structurés.
+ * - Exemple: budget, ville, type logement, contraintes.
+ * - El parsing hedha ysahel barcha 3la db-query-builder.
+ */
 "use strict";
 
 const Anthropic = require("@anthropic-ai/sdk");

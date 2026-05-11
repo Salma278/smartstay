@@ -12,6 +12,15 @@ module.exports = {
     },
     {
       method: "POST",
+      path: "/auth/logout",
+      handler: "auth.logout",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
+    {
+      method: "POST",
       path: "/auth/forgot-password",
       handler: "auth.forgotPassword",
       config: {

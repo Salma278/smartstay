@@ -1,7 +1,22 @@
+/*
+ * TUN (Assistant IA - Routes):
+ * - Hédha y3arref endpoints API mta3 assistant (path + method + handler).
+ * - Kol route tconnecti request bel controller المناسب.
+ * - El auth/policies yetsajlou hné bach n7afthou 3la access control.
+ */
 "use strict";
 
 module.exports = {
   routes: [
+    {
+      method: "POST",
+      path: "/agent-ia/messages",
+      handler: "agent-ia.logMessages",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
     {
       method: "POST",
       path: "/agent-ia/chat",
@@ -92,6 +107,16 @@ module.exports = {
         auth: false,
         policies: ["global::authMiddleware", "global::isStudent"],
         description: "Refine search by relaxing criteria",
+      },
+    },
+    {
+      method: "GET",
+      path: "/agent-ia/profile-directory",
+      handler: "agent-ia.profileDirectory",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+        description: "Directory of public student/owner profiles for assistant lookup",
       },
     },
   ],

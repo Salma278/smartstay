@@ -1,6 +1,11 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Couche data admin: transforme les reponses API/locales en objets utiles pour l'application.
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/repositories/admin_dashboard_repository.dart';
 
+// Version locale du dashboard (utile pour mock/dev sans API).
 class LocalAdminDashboardRepository implements AdminDashboardRepository {
   const LocalAdminDashboardRepository();
 

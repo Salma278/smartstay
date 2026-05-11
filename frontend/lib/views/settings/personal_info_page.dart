@@ -157,11 +157,16 @@ class _PersonalInfoPageState extends State<PersonalInfoPage> {
                         const SizedBox(height: 12),
                         _infoTile(
                           icon: Icons.school_outlined,
-                          label: 'Universite',
-                          value:
-                              data.profile.university?.trim().isNotEmpty == true
-                              ? data.profile.university!
-                              : 'Non renseigné',
+                          label: 'Fac / Universite',
+                          value: (() {
+                            final universityLabel =
+                                data.profile.universityProfile?.name ??
+                                data.profile.universityName ??
+                                data.profile.university;
+                            return universityLabel?.trim().isNotEmpty == true
+                                ? universityLabel!
+                                : 'Non renseigné';
+                          })(),
                         ),
                         const SizedBox(height: 12),
                         _infoTile(

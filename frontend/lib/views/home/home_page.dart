@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:smartstay/views/home/filter_properties_use_case.dart';
+import 'package:smartstay/services/logement/filter_properties_use_case.dart';
 import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/home/property_details_page.dart';
 import 'package:smartstay/views/home/property_filter.dart';
@@ -38,6 +38,7 @@ class _HomePageState extends State<HomePage> {
   static const int _pageSize = 8;
 
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final FilterPropertiesUseCase _filterPropertiesUseCase =
       FilterPropertiesUseCase();
   final MapController _mapController = MapController();
@@ -46,6 +47,7 @@ class _HomePageState extends State<HomePage> {
   late PropertyFilter _filter;
   bool _isRefreshing = false;
   bool _showMapView = false;
+  bool _collapseHomeHeader = false;
   Property? _selectedMapProperty;
   LatLngBounds? _pendingMapBounds;
   bool _hasFittedMap = false;
@@ -57,6 +59,10 @@ class _HomePageState extends State<HomePage> {
     _filter = widget.initialFilter;
     _searchController.text = widget.initialFilter.searchText;
     _resultsScrollController.addListener(_handleResultsScroll);
+    _searchFocusNode.addListener(() {
+      if (!mounted) return;
+      setState(() {});
+    });
   }
 
   @override
@@ -83,6 +89,7 @@ class _HomePageState extends State<HomePage> {
     _resultsScrollController
       ..removeListener(_handleResultsScroll)
       ..dispose();
+    _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -90,6 +97,10 @@ class _HomePageState extends State<HomePage> {
   void _handleResultsScroll() {
     if (!_resultsScrollController.hasClients || _showMapView) return;
     final position = _resultsScrollController.position;
+    final shouldCollapse = position.pixels > 24;
+    if (shouldCollapse != _collapseHomeHeader && mounted) {
+      setState(() => _collapseHomeHeader = shouldCollapse);
+    }
     if (position.pixels + 280 < position.maxScrollExtent) return;
 
     final total = filteredProduits.length;
@@ -102,6 +113,23 @@ class _HomePageState extends State<HomePage> {
 
   void _resetPagination() {
     _visibleCount = _pageSize;
+  }
+
+  void _resetMapForFilter(
+    PropertyFilter filter, {
+    bool showMapWhenPossible = false,
+  }) {
+    _hasFittedMap = false;
+    _selectedMapProperty = null;
+    _pendingMapBounds = null;
+
+    if (!showMapWhenPossible) return;
+    final hasMapResults = _filterPropertiesUseCase(widget.produits, filter).any(
+      (property) => property.latitude != null && property.longitude != null,
+    );
+    if (hasMapResults) {
+      _showMapView = true;
+    }
   }
 
   Future<void> _refreshHome() async {
@@ -631,10 +659,13 @@ class _HomePageState extends State<HomePage> {
                               setState(() {
                                 _filter = nextFilter;
                                 _resetPagination();
+                                _resetMapForFilter(
+                                  nextFilter,
+                                  showMapWhenPossible: true,
+                                );
                               });
-                              await widget.onApplyFilter?.call(nextFilter);
-                              if (!context.mounted) return;
                               Navigator.pop(context);
+                              await widget.onApplyFilter?.call(nextFilter);
                             },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: PropertyUiConstants.primaryColor,
@@ -764,30 +795,85 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final results = filteredProduits;
     final suggestions = _searchSuggestions;
+    final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
+    final compactForKeyboard = isKeyboardOpen || _searchFocusNode.hasFocus;
+
+    if (compactForKeyboard) {
+      return Scaffold(
+        backgroundColor: AppColors.hexFFF6F8FC,
+        resizeToAvoidBottomInset: true,
+        body: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: 2),
+              _buildTopBar(),
+              const SizedBox(height: 10),
+              _buildSearchBar(),
+              const SizedBox(height: 10),
+              Expanded(
+                child: suggestions.isEmpty
+                    ? const SizedBox.shrink()
+                    : SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const AppSpacingInsets.only(bottom: 12),
+                        child: _buildSearchSuggestions(suggestions),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.hexFFF6F8FC,
+      resizeToAvoidBottomInset: true,
       body: SafeArea(
         top: false,
         child: Column(
           children: [
             const SizedBox(height: 2),
             _buildTopBar(),
-            const SizedBox(height: 20),
-            _buildHeader(),
-            const SizedBox(height: 16),
-            _buildSearchBar(),
-            if (suggestions.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _buildSearchSuggestions(suggestions),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              child: compactForKeyboard
+                  ? Column(
+                      key: const ValueKey('keyboard_home_header'),
+                      children: [
+                        const SizedBox(height: 10),
+                        _buildSearchBar(),
+                        const SizedBox(height: 10),
+                      ],
+                    )
+                  : _collapseHomeHeader
+                  ? const SizedBox.shrink()
+                  : Column(
+                      key: const ValueKey('expanded_home_header'),
+                      children: [
+                        const SizedBox(height: 20),
+                        _buildHeader(),
+                        const SizedBox(height: 16),
+                        _buildSearchBar(),
+                        if (suggestions.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          _buildSearchSuggestions(suggestions),
+                        ],
+                        const SizedBox(height: 16),
+                        _buildCategories(),
+                        const SizedBox(height: 14),
+                        _buildSortChips(),
+                        const SizedBox(height: 14),
+                      ],
+                    ),
+            ),
+            if (!compactForKeyboard) ...[
+              _buildSectionTitle(results.length),
+              const SizedBox(height: 14),
             ],
-            const SizedBox(height: 16),
-            _buildCategories(),
-            const SizedBox(height: 14),
-            _buildSortChips(),
-            const SizedBox(height: 14),
-            _buildSectionTitle(results.length),
-            const SizedBox(height: 14),
             Expanded(
               child: Container(
                 width: double.infinity,
@@ -928,11 +1014,14 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
         child: TextField(
+          focusNode: _searchFocusNode,
           controller: _searchController,
           onChanged: (value) {
+            final nextFilter = _filter.copyWith(searchText: value);
             setState(() {
-              _filter = _filter.copyWith(searchText: value);
+              _filter = nextFilter;
               _resetPagination();
+              _resetMapForFilter(nextFilter);
             });
           },
           onSubmitted: (value) async {
@@ -960,9 +1049,11 @@ class _HomePageState extends State<HomePage> {
                     IconButton(
                       onPressed: () {
                         _searchController.clear();
+                        final nextFilter = _filter.copyWith(searchText: '');
                         setState(() {
-                          _filter = _filter.copyWith(searchText: '');
+                          _filter = nextFilter;
                           _resetPagination();
+                          _resetMapForFilter(nextFilter);
                         });
                       },
                       icon: Icon(
@@ -987,6 +1078,10 @@ class _HomePageState extends State<HomePage> {
                       setState(() {
                         _showMapView = !_showMapView;
                         _selectedMapProperty = null;
+                        if (_showMapView) {
+                          _hasFittedMap = false;
+                          _pendingMapBounds = null;
+                        }
                       });
                     },
                   ),
@@ -1174,9 +1269,36 @@ class _HomePageState extends State<HomePage> {
 
           return GestureDetector(
             onTap: () {
+              _searchController.clear();
+              final nextFilter = _filter.copyWith(
+                searchText: '',
+                selectedCategory: category,
+                selectedFilterType: category == 'All' ? null : category,
+                clearSelectedFilterType: category == 'All',
+                selectedCity: null,
+                clearSelectedCity: true,
+                minPrice: 0,
+                maxPrice: 1000,
+                minRooms: 0,
+                minRating: 0,
+                availableNowOnly: false,
+                clearStartDate: true,
+                clearEndDate: true,
+                clearMinLat: true,
+                clearMaxLat: true,
+                clearMinLng: true,
+                clearMaxLng: true,
+                clearMaxCampusDistanceKm: true,
+                requiredAmenities: const [],
+                roommateCount: null,
+                clearRoommateCount: true,
+                preferredGender: 'any',
+                nonSmokingOnly: false,
+              );
               setState(() {
-                _filter = _filter.copyWith(selectedCategory: category);
+                _filter = nextFilter;
                 _resetPagination();
+                _resetMapForFilter(nextFilter);
               });
             },
             child: AnimatedContainer(
@@ -1221,21 +1343,30 @@ class _HomePageState extends State<HomePage> {
       padding: const AppSpacingInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
-          const Text(
-            'Logements populaires',
-            style: AppTextStyles.style(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              color: PropertyUiConstants.textDark,
+          const Flexible(
+            child: Text(
+              'Logements populaires',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.style(
+                fontSize: 24,
+                fontWeight: FontWeight.w800,
+                color: PropertyUiConstants.textDark,
+              ),
             ),
           ),
-          const Spacer(),
-          Text(
-            '$count logement(s)',
-            style: const AppTextStyles.style(
-              color: PropertyUiConstants.textGrey,
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
+          const SizedBox(width: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '$count logement(s)',
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              style: const AppTextStyles.style(
+                color: PropertyUiConstants.textGrey,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
             ),
           ),
         ],
@@ -1250,6 +1381,7 @@ class _HomePageState extends State<HomePage> {
 
     return ListView.separated(
       controller: _resultsScrollController,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       physics: const BouncingScrollPhysics(),
       padding: const AppSpacingInsets.fromLTRB(18, 0, 18, 20),
       itemCount: visible.length + (visible.length < results.length ? 1 : 0),
@@ -1580,6 +1712,7 @@ class _HomePageState extends State<HomePage> {
                         _filter = nextFilter;
                         _pendingMapBounds = null;
                         _resetPagination();
+                        _resetMapForFilter(nextFilter);
                       });
                       await widget.onApplyFilter?.call(nextFilter);
                     },
@@ -1672,51 +1805,60 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildEmptyState() {
-    return Center(
-      child: Container(
-        margin: const AppSpacingInsets.symmetric(horizontal: 30),
-        padding: const AppSpacingInsets.symmetric(horizontal: 20, vertical: 28),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: AppRadius.circular(22),
-          boxShadow: [
-            AppShadows.custom(
-              color: AppColors.black.withValues(alpha: 0.04),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxHeight < 190;
+
+        return Center(
+          child: Container(
+            margin: const AppSpacingInsets.symmetric(horizontal: 30),
+            padding: AppSpacingInsets.symmetric(
+              horizontal: 20,
+              vertical: isCompact ? 18 : 28,
             ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.search_off_rounded,
-              size: 46,
-              color: AppColors.grey.shade400,
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: AppRadius.circular(22),
+              boxShadow: [
+                AppShadows.custom(
+                  color: AppColors.black.withValues(alpha: 0.04),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            const Text(
-              'Aucun logement trouve',
-              style: AppTextStyles.style(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: PropertyUiConstants.textDark,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.search_off_rounded,
+                  size: isCompact ? 38 : 46,
+                  color: AppColors.grey.shade400,
+                ),
+                SizedBox(height: isCompact ? 10 : 14),
+                const Text(
+                  'Aucun logement trouve',
+                  style: AppTextStyles.style(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: PropertyUiConstants.textDark,
+                  ),
+                ),
+                SizedBox(height: isCompact ? 6 : 8),
+                const Text(
+                  'Essayez un autre mot-cle ou une autre categorie.',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.style(
+                    fontSize: 13,
+                    color: PropertyUiConstants.textGrey,
+                    height: 1.5,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Essayez un autre mot-cle ou une autre categorie.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.style(
-                fontSize: 13,
-                color: PropertyUiConstants.textGrey,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

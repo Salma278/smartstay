@@ -1,3 +1,7 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'package:flutter/material.dart';
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/usecases/approve_logement_usecase.dart';
@@ -20,6 +24,7 @@ import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
 import 'package:smartstay/admin/widgets/delete_logement_reason_dialog.dart';
 import 'package:smartstay/admin/widgets/reject_logement_dialog.dart';
 
+// Widget page: point d'entree de cet ecran admin.
 class LogementsManagementPage extends StatefulWidget {
   LogementsManagementPage({
     super.key,
@@ -99,6 +104,7 @@ class LogementsManagementPage extends StatefulWidget {
       _LogementsManagementPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _LogementsManagementPageState extends State<LogementsManagementPage> {
   final _searchCtrl = TextEditingController();
 
@@ -112,6 +118,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
   String? _errorMessage;
   int _totalLogements = 0;
 
+  // Demarre la page: charge le contexte initial (profil, droits, puis donnees).
   @override
   void initState() {
     super.initState();
@@ -119,6 +126,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     _initialize();
   }
 
+  // Verifie les droits d'acces puis lance le premier chargement des donnees.
   Future<void> _initialize() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -149,6 +157,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     return _accessProfile?.adminZone;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _canManageLogement(Map<String, dynamic> logement) {
     final profile = _accessProfile;
     if (profile == null) {
@@ -163,6 +172,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageLogement(Map<String, dynamic> logement) {
     if (_canManageLogement(logement)) {
       return true;
@@ -171,6 +181,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     return false;
   }
 
+  // Recupere les donnees depuis le backend puis met a jour l'etat de l'interface.
   Future<void> _loadLogements() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -222,6 +233,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Supprime l'element cible apres verification, puis rafraichit les donnees.
   Future<void> _deleteLogement(int logementId) async {
     Map<String, dynamic>? logement;
     for (final item in _logements) {
@@ -272,6 +284,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Valide l'element selectionne, puis actualise la liste.
   Future<void> _approveLogement(int logementId) async {
     Map<String, dynamic>? logement;
     for (final item in _logements) {
@@ -300,6 +313,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Refuse l'element selectionne avec un motif, puis actualise la liste.
   Future<void> _rejectLogement(int logementId) async {
     Map<String, dynamic>? logement;
     for (final item in _logements) {
@@ -343,6 +357,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     return _accessProfile?.adminZone;
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _canManageUpdateRequest(Map<String, dynamic> request) {
     final profile = _accessProfile;
     if (profile == null) return false;
@@ -353,12 +368,14 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageUpdateRequest(Map<String, dynamic> request) {
     if (_canManageUpdateRequest(request)) return true;
     showAdminError(context, 'Acces refuse hors de votre zone');
     return false;
   }
 
+  // Valide l'element selectionne, puis actualise la liste.
   Future<void> _approveUpdateRequest(Map<String, dynamic> request) async {
     if (!_ensureCanManageUpdateRequest(request)) return;
     final requestId = _parseId(request['id']);
@@ -381,6 +398,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Refuse l'element selectionne avec un motif, puis actualise la liste.
   Future<void> _rejectUpdateRequest(Map<String, dynamic> request) async {
     if (!_ensureCanManageUpdateRequest(request)) return;
     final requestId = _parseId(request['id']);
@@ -435,6 +453,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Valide l'element selectionne, puis actualise la liste.
   Future<void> _approveDeleteRequest(Map<String, dynamic> request) async {
     if (!_ensureCanManageUpdateRequest(request)) return;
     final requestId = _parseId(request['id']);
@@ -457,6 +476,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Refuse l'element selectionne avec un motif, puis actualise la liste.
   Future<void> _rejectDeleteRequest(Map<String, dynamic> request) async {
     if (!_ensureCanManageUpdateRequest(request)) return;
     final requestId = _parseId(request['id']);
@@ -511,6 +531,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _editLogement(Map<String, dynamic> logement) async {
     if (!_ensureCanManageLogement(logement)) return;
 
@@ -647,6 +668,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _statusLabel(String status) {
     switch (status) {
       case 'approved':
@@ -669,6 +691,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _deleteReasonLabel(String reason) {
     switch (reason) {
       case 'no_longer_renting':
@@ -689,6 +712,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
   }
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final pageSize = 25;
     final maxPage = ((_totalLogements / pageSize).ceil()).clamp(1, 999999);
@@ -1256,6 +1280,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
     );
   }
 
+  // Nettoie les controllers pour eviter les fuites memoire quand la page se ferme.
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -1263,6 +1288,7 @@ class _LogementsManagementPageState extends State<LogementsManagementPage> {
   }
 }
 
+// Widget prive de support: factorise une partie de l'interface.
 class _RequestImagePreview extends StatelessWidget {
   const _RequestImagePreview({required this.label, required this.imageUrl});
 
@@ -1270,6 +1296,7 @@ class _RequestImagePreview extends StatelessWidget {
   final String imageUrl;
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

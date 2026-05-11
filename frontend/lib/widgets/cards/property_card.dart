@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/core/constants/app_color.dart';
@@ -225,7 +228,9 @@ class PropertyCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      property.distance,
+                      property.campusDistanceKm != null
+                          ? 'À ${property.campusDistanceKm!.toStringAsFixed(1)} km de ta fac'
+                          : 'Distance non disponible (coordonnées manquantes)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const AppTextStyles.style(
@@ -284,12 +289,27 @@ class _PropertyCardImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_looksLikeRealImage(imageUrl)) {
+    final normalized = imageUrl.trim();
+    if (normalized.startsWith('data:image/')) {
+      final bytes = _decodeDataImage(normalized);
+      if (bytes != null) {
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stackTrace) =>
+              _PropertyImageFallback(title: title, primaryColor: primaryColor),
+        );
+      }
+    }
+
+    if (!_looksLikeRealImage(normalized)) {
       return _PropertyImageFallback(title: title, primaryColor: primaryColor);
     }
 
     return Image.network(
-      imageUrl,
+      normalized,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
       gaplessPlayback: true,
@@ -326,6 +346,7 @@ class _PropertyCardImage extends StatelessWidget {
     final value = url.trim().toLowerCase();
     if (value.isEmpty) return false;
     if (value.startsWith('data:image/')) return true;
+    if (value.startsWith('http://') || value.startsWith('https://')) return true;
 
     final cleanValue = value.split('?').first.split('#').first;
     return cleanValue.endsWith('.jpg') ||
@@ -333,6 +354,16 @@ class _PropertyCardImage extends StatelessWidget {
         cleanValue.endsWith('.png') ||
         cleanValue.endsWith('.webp') ||
         cleanValue.endsWith('.gif');
+  }
+
+  Uint8List? _decodeDataImage(String value) {
+    final comma = value.indexOf(',');
+    if (comma <= 0 || comma >= value.length - 1) return null;
+    try {
+      return base64Decode(value.substring(comma + 1));
+    } catch (_) {
+      return null;
+    }
   }
 }
 

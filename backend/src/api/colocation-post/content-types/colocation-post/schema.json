@@ -78,6 +78,12 @@
       "enum": ["create", "update", "delete"],
       "default": "create",
       "required": true
+    },
+    "pendingUpdateData": {
+      "type": "json"
+    },
+    "moderationReason": {
+      "type": "text"
     }
   }
 }

@@ -25,6 +25,7 @@ class _DetailsPageState extends State<DetailsPage> {
       InjectionContainer.I.auth.getSavedSessionUseCase;
   late double _displayRating;
   bool _isOwnerSession = false;
+  bool _isOwnListing = false;
 
   @override
   void initState() {
@@ -36,8 +37,16 @@ class _DetailsPageState extends State<DetailsPage> {
   Future<void> _loadSession() async {
     final session = await _getSavedSessionUseCase();
     if (!mounted) return;
+    final userId = session?.userId;
+    final ownerId = widget.property.ownerId;
     setState(() {
       _isOwnerSession = session?.isOwner == true;
+      _isOwnListing =
+          userId != null &&
+          ownerId != null &&
+          userId > 0 &&
+          ownerId > 0 &&
+          userId == ownerId;
     });
   }
 
@@ -49,176 +58,191 @@ class _DetailsPageState extends State<DetailsPage> {
     if (!allowed) return;
     if (!context.mounted) return;
 
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
     final messageController = TextEditingController();
     final createOrGetConversationUseCase =
         InjectionContainer.I.chat.createOrGetConversationUseCase;
 
     final initialMessage = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (sheetContext) {
-        return Padding(
-          padding: AppSpacingInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(sheetContext).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Center(
-                child: SizedBox(width: 56, child: Divider(thickness: 4)),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const AppSpacingInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.hexFFE9F0FF, AppColors.hexFFF8FBFF],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+        final media = MediaQuery.of(sheetContext);
+        return AnimatedPadding(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const AppSpacingInsets.fromLTRB(20, 20, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Center(
+                    child: SizedBox(width: 56, child: Divider(thickness: 4)),
                   ),
-                  borderRadius: AppRadius.circular(24),
-                  border: Border.all(color: AppColors.hexFFDDE7FF),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const AppSpacingInsets.all(18),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppColors.hexFFE9F0FF, AppColors.hexFFF8FBFF],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: AppRadius.circular(24),
+                      border: Border.all(color: AppColors.hexFFDDE7FF),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          height: 52,
-                          width: 52,
-                          decoration: BoxDecoration(
+                        Row(
+                          children: [
+                            Container(
+                              height: 52,
+                              width: 52,
+                              decoration: BoxDecoration(
+                                color: AppColors.white,
+                                borderRadius: AppRadius.circular(16),
+                              ),
+                              child: const Icon(
+                                Icons.mark_chat_unread_rounded,
+                                color: PropertyUiConstants.primaryColor,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Demande de contact',
+                                    style: AppTextStyles.style(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    widget.property.nom,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const AppTextStyles.style(
+                                      color: PropertyUiConstants.textGrey,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Le propriétaire recevra ton invitation, pourra consulter ton profil, puis accepter ou refuser avant l’ouverture du chat.',
+                          style: AppTextStyles.style(height: 1.6),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _SheetPill(label: widget.property.lieu),
+                            _SheetPill(
+                              label: '${widget.property.prix} dt / mois',
+                            ),
+                            _SheetPill(
+                              label: _displayRating > 0
+                                  ? 'Note ${_displayRating.toStringAsFixed(1)}'
+                                  : 'Nouveau logement',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: messageController,
+                    maxLines: 5,
+                    decoration: InputDecoration(
+                      hintText:
+                          'Présente-toi, explique ton besoin et propose éventuellement une visite...',
+                      filled: true,
+                      fillColor: AppColors.hexFFF9FBFF,
+                      border: OutlineInputBorder(
+                        borderRadius: AppRadius.circular(16),
+                        borderSide: const BorderSide(
+                          color: AppColors.hexFFE1E8F7,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: AppRadius.circular(16),
+                        borderSide: const BorderSide(
+                          color: AppColors.hexFFE1E8F7,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        Navigator.of(
+                          sheetContext,
+                        ).pop(messageController.text.trim());
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: PropertyUiConstants.primaryColor,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppRadius.circular(18),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.send_rounded,
                             color: AppColors.white,
-                            borderRadius: AppRadius.circular(16),
+                            size: 18,
                           ),
-                          child: const Icon(
-                            Icons.mark_chat_unread_rounded,
-                            color: PropertyUiConstants.primaryColor,
+                          SizedBox(width: 8),
+                          Text(
+                            'Envoyer la demande',
+                            style: AppTextStyles.style(
+                              color: AppColors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Demande de contact',
-                                style: AppTextStyles.style(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                widget.property.nom,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const AppTextStyles.style(
-                                  color: PropertyUiConstants.textGrey,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Le propriétaire recevra ton invitation, pourra consulter ton profil, puis accepter ou refuser avant l’ouverture du chat.',
-                      style: AppTextStyles.style(height: 1.6),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _SheetPill(label: widget.property.lieu),
-                        _SheetPill(label: '${widget.property.prix} dt / mois'),
-                        _SheetPill(
-                          label: _displayRating > 0
-                              ? 'Note ${_displayRating.toStringAsFixed(1)}'
-                              : 'Nouveau logement',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: messageController,
-                maxLines: 5,
-                decoration: InputDecoration(
-                  hintText:
-                      'Présente-toi, explique ton besoin et propose éventuellement une visite...',
-                  filled: true,
-                  fillColor: AppColors.hexFFF9FBFF,
-                  border: OutlineInputBorder(
-                    borderRadius: AppRadius.circular(16),
-                    borderSide: const BorderSide(color: AppColors.hexFFE1E8F7),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: AppRadius.circular(16),
-                    borderSide: const BorderSide(color: AppColors.hexFFE1E8F7),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                height: 54,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(
-                      sheetContext,
-                    ).pop(messageController.text.trim());
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: PropertyUiConstants.primaryColor,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadius.circular(18),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.send_rounded,
-                        color: AppColors.white,
-                        size: 18,
+                        ],
                       ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Envoyer la demande',
-                        style: AppTextStyles.style(
-                          color: AppColors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         );
       },
     );
 
+    // Let the bottom-sheet closing animation finish before disposing
+    // the controller to avoid "used after dispose" during teardown.
+    await Future<void>.delayed(const Duration(milliseconds: 280));
     messageController.dispose();
+
+    if (!mounted) return;
     if (initialMessage == null || initialMessage.trim().isEmpty) {
       return;
     }
@@ -230,15 +254,10 @@ class _DetailsPageState extends State<DetailsPage> {
       );
 
       if (!context.mounted) return;
-      if (conversation.isPending) {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Demande envoyée. Le propriétaire doit maintenant répondre.',
-            ),
-          ),
-        );
-      }
+      final navigator = Navigator.of(context);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!context.mounted) return;
       await navigator.push(
         MaterialPageRoute(
           builder: (_) => ChatConversationPage(chat: conversation),
@@ -253,7 +272,8 @@ class _DetailsPageState extends State<DetailsPage> {
         );
         return;
       }
-      messenger.showSnackBar(
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.showSnackBar(
         SnackBar(content: Text(ErrorFormatter.message(error))),
       );
     }
@@ -497,7 +517,7 @@ class _DetailsPageState extends State<DetailsPage> {
                       });
                     },
                   ),
-                  if (!_isOwnerSession) ...[
+                  if (!_isOwnListing) ...[
                     const SizedBox(height: 28),
                     _ReservationActionPanel(
                       property: property,
@@ -645,13 +665,16 @@ class _PropertyLocationMapCard extends StatelessWidget {
       return;
     }
 
-    final label = Uri.encodeComponent(property.nom);
-    final googleMapsUri = Uri.parse(
-      'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude&query_place_id=$label',
-    );
+    final googleMapsUri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': '$latitude,$longitude',
+    });
 
-    if (await canLaunchUrl(googleMapsUri)) {
-      await launchUrl(googleMapsUri, mode: LaunchMode.externalApplication);
+    final launched =
+        await _tryLaunchMapUri(googleMapsUri, LaunchMode.externalApplication) ||
+        await _tryLaunchMapUri(googleMapsUri, LaunchMode.platformDefault);
+
+    if (launched) {
       return;
     }
 
@@ -661,6 +684,14 @@ class _PropertyLocationMapCard extends StatelessWidget {
         content: Text('Impossible d’ouvrir Google Maps pour le moment.'),
       ),
     );
+  }
+
+  Future<bool> _tryLaunchMapUri(Uri uri, LaunchMode mode) async {
+    try {
+      return await launchUrl(uri, mode: mode);
+    } on Object {
+      return false;
+    }
   }
 
   @override
@@ -1315,57 +1346,73 @@ class _PropertyReviewsSectionState extends State<_PropertyReviewsSection> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Container(
-                    padding: const AppSpacingInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.hexFFFFF7E6,
-                      borderRadius: AppRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          color: AppColors.hexFFFFB800,
-                          size: 20,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isCompact = constraints.maxWidth < 380;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const AppSpacingInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          average > 0 ? average.toStringAsFixed(1) : 'Nouveau',
-                          style: const AppTextStyles.style(
-                            fontWeight: FontWeight.w800,
-                            color: PropertyUiConstants.textDark,
+                        decoration: BoxDecoration(
+                          color: AppColors.hexFFFFF7E6,
+                          borderRadius: AppRadius.circular(16),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.star_rounded,
+                              color: AppColors.hexFFFFB800,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              average > 0
+                                  ? average.toStringAsFixed(1)
+                                  : 'Nouveau',
+                              style: const AppTextStyles.style(
+                                fontWeight: FontWeight.w800,
+                                color: PropertyUiConstants.textDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        effectiveTotalReviews > 0
+                            ? '$effectiveTotalReviews avis'
+                            : 'Pas encore d’avis',
+                        style: const AppTextStyles.style(
+                          color: PropertyUiConstants.textGrey,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (_canReview)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: isCompact ? 0 : 118,
+                          ),
+                          child: OutlinedButton.icon(
+                            onPressed: () => _openReviewSheet(myReview),
+                            icon: Icon(
+                              myReview == null
+                                  ? Icons.rate_review_outlined
+                                  : Icons.edit_rounded,
+                            ),
+                            label: Text(
+                              myReview == null ? 'Noter' : 'Modifier',
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    effectiveTotalReviews > 0
-                        ? '$effectiveTotalReviews avis'
-                        : 'Pas encore d’avis',
-                    style: const AppTextStyles.style(
-                      color: PropertyUiConstants.textGrey,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (_canReview)
-                    OutlinedButton.icon(
-                      onPressed: () => _openReviewSheet(myReview),
-                      icon: Icon(
-                        myReview == null
-                            ? Icons.rate_review_outlined
-                            : Icons.edit_rounded,
-                      ),
-                      label: Text(myReview == null ? 'Noter' : 'Modifier'),
-                    ),
-                ],
+                    ],
+                  );
+                },
               ),
               if (effectiveReviews.isNotEmpty) ...[
                 const SizedBox(height: 16),
@@ -1962,10 +2009,13 @@ class _ReservationSheetState extends State<_ReservationSheet> {
     }
     if (_type == 'visit') {
       final totalMinutes = _timeToMinutes(_visitTime!);
+      final window = _visitWindowMinutes;
       if (totalMinutes == null ||
-          totalMinutes < 8 * 60 ||
-          totalMinutes > 20 * 60) {
-        _showMessage('Heure invalide: choisis une heure entre 08:00 et 20:00');
+          totalMinutes < window.$1 ||
+          totalMinutes > window.$2) {
+        _showMessage(
+          'Heure invalide: choisis une heure entre ${_minutesToTimeText(window.$1)} et ${_minutesToTimeText(window.$2)}',
+        );
         return;
       }
       final confirmed = await _confirmVisitSummary();
@@ -1988,6 +2038,23 @@ class _ReservationSheetState extends State<_ReservationSheet> {
 
     try {
       if (_type == 'visit') {
+        final selectedMinutes = _timeToMinutes(_visitTime!);
+        final preference = _deriveVisitPreference(selectedMinutes);
+        final suggestion = await _createReservationUseCase.availableVisitSlots(
+          logementId: widget.property.logementId,
+          visitDate: _visitDate!,
+          preference: preference,
+        );
+        if (suggestion.availableSlots.isEmpty) {
+          throw Exception(
+            'Aucun créneau disponible pour cette date. Choisis une autre date.',
+          );
+        }
+        if (!suggestion.availableSlots.contains(_visitTime)) {
+          final fallbackTime =
+              suggestion.recommendedSlot ?? suggestion.availableSlots.first;
+          _visitTime = fallbackTime;
+        }
         await _createReservationUseCase.visit(
           logementId: widget.property.logementId,
           visitDate: _visitDate!,
@@ -2208,15 +2275,33 @@ class _ReservationSheetState extends State<_ReservationSheet> {
     if (selected == null || selected.isEmpty) return false;
     final total = _timeToMinutes(selected);
     if (total == null) return true;
-    return total < 8 * 60 || total > 20 * 60;
+    final window = _visitWindowMinutes;
+    return total < window.$1 || total > window.$2;
   }
 
   int _defaultVisitTimeMinutes() {
     final now = DateTime.now();
     var total = (now.hour * 60) + now.minute;
-    if (total < 8 * 60) total = 8 * 60;
-    if (total > 20 * 60) total = 20 * 60;
+    final window = _visitWindowMinutes;
+    if (total < window.$1) total = window.$1;
+    if (total > window.$2) total = window.$2;
     return total;
+  }
+
+  (int, int) get _visitWindowMinutes {
+    final start = _timeToMinutes(widget.property.visitAvailabilityStartTime);
+    final end = _timeToMinutes(widget.property.visitAvailabilityEndTime);
+    final min = start ?? 8 * 60;
+    final max = end ?? 20 * 60;
+    if (max < min) return (8 * 60, 20 * 60);
+    return (min, max);
+  }
+
+  String _deriveVisitPreference(int? totalMinutes) {
+    if (totalMinutes == null) return 'matin';
+    if (totalMinutes < 12 * 60) return 'matin';
+    if (totalMinutes < 17 * 60) return 'apres-midi';
+    return 'soir';
   }
 
   Future<void> _pickPreciseVisitTime() async {
@@ -2239,11 +2324,14 @@ class _ReservationSheetState extends State<_ReservationSheet> {
     if (picked == null || !mounted) return;
 
     final totalMinutes = (picked.hour * 60) + picked.minute;
+    final window = _visitWindowMinutes;
     setState(() {
       _visitTime = _minutesToTimeText(totalMinutes);
     });
-    if (totalMinutes < 8 * 60 || totalMinutes > 20 * 60) {
-      _showMessage('Heure invalide: choisis une heure entre 08:00 et 20:00');
+    if (totalMinutes < window.$1 || totalMinutes > window.$2) {
+      _showMessage(
+        'Heure invalide: choisis une heure entre ${_minutesToTimeText(window.$1)} et ${_minutesToTimeText(window.$2)}',
+      );
     }
   }
 
@@ -2401,9 +2489,9 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Choisis une heure de visite entre 08:00 et 20:00',
-                      style: AppTextStyles.style(
+                    Text(
+                      'Choisis une heure de visite entre ${_minutesToTimeText(_visitWindowMinutes.$1)} et ${_minutesToTimeText(_visitWindowMinutes.$2)}',
+                      style: const AppTextStyles.style(
                         color: PropertyUiConstants.textGrey,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -2440,9 +2528,9 @@ class _ReservationSheetState extends State<_ReservationSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Choisis une heure précise entre 08:00 et 20:00',
-                              style: AppTextStyles.style(
+                            Text(
+                              'Choisis une heure précise entre ${_minutesToTimeText(_visitWindowMinutes.$1)} et ${_minutesToTimeText(_visitWindowMinutes.$2)}',
+                              style: const AppTextStyles.style(
                                 color: PropertyUiConstants.textGrey,
                                 fontWeight: FontWeight.w600,
                               ),

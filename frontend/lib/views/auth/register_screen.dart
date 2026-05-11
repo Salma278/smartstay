@@ -468,17 +468,25 @@ class _PrimaryButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                text,
-                style: const AppTextStyles.style(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.white,
-                  fontFamily: 'Inter',
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const AppTextStyles.style(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.white,
+                    fontFamily: 'Inter',
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
-              Icon(icon, color: AppColors.white, size: 20),
+              Flexible(
+                flex: 0,
+                child: Icon(icon, color: AppColors.white, size: 20),
+              ),
             ],
           ),
         ),

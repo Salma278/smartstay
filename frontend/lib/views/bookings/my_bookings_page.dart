@@ -3,6 +3,7 @@ import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
 import 'package:smartstay/model/reservations/domain/entities/reservation_item.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_color.dart';
 
@@ -25,6 +26,7 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
   String? _errorMessage;
   AuthSession? _session;
   List<ReservationItem> _bookings = const [];
+  int? _paymentBookingId;
 
   @override
   void initState() {
@@ -112,6 +114,88 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
     }
   }
 
+  Future<void> _payBooking(ReservationItem booking) async {
+    setState(() => _paymentBookingId = booking.id);
+    try {
+      final checkout = await _manageReservationUseCase.startPayment(booking.id);
+      final checkoutUrl = checkout.checkoutUrl;
+      if (checkoutUrl == null || checkoutUrl.trim().isEmpty) {
+        throw Exception('Lien de paiement Stripe indisponible');
+      }
+
+      final launched = await launchUrl(
+        Uri.parse(checkoutUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        throw Exception('Impossible d’ouvrir Stripe Checkout');
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paiement ouvert. Reviens ici après validation.'),
+        ),
+      );
+    } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _paymentBookingId = null);
+      }
+    }
+  }
+
+  Future<void> _syncBookingPayment(ReservationItem booking) async {
+    setState(() => _paymentBookingId = booking.id);
+    try {
+      final payment = await _manageReservationUseCase.syncPayment(booking.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            payment.isPaid
+                ? 'Paiement confirmé'
+                : 'Paiement non confirmé pour le moment',
+          ),
+        ),
+      );
+      await _loadBookings();
+    } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _paymentBookingId = null);
+      }
+    }
+  }
+
   String _statusLabel(String status) {
     switch (status) {
       case 'accepted':
@@ -133,6 +217,42 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
       default:
         return AppColors.hexFFF59E0B;
     }
+  }
+
+  String _paymentLabel(String status) {
+    switch (status) {
+      case 'paid':
+        return 'Payée';
+      case 'pending':
+        return 'Paiement en cours';
+      case 'failed':
+        return 'Paiement échoué';
+      case 'cancelled':
+        return 'Paiement annulé';
+      default:
+        return 'À payer';
+    }
+  }
+
+  Color _paymentColor(String status) {
+    switch (status) {
+      case 'paid':
+        return AppColors.hexFF16A34A;
+      case 'pending':
+        return AppColors.hexFFF59E0B;
+      case 'failed':
+      case 'cancelled':
+        return AppColors.error;
+      default:
+        return AppColors.hexFF2563EB;
+    }
+  }
+
+  String _amountLabel(ReservationItem booking) {
+    final amount = booking.paymentAmount;
+    if (amount == null) return '';
+    final currency = (booking.paymentCurrency ?? 'tnd').toUpperCase();
+    return ' · ${amount.toStringAsFixed(2)} $currency';
   }
 
   @override
@@ -196,6 +316,8 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
           final booking = _bookings[index];
           final status = _statusLabel(booking.status);
           final statusColor = _statusColor(booking.status);
+          final paymentColor = _paymentColor(booking.paymentStatus);
+          final paymentBusy = _paymentBookingId == booking.id;
           final date = booking.requestedDate;
           final dateLabel = date == null
               ? '-'
@@ -257,13 +379,65 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
                     ),
                   ],
                 ),
-                if (booking.canCancel && _session?.isOwner != true) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const AppSpacingInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: paymentColor.withValues(alpha: 0.12),
+                    borderRadius: AppRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${_paymentLabel(booking.paymentStatus)}${_amountLabel(booking)}',
+                    style: AppTextStyles.style(
+                      color: paymentColor,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if ((booking.canPay ||
+                        booking.canSyncPayment ||
+                        booking.canCancel) &&
+                    _session?.isOwner != true) ...[
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: OutlinedButton(
-                      onPressed: () => _cancelBooking(booking),
-                      child: const Text('Annuler'),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.end,
+                      children: [
+                        if (booking.canPay)
+                          FilledButton.icon(
+                            onPressed: paymentBusy
+                                ? null
+                                : () => _payBooking(booking),
+                            icon: Icon(
+                              paymentBusy
+                                  ? Icons.hourglass_top_rounded
+                                  : Icons.lock_rounded,
+                              size: 18,
+                            ),
+                            label: Text(paymentBusy ? 'Ouverture...' : 'Payer'),
+                          ),
+                        if (booking.canSyncPayment)
+                          OutlinedButton.icon(
+                            onPressed: paymentBusy
+                                ? null
+                                : () => _syncBookingPayment(booking),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Actualiser paiement'),
+                          ),
+                        if (booking.canCancel)
+                          OutlinedButton(
+                            onPressed: paymentBusy
+                                ? null
+                                : () => _cancelBooking(booking),
+                            child: const Text('Annuler'),
+                          ),
+                      ],
                     ),
                   ),
                 ],

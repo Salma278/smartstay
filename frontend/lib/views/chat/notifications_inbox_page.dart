@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 import 'package:smartstay/model/notification/domain/entities/notification_models.dart';
+import 'package:smartstay/views/payments/owner_payments_page.dart';
 
 class NotificationsInboxPage extends StatefulWidget {
   const NotificationsInboxPage({super.key});
@@ -61,10 +62,17 @@ class _NotificationsInboxPageState extends State<NotificationsInboxPage> {
           .collection('notifications')
           .where('recipientId', isEqualTo: '$userId')
           .snapshots()
-          .listen((_) {
-            if (!mounted) return;
-            _load(withLoader: false);
-          });
+          .listen(
+            (_) {
+              if (!mounted) return;
+              _load(withLoader: false);
+            },
+            onError: (Object error) {
+              // Safe fallback: disable realtime and keep current API-loaded list.
+              _realtimeNotificationSub?.cancel();
+              _realtimeNotificationSub = null;
+            },
+          );
     } catch (_) {}
   }
 
@@ -108,6 +116,8 @@ class _NotificationsInboxPageState extends State<NotificationsInboxPage> {
                 type: e.type,
                 isRead: true,
                 createdAt: e.createdAt,
+                dataRefId: e.dataRefId,
+                dataRefType: e.dataRefType,
               ),
             )
             .toList();
@@ -142,6 +152,8 @@ class _NotificationsInboxPageState extends State<NotificationsInboxPage> {
                       type: e.type,
                       isRead: true,
                       createdAt: e.createdAt,
+                      dataRefId: e.dataRefId,
+                      dataRefType: e.dataRefType,
                     )
                   : e,
             )
@@ -150,6 +162,18 @@ class _NotificationsInboxPageState extends State<NotificationsInboxPage> {
     }
 
     if (!mounted) return;
+    if (item.dataRefType == 'payment' || item.type.startsWith('PAYMENT_')) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => OwnerPaymentsPage(initialPaymentId: item.dataRefId),
+        ),
+      );
+      if (mounted) {
+        _load(withLoader: false);
+      }
+      return;
+    }
+
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(

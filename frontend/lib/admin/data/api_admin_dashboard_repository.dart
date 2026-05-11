@@ -1,3 +1,6 @@
+/*
+ * Repository API admin: centralise les appels backend du dashboard et des actions de moderation.
+ */
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -6,25 +9,27 @@ import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/entities/admin_student_publication.dart';
 import 'package:smartstay/admin/domain/repositories/admin_management_repository.dart';
 import 'package:smartstay/core/constants/app_setting.dart';
-import 'package:smartstay/model/auth/data/repositories/api_auth_repository.dart';
+import 'package:smartstay/services/auth/api_auth_repository.dart';
 
+// Classe metier/utilitaire du module admin.
 class ApiAdminDashboardRepository implements AdminManagementRepository {
   ApiAdminDashboardRepository({ApiAuthRepository? authRepository})
     : _authRepository = authRepository ?? ApiAuthRepository();
 
   final ApiAuthRepository _authRepository;
+  // Codes qui autorisent d'essayer un endpoint alternatif.
   static const Set<int> _fallbackRetryStatus = {404, 405};
+
+  // Cache court du dashboard pour limiter les appels répétitifs.
   static AdminDashboardData? _cachedDashboard;
   static DateTime? _cachedDashboardAt;
   static String? _cachedDashboardKey;
   static const Duration _dashboardCacheTtl = Duration(seconds: 45);
-
   void _invalidateDashboardCache() {
     _cachedDashboard = null;
     _cachedDashboardAt = null;
     _cachedDashboardKey = null;
   }
-
   Future<http.Response> _getWithFallback({
     required String token,
     required List<String> paths,
@@ -37,16 +42,17 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
       ).replace(queryParameters: queryParameters);
       final response = await http.get(uri, headers: _headers(token: token));
       lastResponse = response;
+      // Succès direct.
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return response;
       }
+      // Erreur non "fallback": on s'arrête ici.
       if (!_fallbackRetryStatus.contains(response.statusCode)) {
         return response;
       }
     }
     return lastResponse!;
   }
-
   Future<http.Response> _postWithFallback({
     required String token,
     required List<String> paths,
@@ -69,7 +75,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     }
     return lastResponse!;
   }
-
   Future<http.Response> _putWithFallback({
     required String token,
     required List<String> paths,
@@ -92,7 +97,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     }
     return lastResponse!;
   }
-
   Future<http.Response> _deleteWithFallback({
     required String token,
     required List<String> paths,
@@ -114,7 +118,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     }
     return lastResponse!;
   }
-
   Future<String> _getAdminToken() async {
     final savedSession = await _authRepository.getSavedSession();
     if (savedSession != null && savedSession.token.trim().isNotEmpty) {
@@ -136,7 +139,8 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     String? to,
   }) async {
     final normalizedPeriod = period.trim().isEmpty ? '7d' : period.trim();
-    final cacheKey = '$normalizedPeriod|${from ?? ''}|${to ?? ''}';
+    final refreshNonce = DateTime.now().millisecondsSinceEpoch.toString();
+    final cacheKey = '$normalizedPeriod|${from ?? ''}|${to ?? ''}|$refreshNonce';
     final now = DateTime.now();
     if (_cachedDashboard != null &&
         _cachedDashboardKey == cacheKey &&
@@ -151,6 +155,7 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
       'period': normalizedPeriod,
       if (from != null && from.trim().isNotEmpty) 'from': from.trim(),
       if (to != null && to.trim().isNotEmpty) 'to': to.trim(),
+      '_refresh': refreshNonce,
     };
 
     final dashboardResponse = await _getWithFallback(
@@ -337,6 +342,8 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
           .where((item) => item['owner'] != null)
           .map(_mapOwnerManagementItem)
           .toList(),
+      // KPI "split" rapides affichés en cartes (delta semaine/jour):
+      // users, students, propriétés, pending, approuvés, rejetés.
       kpiTrends: AdminKpiTrends(
         usersDeltaWeek: _parseInt(kpiTrends['usersDeltaWeek']),
         studentsDeltaWeek: _parseInt(kpiTrends['studentsDeltaWeek']),
@@ -345,6 +352,9 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         approvedDeltaWeek: _parseInt(kpiTrends['approvedDeltaWeek']),
         rejectedDeltaWeek: _parseInt(kpiTrends['rejectedDeltaWeek']),
       ),
+      // Dataset courbes dashboard:
+      // - fallback priorité: chart arrays -> rows journalières -> champs legacy
+      // - objectif: toujours avoir une série exploitable pour le graphe.
       evolution: AdminEvolutionData(
         usersGrowthPercent: _parseInt(
           evolutionSummary['usersGrowth'] ?? evolution['usersGrowthPercent'],
@@ -352,6 +362,8 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         usersWeekCount: newUsersCount,
         usersPreviousWeekCount: _parseInt(evolution['usersPreviousWeekCount']),
         logementsAddedWeek: newPropertiesCount,
+        // Totaux hebdo: si rows journalières existent, on agrège dynamiquement.
+        // Sinon fallback sur champs hebdo déjà fournis par backend.
         approvedWeek: hasDailyRows
             ? evolutionRows.fold<int>(
                 0,
@@ -364,6 +376,7 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
                 (sum, item) => sum + _parseInt(item['rejectedCount']),
               )
             : _parseInt(evolution['rejectedWeek']),
+        // Labels X-axis courbe.
         dayLabels: hasChartArrays
             ? chartLabels.map(_formatDayLabel).toList()
             : hasDailyRows
@@ -371,6 +384,7 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
                   .map((item) => _formatDayLabel(item['date']?.toString()))
                   .toList()
             : _parseStringList(evolution['dayLabels']),
+        // Timestamps bruts alignés avec labels (utile tooltip/tri).
         dayTimestamps: hasChartArrays
             ? chartLabels
             : hasDailyRows
@@ -378,6 +392,8 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
                   .map((item) => item['date']?.toString() ?? '')
                   .toList()
             : _parseStringList(evolution['dayTimestamps']),
+        // Séries Y-axis (courbes) par métrique.
+        // Courbe 1: nouveaux users / jour.
         usersDaily: hasChartArrays
             ? chartUsers
             : hasDailyRows
@@ -385,6 +401,7 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
                   .map((item) => _parseInt(item['usersCount']))
                   .toList()
             : _parseIntList(evolution['usersDaily']),
+        // Courbe 2: logements ajoutés / jour.
         logementsDaily: hasChartArrays
             ? chartProperties
             : hasDailyRows
@@ -392,11 +409,13 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
                   .map((item) => _parseInt(item['logementsCount']))
                   .toList()
             : _parseIntList(evolution['logementsDaily']),
+        // Courbe 3: éléments approuvés / jour.
         approvedDaily: hasDailyRows
             ? evolutionRows
                   .map((item) => _parseInt(item['approvedCount']))
                   .toList()
             : _parseIntList(evolution['approvedDaily']),
+        // Courbe 4: éléments rejetés / jour.
         rejectedDaily: hasDailyRows
             ? evolutionRows
                   .map((item) => _parseInt(item['rejectedCount']))
@@ -489,7 +508,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
       adminStatus: data['admin_status']?.toString() ?? 'active',
     );
   }
-
   Future<AdminAccessProfile> _fetchAccessProfileSafe() async {
     try {
       return await fetchAccessProfile();
@@ -591,7 +609,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     _ensureSuccess(response, body);
     _invalidateDashboardCache();
   }
-
   Future<void> _postAuthorized({
     required String path,
     required Map<String, dynamic> body,
@@ -608,7 +625,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     _ensureSuccess(response, decodedBody);
     _invalidateDashboardCache();
   }
-
   List<AdminActivityData> _buildRecentActivities(
     List<Map<String, dynamic>> activityRows,
   ) {
@@ -650,7 +666,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
 
     return items.take(5).toList();
   }
-
   String _normalizeActivityType(dynamic rawAction) {
     final action = rawAction?.toString().toUpperCase().trim() ?? '';
     switch (action) {
@@ -672,11 +687,20 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         return 'ADMIN_ACTIVATE';
       case 'ADMIN_DEACTIVATE':
         return 'ADMIN_DEACTIVATE';
+      case 'PAYMENT_PENDING':
+        return 'PAYMENT_PENDING';
+      case 'PAYMENT_SUCCEEDED':
+        return 'PAYMENT_SUCCEEDED';
+      case 'PAYMENT_REJECTED':
+        return 'PAYMENT_REJECTED';
+      case 'PAYMENT_FAILED':
+        return 'PAYMENT_FAILED';
+      case 'PAYMENT_CANCELLED':
+        return 'PAYMENT_CANCELLED';
       default:
         return action;
     }
   }
-
   String _activityLabel(dynamic rawAction) {
     switch (_normalizeActivityType(rawAction)) {
       case 'USER_CREATE':
@@ -695,11 +719,20 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         return 'Admin active';
       case 'ADMIN_DEACTIVATE':
         return 'Admin desactive';
+      case 'PAYMENT_PENDING':
+        return 'Paiement en attente';
+      case 'PAYMENT_SUCCEEDED':
+        return 'Paiement confirme';
+      case 'PAYMENT_REJECTED':
+        return 'Paiement refuse';
+      case 'PAYMENT_FAILED':
+        return 'Paiement echoue';
+      case 'PAYMENT_CANCELLED':
+        return 'Paiement annule';
       default:
         return 'Activite admin';
     }
   }
-
   String _relativeTime(String? isoDate) {
     final parsed = DateTime.tryParse(isoDate ?? '');
     if (parsed == null) return 'a l instant';
@@ -713,7 +746,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     if (diff.inDays < 7) return 'il y a ${diff.inDays} j';
     return 'il y a ${(diff.inDays / 7).floor()} sem';
   }
-
   List<AdminApprovalData> _buildApprovalNotifications(
     List<Map<String, dynamic>> pendingColocationRequests,
     List<Map<String, dynamic>> pendingOwnerPublications,
@@ -830,7 +862,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
 
     return items.take(12).toList();
   }
-
   AdminUserManagementData _mapUserManagementItem(Map<String, dynamic> user) {
     final userRole = user['user_role']?.toString().toLowerCase() ?? '';
     final adminStatus = user['admin_status']?.toString().toLowerCase();
@@ -849,7 +880,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
       lastActivityAt: user['last_admin_activity_at']?.toString(),
     );
   }
-
   AdminOwnerManagementData _mapOwnerManagementItem(
     Map<String, dynamic> publication,
   ) {
@@ -925,6 +955,7 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
       '_limit': pageSize.toString(),
       'page': page.toString(),
       'pageSize': pageSize.toString(),
+      'messagesLimit': '500',
     };
     if (role != null) {
       params['user_role'] = role;
@@ -1066,7 +1097,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     _ensureSuccess(response, body);
     _invalidateDashboardCache();
   }
-
   Future<void> verifyOwner(int userId, bool verified) async {
     final token = await _getAdminToken();
     final response = await http.put(
@@ -1089,10 +1119,11 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     int pageSize = 25,
   }) async {
     final token = await _getAdminToken();
+    final apiPage = page + 1;
     final params = <String, String>{
       '_start': (page * pageSize).toString(),
       '_limit': pageSize.toString(),
-      'page': page.toString(),
+      'page': apiPage.toString(),
       'pageSize': pageSize.toString(),
     };
     if (city != null && city.trim().isNotEmpty) {
@@ -1112,7 +1143,54 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     );
     final body = _decodeBody(response);
     _ensureSuccess(response, body);
+    final list = _asMapList(body['data']);
+    final isPendingFilter = (moderationStatus ?? '').trim().toLowerCase() == 'pending';
+    if (isPendingFilter && list.isEmpty) {
+      final dashboardResponse = await _getWithFallback(
+        token: token,
+        paths: const ['/admin/dashboard'],
+        queryParameters: const {'period': '7d'},
+      );
+      final dashboardBody = _decodeBody(dashboardResponse);
+      _ensureSuccess(dashboardResponse, dashboardBody);
+      final dashboardData =
+          dashboardBody['data'] as Map<String, dynamic>? ?? const {};
+      final pendingPublications = _asMapList(
+        dashboardData['pendingOwnerPublications'],
+      );
+      final mapped = pendingPublications
+          .map(_mapPendingPublicationToLogementItem)
+          .toList();
+      return {
+        'data': mapped,
+        'meta': {
+          'pagination': {
+            'total': mapped.length,
+            'pageSize': pageSize,
+            'start': page * pageSize,
+          },
+        },
+      };
+    }
     return body;
+  }
+
+  Map<String, dynamic> _mapPendingPublicationToLogementItem(
+    Map<String, dynamic> publication,
+  ) {
+    final owner = publication['owner'] as Map<String, dynamic>? ?? const {};
+    return {
+      'id': _parseInt(publication['id']),
+      'title': publication['title']?.toString() ?? 'Annonce',
+      'city': publication['city']?.toString() ?? 'Ville inconnue',
+      'price': _parseInt(publication['price']),
+      'details': publication['details']?.toString() ?? 'logement',
+      'moderationStatus': 'pending',
+      'owner': owner,
+      'zone': publication['zone'],
+      'wilaya': publication['wilaya'],
+      'location': publication['location'],
+    };
   }
 
   Future<Map<String, dynamic>> getLogement(int logementId) async {
@@ -1163,10 +1241,11 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     int pageSize = 25,
   }) async {
     final token = await _getAdminToken();
+    final apiPage = page + 1;
     final params = <String, String>{
       '_start': (page * pageSize).toString(),
       '_limit': pageSize.toString(),
-      'page': page.toString(),
+      'page': apiPage.toString(),
       'pageSize': pageSize.toString(),
     };
     if (status != null && status.trim().isNotEmpty) {
@@ -1194,10 +1273,11 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     int pageSize = 25,
   }) async {
     final token = await _getAdminToken();
+    final apiPage = page + 1;
     final params = <String, String>{
       '_start': (page * pageSize).toString(),
       '_limit': pageSize.toString(),
-      'page': page.toString(),
+      'page': apiPage.toString(),
       'pageSize': pageSize.toString(),
     };
     if (status != null && status.trim().isNotEmpty) {
@@ -1436,6 +1516,42 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
   }
 
   @override
+  Future<void> updateColocationPost(
+    int postId,
+    Map<String, dynamic> data,
+  ) async {
+    final token = await _getAdminToken();
+    final response = await _putWithFallback(
+      token: token,
+      paths: ['/colocation-posts/$postId/admin-update'],
+      body: data,
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    _invalidateDashboardCache();
+  }
+
+  @override
+  Future<void> deleteColocationPost(
+    int postId, {
+    required String reason,
+  }) async {
+    final trimmedReason = reason.trim();
+    if (trimmedReason.isEmpty) {
+      throw Exception('Le motif de suppression est obligatoire');
+    }
+    final token = await _getAdminToken();
+    final response = await _deleteWithFallback(
+      token: token,
+      paths: ['/colocation-posts/$postId/admin-delete'],
+      queryParameters: {'reason': trimmedReason},
+    );
+    final body = _decodeBody(response);
+    _ensureSuccess(response, body);
+    _invalidateDashboardCache();
+  }
+
+  @override
   Future<void> approveColocationRequest(int requestId) async {
     final token = await _getAdminToken();
     final response = await _putWithFallback(
@@ -1508,7 +1624,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     final body = _decodeBody(response);
     _ensureSuccess(response, body);
   }
-
   AdminPropertyData _mapLogementToProperty(Map<String, dynamic> item) {
     final logementId = _parseInt(item['id']);
     final owner = item['owner'] as Map<String, dynamic>? ?? const {};
@@ -1553,13 +1668,11 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         .whereType<Map<String, dynamic>>()
         .toList();
   }
-
   Map<String, String> _headers({required String token}) => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'Authorization': 'Bearer $token',
   };
-
   Map<String, dynamic> _decodeBody(http.Response response) {
     if (response.body.trim().isEmpty) {
       return const {};
@@ -1575,7 +1688,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     }
     return {'message': response.body.trim()};
   }
-
   void _ensureSuccess(http.Response response, Map<String, dynamic> body) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
@@ -1587,7 +1699,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         'Erreur serveur (${response.statusCode})';
     throw Exception(message);
   }
-
   String _displayUserName(Map<String, dynamic> user) {
     final username = user['username']?.toString().trim() ?? '';
     if (username.isNotEmpty) {
@@ -1603,7 +1714,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
 
     return user['email']?.toString() ?? 'Utilisateur';
   }
-
   String _nestedUserName(dynamic value) {
     final map = value as Map<String, dynamic>? ?? const {};
     final directName = _displayUserName(map);
@@ -1614,7 +1724,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     final nestedUser = map['user'] as Map<String, dynamic>? ?? const {};
     return _displayUserName(nestedUser);
   }
-
   String _roleLabel(dynamic value) {
     switch ((value ?? '').toString().toLowerCase()) {
       case 'super_admin':
@@ -1629,7 +1738,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         return 'Utilisateur';
     }
   }
-
   String _moderationLabel(String? value) {
     switch ((value ?? '').toLowerCase()) {
       case 'approved':
@@ -1642,7 +1750,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         return 'Publie';
     }
   }
-
   String _mapPropertyType(String? value) {
     switch ((value ?? '').toLowerCase()) {
       case 'studio':
@@ -1655,7 +1762,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
         return 'Logement';
     }
   }
-
   String _imageUrl(List<Map<String, dynamic>> images) {
     if (images.isEmpty) {
       return '';
@@ -1671,7 +1777,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
 
     return '${AppSetting.baseUrl}${url.startsWith('/') ? '' : '/'}$url';
   }
-
   double _averageRating(List<Map<String, dynamic>> reviews) {
     if (reviews.isEmpty) {
       return 0;
@@ -1683,7 +1788,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     );
     return total / reviews.length;
   }
-
   List<String> _facilities(Map<String, dynamic> item) {
     final facilities = <String>[];
 
@@ -1707,7 +1811,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
 
     return facilities;
   }
-
   List<String> _rules(Map<String, dynamic> item) {
     final rules = <String>[];
 
@@ -1724,7 +1827,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
 
     return rules;
   }
-
   int _parseInt(dynamic value) {
     if (value is int) {
       return value;
@@ -1734,17 +1836,14 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     }
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
-
   List<int> _parseIntList(dynamic value) {
     if (value is! List) return const [];
     return value.map(_parseInt).toList();
   }
-
   List<String> _parseStringList(dynamic value) {
     if (value is! List) return const [];
     return value.map((item) => item?.toString() ?? '').toList();
   }
-
   String _formatDayLabel(String? isoDate) {
     final parsed = DateTime.tryParse(isoDate ?? '');
     if (parsed == null) return '--/--';
@@ -1752,7 +1851,6 @@ class ApiAdminDashboardRepository implements AdminManagementRepository {
     final month = parsed.month.toString().padLeft(2, '0');
     return '$day/$month';
   }
-
   double _toDouble(dynamic value) {
     if (value is double) {
       return value;

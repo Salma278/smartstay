@@ -1,8 +1,15 @@
+/*
+ *
+ * - Hédha fichier yjamma3 settings mta3 Claude fi blassa wa7da.
+ * - Men hné nbadlou model, timeout, retries, tokens, w options el sécurité.
+ * - El faida: ma n3awdouch hardcode fi services, w nsehelou dev/staging/prod.
+ */
 "use strict";
 
 /**
  * Configuration Claude API pour SmartStay
  */
+// paramètres de fonctionnement de l’intégration Claude, pour garder le code propre, flexible et maintenable.
 
 const CLAUDE_CONFIG = {
   // Modèle et capabilities

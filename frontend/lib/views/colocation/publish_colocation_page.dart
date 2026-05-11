@@ -6,9 +6,12 @@ import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/core/utils/image_picker_service.dart';
 import 'package:smartstay/core/utils/picked_image_data.dart';
 import 'package:smartstay/model/colocation/domain/entities/colocation_image_attachment.dart';
+import 'package:smartstay/model/colocation/domain/entities/colocation_models.dart';
 
 class PublishColocationPage extends StatefulWidget {
-  const PublishColocationPage({super.key});
+  const PublishColocationPage({super.key, this.existingPost});
+
+  final ColocationPost? existingPost;
 
   @override
   State<PublishColocationPage> createState() => _PublishColocationPageState();
@@ -21,6 +24,8 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
 
   final _publishPostUseCase =
       InjectionContainer.I.colocation.publishColocationPostUseCase;
+  final _updatePostUseCase =
+      InjectionContainer.I.colocation.updateColocationPostUseCase;
 
   String? _selectedType;
   String? _selectedWilaya;
@@ -31,6 +36,8 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
   bool _isSubmitting = false;
   bool _isSubmitPressed = false;
   final List<PickedImageData> _pickedImages = [];
+
+  bool get _isEditMode => widget.existingPost != null;
 
   static const _maxDescriptionLength = 500;
   static const double _sectionSpacing = 20;
@@ -83,7 +90,48 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
   @override
   void initState() {
     super.initState();
+    _prefillExistingPost();
     _descriptionController.addListener(() => setState(() {}));
+  }
+
+  void _prefillExistingPost() {
+    final post = widget.existingPost;
+    if (post == null) return;
+    final savedWilaya = post.wilaya.trim();
+    final resolvedWilaya =
+        savedWilaya.isNotEmpty && _tunisiaCities.containsKey(savedWilaya)
+        ? savedWilaya
+        : _resolveWilayaForCity(post.city);
+    final savedCity = post.city.trim();
+    final hasDecimals = post.budget.truncateToDouble() != post.budget;
+    _selectedWilaya = resolvedWilaya;
+    _selectedCity =
+        resolvedWilaya != null &&
+            (_tunisiaCities[resolvedWilaya] ?? const []).contains(savedCity)
+        ? savedCity
+        : null;
+    _budgetController.text = post.budget.toStringAsFixed(hasDecimals ? 1 : 0);
+    _selectedType = post.logementType.trim().isNotEmpty
+        ? post.logementType.trim()
+        : null;
+    _descriptionController.text = post.description;
+    _selectedGender = post.gender.trim().isNotEmpty ? post.gender : 'mixed';
+    _selectedLifestyle = post.lifestyle.trim().isNotEmpty
+        ? post.lifestyle
+        : 'calme';
+    _smoker = post.smoker;
+  }
+
+  String? _resolveWilayaForCity(String city) {
+    final normalized = city.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final entry in _tunisiaCities.entries) {
+      final found = entry.value.any(
+        (item) => item.trim().toLowerCase() == normalized,
+      );
+      if (found) return entry.key;
+    }
+    return null;
   }
 
   @override
@@ -163,6 +211,18 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
     setState(() => _pickedImages.removeAt(index));
   }
 
+  List<ColocationImageAttachment> _pickedImageAttachments() {
+    return _pickedImages
+        .map(
+          (item) => ColocationImageAttachment(
+            bytes: item.bytes,
+            fileName: item.fileName,
+            mimeType: item.mimeType,
+          ),
+        )
+        .toList();
+  }
+
   Future<void> _submit() async {
     final allowed = await AuthFlow.ensureAuthenticated(
       context,
@@ -174,29 +234,41 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
 
     setState(() => _isSubmitting = true);
     try {
-      await _publishPostUseCase(
-        wilaya: _selectedWilaya?.trim(),
-        images: _pickedImages
-            .map(
-              (item) => ColocationImageAttachment(
-                bytes: item.bytes,
-                fileName: item.fileName,
-                mimeType: item.mimeType,
-              ),
-            )
-            .toList(),
-        city: (_selectedCity ?? '').trim(),
-        budget: _budgetController.text.trim(),
-        logementType: _selectedType!,
-        description: _descriptionController.text.trim(),
-        gender: _selectedGender,
-        smoker: _smoker,
-        lifestyle: _selectedLifestyle,
-      );
+      if (_isEditMode) {
+        await _updatePostUseCase(
+          widget.existingPost!.id,
+          wilaya: _selectedWilaya?.trim(),
+          images: _pickedImages.isEmpty ? null : _pickedImageAttachments(),
+          city: (_selectedCity ?? '').trim(),
+          budget: _budgetController.text.trim(),
+          logementType: _selectedType!,
+          description: _descriptionController.text.trim(),
+          gender: _selectedGender,
+          smoker: _smoker,
+          lifestyle: _selectedLifestyle,
+          status: widget.existingPost!.status,
+        );
+      } else {
+        await _publishPostUseCase(
+          wilaya: _selectedWilaya?.trim(),
+          images: _pickedImageAttachments(),
+          city: (_selectedCity ?? '').trim(),
+          budget: _budgetController.text.trim(),
+          logementType: _selectedType!,
+          description: _descriptionController.text.trim(),
+          gender: _selectedGender,
+          smoker: _smoker,
+          lifestyle: _selectedLifestyle,
+        );
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Annonce envoyée pour validation admin ✅'),
+        SnackBar(
+          content: Text(
+            _isEditMode
+                ? 'Modification envoyée pour validation admin'
+                : 'Annonce envoyée pour validation admin',
+          ),
         ),
       );
       Navigator.of(context).pop(true);
@@ -254,11 +326,13 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
                         color: AppColors.hexFF1F2937,
                       ),
                     ),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Publier une annonce',
+                        _isEditMode
+                            ? "Modifier l'annonce"
+                            : 'Publier une annonce',
                         textAlign: TextAlign.center,
-                        style: AppTextStyles.style(
+                        style: const AppTextStyles.style(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                           color: AppColors.hexFF1F2937,
@@ -269,11 +343,13 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Center(
+                Center(
                   child: Text(
-                    'Décris ton logement et tes préférences pour\ntrouver le/la colocataire idéal(e).',
+                    _isEditMode
+                        ? 'Les changements seront visibles après validation admin.'
+                        : 'Décris ton logement et tes préférences pour\ntrouver le/la colocataire idéal(e).',
                     textAlign: TextAlign.center,
-                    style: AppTextStyles.style(
+                    style: const AppTextStyles.style(
                       color: AppColors.textGrey,
                       fontWeight: FontWeight.w500,
                       height: 1.4,
@@ -502,7 +578,13 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
                 const SizedBox(height: _sectionSpacing),
                 Row(
                   children: [
-                    Expanded(child: _label('Photos logement (optionnel)')),
+                    Expanded(
+                      child: _label(
+                        _isEditMode
+                            ? 'Nouvelles photos (optionnel)'
+                            : 'Photos logement (optionnel)',
+                      ),
+                    ),
                     TextButton.icon(
                       onPressed: _pickImages,
                       icon: const Icon(Icons.add_a_photo_outlined, size: 18),
@@ -656,8 +738,10 @@ class _PublishColocationPageState extends State<PublishColocationPage> {
                                 ),
                           label: Text(
                             _isSubmitting
-                                ? 'Publication...'
-                                : 'Publier mon annonce',
+                                ? (_isEditMode ? 'Envoi...' : 'Publication...')
+                                : (_isEditMode
+                                      ? 'Envoyer la modification'
+                                      : 'Publier mon annonce'),
                             style: const AppTextStyles.style(
                               color: AppColors.white,
                               fontWeight: FontWeight.w800,

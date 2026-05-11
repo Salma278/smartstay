@@ -1,7 +1,14 @@
+/*
+ * TUN: Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Utilitaires UI admin: composants/helper partages pour garder une UX coherente.
 import 'package:flutter/material.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
+// Utilitaires centralises pour harmoniser les messages de feedback admin.
+// Avantage: meme style partout (couleurs, comportement, ton).
 void showAdminSuccess(BuildContext context, String message) {
+  // SnackBar vert = action reussie.
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(message),
@@ -12,6 +19,7 @@ void showAdminSuccess(BuildContext context, String message) {
 }
 
 void showAdminError(BuildContext context, String message) {
+  // SnackBar rouge = erreur metier/reseau a corriger.
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(message),
@@ -22,6 +30,7 @@ void showAdminError(BuildContext context, String message) {
 }
 
 Widget buildAdminInlineError(String message) {
+  // Erreur inline: utile dans une page de liste pour afficher un bloc persistant.
   return Container(
     width: double.infinity,
     margin: const AppSpacingInsets.all(14),

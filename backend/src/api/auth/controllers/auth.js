@@ -49,6 +49,21 @@ module.exports = {
     }
   },
 
+  async logout(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user || !user.id) {
+        return ctx.unauthorized("Utilisateur non connecté");
+      }
+
+      const result = await authService.logoutUser(user.id);
+      ctx.body = result;
+    } catch (err) {
+      strapi.log.error("Erreur logout", err);
+      ctx.badRequest(err.message || "Erreur lors de la déconnexion");
+    }
+  },
+
   async forgotPassword(ctx) {
     try {
       const data = parseRequestData(ctx);

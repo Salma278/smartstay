@@ -507,6 +507,54 @@ export interface ApiAdminLogAdminLog extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiAgentIaMessageAgentIaMessage
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'agent_ia_messages';
+  info: {
+    description: "Historique des messages entre les utilisateurs et l'assistant IA";
+    displayName: 'Agent IA Message';
+    pluralName: 'agent-ia-messages';
+    singularName: 'agent-ia-message';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    aiUsed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    clientMessageKey: Schema.Attribute.String;
+    clientTimestamp: Schema.Attribute.DateTime;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    effectiveIntent: Schema.Attribute.String;
+    firestorePath: Schema.Attribute.Text;
+    intent: Schema.Attribute.String;
+    interactionId: Schema.Attribute.String & Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::agent-ia-message.agent-ia-message'
+    > &
+      Schema.Attribute.Private;
+    metadata: Schema.Attribute.JSON;
+    publishedAt: Schema.Attribute.DateTime;
+    responseStyle: Schema.Attribute.String;
+    role: Schema.Attribute.Enumeration<['user', 'assistant']> &
+      Schema.Attribute.Required;
+    sessionId: Schema.Attribute.String & Schema.Attribute.Required;
+    syncedToFirestore: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    text: Schema.Attribute.Text & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    user: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+  };
+}
+
 export interface ApiColocationPostColocationPost
   extends Struct.CollectionTypeSchema {
   collectionName: 'colocation_posts';
@@ -544,7 +592,9 @@ export interface ApiColocationPostColocationPost
     > &
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<'create'>;
+    moderationReason: Schema.Attribute.Text;
     name: Schema.Attribute.String & Schema.Attribute.Required;
+    pendingUpdateData: Schema.Attribute.JSON;
     preferenceGender: Schema.Attribute.Enumeration<
       ['male', 'female', 'mixed']
     > &
@@ -728,7 +778,16 @@ export interface ApiEtudiantEtudiant extends Struct.CollectionTypeSchema {
     pets: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     phone: Schema.Attribute.String;
     photo: Schema.Attribute.Media<'images'>;
+    preferenceGender: Schema.Attribute.Enumeration<['male', 'female', 'mixed']>;
+    preferenceLifestyle: Schema.Attribute.Enumeration<
+      ['calme', 'sociable', 'fetard']
+    >;
+    preferenceLogementType: Schema.Attribute.Enumeration<
+      ['studio', 'appartement', 'colocation', 'chambre']
+    >;
     preferences: Schema.Attribute.Text;
+    preferenceSmoker: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
     preferredLocation: Schema.Attribute.String;
     prenom: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
@@ -748,6 +807,10 @@ export interface ApiEtudiantEtudiant extends Struct.CollectionTypeSchema {
     >;
     smoking: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     university: Schema.Attribute.String;
+    universityRelation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::university.university'
+    >;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -885,10 +948,15 @@ export interface ApiLogementLogement extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.DefaultTo<'pending'>;
     owner: Schema.Attribute.Relation<'manyToOne', 'api::owner.owner'>;
+    payments: Schema.Attribute.Relation<'oneToMany', 'api::payment.payment'>;
     petsAllowed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     preferredGender: Schema.Attribute.Enumeration<['male', 'female', 'any']> &
       Schema.Attribute.DefaultTo<'any'>;
     price: Schema.Attribute.Decimal & Schema.Attribute.Required;
+    publicationPaymentStatus: Schema.Attribute.Enumeration<
+      ['not_required', 'pending', 'paid', 'failed', 'rejected']
+    > &
+      Schema.Attribute.DefaultTo<'pending'>;
     publishedAt: Schema.Attribute.DateTime;
     reservations: Schema.Attribute.Relation<
       'oneToMany',
@@ -977,6 +1045,13 @@ export interface ApiMessageMessage extends Struct.CollectionTypeSchema {
       'api::message.message'
     > &
       Schema.Attribute.Private;
+    locationLabel: Schema.Attribute.String;
+    locationLat: Schema.Attribute.Decimal;
+    locationLng: Schema.Attribute.Decimal;
+    messageType: Schema.Attribute.Enumeration<
+      ['text', 'image', 'audio', 'file', 'location']
+    > &
+      Schema.Attribute.DefaultTo<'text'>;
     publishedAt: Schema.Attribute.DateTime;
     repliedTo: Schema.Attribute.Relation<'manyToOne', 'api::message.message'>;
     sender: Schema.Attribute.Relation<
@@ -1036,6 +1111,10 @@ export interface ApiNotificationNotification
         'LOGEMENT_APPROVED',
         'LOGEMENT_REJECTED',
         'LOGEMENT_AVAILABLE',
+        'PAYMENT_REQUIRED',
+        'PAYMENT_SUCCEEDED',
+        'PAYMENT_REJECTED',
+        'PAYMENT_FAILED',
         'NEW_AVIS',
         'SYSTEM_ALERT',
       ]
@@ -1076,6 +1155,7 @@ export interface ApiOwnerOwner extends Struct.CollectionTypeSchema {
       'images' | 'files' | 'videos' | 'audios'
     >;
     owner_zone: Schema.Attribute.Enumeration<['nord', 'centre', 'sud']>;
+    payments: Schema.Attribute.Relation<'oneToMany', 'api::payment.payment'>;
     phone: Schema.Attribute.String;
     publicationRequests: Schema.Attribute.Relation<
       'oneToMany',
@@ -1090,6 +1170,58 @@ export interface ApiOwnerOwner extends Struct.CollectionTypeSchema {
       'plugin::users-permissions.user'
     >;
     verified: Schema.Attribute.Boolean;
+  };
+}
+
+export interface ApiPaymentPayment extends Struct.CollectionTypeSchema {
+  collectionName: 'payments';
+  info: {
+    description: 'Paiements Stripe li\u00E9s aux r\u00E9servations SmartStay';
+    displayName: 'Payment';
+    pluralName: 'payments';
+    singularName: 'payment';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    amount: Schema.Attribute.Decimal & Schema.Attribute.Required;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    currency: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'tnd'>;
+    kind: Schema.Attribute.Enumeration<['listing_publication', 'reservation']> &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'listing_publication'>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::payment.payment'
+    > &
+      Schema.Attribute.Private;
+    logement: Schema.Attribute.Relation<'manyToOne', 'api::logement.logement'>;
+    metadata: Schema.Attribute.JSON;
+    owner: Schema.Attribute.Relation<'manyToOne', 'api::owner.owner'>;
+    paidAt: Schema.Attribute.DateTime;
+    provider: Schema.Attribute.String & Schema.Attribute.DefaultTo<'stripe'>;
+    publishedAt: Schema.Attribute.DateTime;
+    rejectionReason: Schema.Attribute.Text;
+    reservation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::reservation.reservation'
+    >;
+    status: Schema.Attribute.Enumeration<
+      ['pending', 'succeeded', 'failed', 'cancelled', 'refunded', 'rejected']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'pending'>;
+    stripeCheckoutSessionId: Schema.Attribute.String;
+    stripePaymentIntentId: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
   };
 }
 
@@ -1237,6 +1369,26 @@ export interface ApiReservationReservation extends Struct.CollectionTypeSchema {
     message: Schema.Attribute.Text;
     numberOfMonths: Schema.Attribute.Integer;
     ownerResponseMessage: Schema.Attribute.Text;
+    paidAt: Schema.Attribute.DateTime;
+    paymentAmount: Schema.Attribute.Decimal;
+    paymentCurrency: Schema.Attribute.String &
+      Schema.Attribute.DefaultTo<'tnd'>;
+    paymentIntentId: Schema.Attribute.String;
+    paymentProvider: Schema.Attribute.String;
+    payments: Schema.Attribute.Relation<'oneToMany', 'api::payment.payment'>;
+    paymentSessionId: Schema.Attribute.String;
+    paymentStatus: Schema.Attribute.Enumeration<
+      [
+        'not_required',
+        'unpaid',
+        'pending',
+        'paid',
+        'failed',
+        'cancelled',
+        'refunded',
+      ]
+    > &
+      Schema.Attribute.DefaultTo<'unpaid'>;
     publishedAt: Schema.Attribute.DateTime;
     requestedDate: Schema.Attribute.DateTime;
     reviews: Schema.Attribute.Relation<'oneToMany', 'api::review.review'>;
@@ -1389,6 +1541,7 @@ export interface ApiRoommateMessageRoommateMessage
     draftAndPublish: false;
   };
   attributes: {
+    attachment: Schema.Attribute.Media<'images' | 'audios'>;
     chat: Schema.Attribute.Relation<
       'manyToOne',
       'api::roommate-chat.roommate-chat'
@@ -1408,7 +1561,44 @@ export interface ApiRoommateMessageRoommateMessage
       'manyToOne',
       'plugin::users-permissions.user'
     >;
-    text: Schema.Attribute.Text & Schema.Attribute.Required;
+    text: Schema.Attribute.Text;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiUniversityUniversity extends Struct.CollectionTypeSchema {
+  collectionName: 'universities';
+  info: {
+    description: 'Universit\u00E9s et facult\u00E9s';
+    displayName: 'University';
+    pluralName: 'universities';
+    singularName: 'university';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    category: Schema.Attribute.Enumeration<
+      ['university', 'faculty', 'private_faculty']
+    > &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'university'>;
+    city: Schema.Attribute.String & Schema.Attribute.Required;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    latitude: Schema.Attribute.Decimal & Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::university.university'
+    > &
+      Schema.Attribute.Private;
+    longitude: Schema.Attribute.Decimal & Schema.Attribute.Required;
+    name: Schema.Attribute.String & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1903,7 +2093,12 @@ export interface PluginUsersPermissionsUser
     etudiant: Schema.Attribute.Relation<'oneToOne', 'api::etudiant.etudiant'>;
     favorites: Schema.Attribute.Relation<'oneToMany', 'api::favorite.favorite'>;
     fcmTokens: Schema.Attribute.JSON;
+    is_online: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     last_admin_activity_at: Schema.Attribute.DateTime;
+    last_heartbeat_at: Schema.Attribute.DateTime;
+    last_login_at: Schema.Attribute.DateTime;
+    last_logout_at: Schema.Attribute.DateTime;
+    last_seen_at: Schema.Attribute.DateTime;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -1962,6 +2157,7 @@ declare module '@strapi/strapi' {
       'admin::transfer-token-permission': AdminTransferTokenPermission;
       'admin::user': AdminUser;
       'api::admin-log.admin-log': ApiAdminLogAdminLog;
+      'api::agent-ia-message.agent-ia-message': ApiAgentIaMessageAgentIaMessage;
       'api::colocation-post.colocation-post': ApiColocationPostColocationPost;
       'api::colocation.colocation': ApiColocationColocation;
       'api::conversation.conversation': ApiConversationConversation;
@@ -1973,12 +2169,14 @@ declare module '@strapi/strapi' {
       'api::message.message': ApiMessageMessage;
       'api::notification.notification': ApiNotificationNotification;
       'api::owner.owner': ApiOwnerOwner;
+      'api::payment.payment': ApiPaymentPayment;
       'api::publication.publication': ApiPublicationPublication;
       'api::report.report': ApiReportReport;
       'api::reservation.reservation': ApiReservationReservation;
       'api::review.review': ApiReviewReview;
       'api::roommate-chat.roommate-chat': ApiRoommateChatRoommateChat;
       'api::roommate-message.roommate-message': ApiRoommateMessageRoommateMessage;
+      'api::university.university': ApiUniversityUniversity;
       'plugin::content-releases.release': PluginContentReleasesRelease;
       'plugin::content-releases.release-action': PluginContentReleasesReleaseAction;
       'plugin::i18n.locale': PluginI18NLocale;

@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartstay/core/auth/auth_provider.dart';
 
 import '../../core/constants/app_color.dart';
@@ -51,18 +50,24 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
 
     final authProvider = context.read<AuthProvider>();
-    final prefs = await SharedPreferences.getInstance();
-    final hasSeenOnboarding = prefs.getBool('has_seen_onboarding') ?? false;
-    await authProvider.loadSession();
+    try {
+      // Avoid being stuck on splash if session restore hangs on a slow network.
+      await authProvider
+          .loadSession()
+          .timeout(const Duration(seconds: 8));
+    } on TimeoutException {
+      debugPrint(
+        'loadSession timeout on splash; continuing with current cached state.',
+      );
+    } catch (error) {
+      debugPrint('loadSession failed on splash: $error');
+    }
     final session = authProvider.currentUser;
 
     if (!mounted) return;
 
     if (session == null) {
-      Navigator.pushReplacementNamed(
-        context,
-        hasSeenOnboarding ? '/login' : '/onboarding',
-      );
+      Navigator.pushReplacementNamed(context, '/onboarding');
       return;
     }
 

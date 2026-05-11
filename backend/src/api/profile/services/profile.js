@@ -4,7 +4,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 
-const ETUDIANT_POPULATE = ["user", "photo"];
+const ETUDIANT_POPULATE = ["user", "photo", "universityRelation"];
 const OWNER_POPULATE = ["user", "main_image"];
 const AVATAR_DEBUG_LOG = path.join(strapi.dirs.app.root, "avatar-debug.log");
 
@@ -70,6 +70,29 @@ const normalizeBoolean = (value) => {
   return null;
 };
 
+const normalizeEnum = (value, allowed = []) => {
+  const raw = normalizeString(value);
+  if (!raw) return null;
+  const normalized = raw.toLowerCase();
+  return allowed.includes(normalized) ? normalized : null;
+};
+
+const resolveUniversityId = async (rawUniversityId) => {
+  if (rawUniversityId === undefined) return undefined;
+  if (rawUniversityId === null || rawUniversityId === "") return null;
+  const universityId = Number(rawUniversityId);
+  if (Number.isNaN(universityId) || universityId <= 0) {
+    throw new Error("universityId invalide");
+  }
+  const university = await strapi.db.query("api::university.university").findOne({
+    where: { id: universityId },
+  });
+  if (!university) {
+    throw new Error("universityId introuvable");
+  }
+  return universityId;
+};
+
 const getAvatarFileFromFiles = (files) => {
   if (!files || typeof files !== "object") {
     return null;
@@ -122,6 +145,15 @@ const mergePreferences = (payload, existingPreferences = null) => {
     budgetMax: normalizeDecimal(payload.budgetMax),
     smokingPreference: normalizeBoolean(payload.smokingPreference),
     petsPreference: normalizeBoolean(payload.petsPreference),
+    lifestyle: normalizeEnum(payload.lifestyle, ["calme", "sociable", "fetard"]),
+    gender: normalizeEnum(payload.genderPreference, ["male", "female", "mixed"]),
+    logementType: normalizeEnum(payload.logementType, [
+      "studio",
+      "appartement",
+      "colocation",
+      "chambre",
+    ]),
+    smoker: normalizeBoolean(payload.smokerPreference),
   };
 
   Object.entries(fields).forEach(([key, value]) => {
@@ -134,6 +166,7 @@ const mergePreferences = (payload, existingPreferences = null) => {
 };
 
 const createPublicProfile = (profile, user, profileType) => {
+  const university = profile.universityRelation || null;
   const preferences = parsePreferencesValue(profile.preferences);
 
   return {
@@ -168,7 +201,25 @@ const createPublicProfile = (profile, user, profileType) => {
         ? profile.pets
         : null,
     preferences: preferences || null,
-    university: normalizeString(profile.university),
+    preferenceLifestyle: normalizeString(profile.preferenceLifestyle),
+    preferenceGender: normalizeString(profile.preferenceGender),
+    preferenceLogementType: normalizeString(profile.preferenceLogementType),
+    preferenceSmoker:
+      profile.preferenceSmoker === true || profile.preferenceSmoker === false
+        ? profile.preferenceSmoker
+        : null,
+    universityId: university?.id ?? null,
+    university:
+      university == null
+        ? normalizeString(profile.university)
+        : {
+            id: university.id,
+            name: university.name,
+            city: university.city,
+            latitude: university.latitude == null ? null : Number(university.latitude),
+            longitude: university.longitude == null ? null : Number(university.longitude),
+          },
+    universityName: university?.name ?? normalizeString(profile.university),
     faculty: normalizeString(profile.faculty),
     agencyName: normalizeString(profile.agencyName),
     phone: normalizeString(profile.phone),
@@ -270,6 +321,29 @@ const buildStudentPayload = (data, existingProfile = null) => {
     bio: normalizeString(data.bio) || existingProfile?.bio || null,
     university: normalizeString(data.university) || existingProfile?.university || null,
     faculty: normalizeString(data.faculty) || existingProfile?.faculty || null,
+    preferenceLifestyle:
+      normalizeEnum(data.lifestyle, ["calme", "sociable", "fetard"]) ??
+      normalizeEnum(data.preferenceLifestyle, ["calme", "sociable", "fetard"]) ??
+      existingProfile?.preferenceLifestyle ??
+      null,
+    preferenceGender:
+      normalizeEnum(data.genderPreference, ["male", "female", "mixed"]) ??
+      normalizeEnum(data.preferenceGender, ["male", "female", "mixed"]) ??
+      normalizeEnum(data.preferredGender, ["male", "female", "mixed"]) ??
+      existingProfile?.preferenceGender ??
+      null,
+    preferenceLogementType:
+      normalizeEnum(data.logementType, ["studio", "appartement", "colocation", "chambre"]) ??
+      normalizeEnum(data.preferenceLogementType, ["studio", "appartement", "colocation", "chambre"]) ??
+      normalizeEnum(data.preferredLogementType, ["studio", "appartement", "colocation", "chambre"]) ??
+      existingProfile?.preferenceLogementType ??
+      null,
+    preferenceSmoker:
+      normalizeBoolean(data.smokerPreference) ??
+      normalizeBoolean(data.preferenceSmoker) ??
+      normalizeBoolean(data.acceptsSmoker) ??
+      existingProfile?.preferenceSmoker ??
+      null,
   };
 };
 
@@ -563,9 +637,11 @@ module.exports = {
 
     if (profileType === "student") {
       const payload = buildStudentPayload(data);
+      const resolvedUniversityId = await resolveUniversityId(data?.universityId);
       const profile = await strapi.entityService.create("api::etudiant.etudiant", {
         data: {
           ...payload,
+          universityRelation: resolvedUniversityId ?? null,
           user: user.id,
         },
         populate: ETUDIANT_POPULATE,
@@ -611,8 +687,15 @@ module.exports = {
 
     if (profileType === "student") {
       const payload = buildStudentPayload(data, profile);
+      const resolvedUniversityId = await resolveUniversityId(data?.universityId);
       const updated = await strapi.entityService.update("api::etudiant.etudiant", profile.id, {
-        data: payload,
+        data: {
+          ...payload,
+          universityRelation:
+            resolvedUniversityId === undefined
+              ? profile.universityRelation?.id ?? profile.universityRelation ?? null
+              : resolvedUniversityId,
+        },
         populate: ETUDIANT_POPULATE,
       });
       return await buildProfileResponse(updated, profileType);
@@ -772,11 +855,45 @@ module.exports = {
     const updated = await strapi.entityService.update("api::etudiant.etudiant", profile.id, {
       data: {
         preferences: updatedPreferences ? JSON.stringify(updatedPreferences) : null,
+        preferenceLifestyle:
+          normalizeEnum(data.lifestyle, ["calme", "sociable", "fetard"]) ??
+          normalizeEnum(data.preferenceLifestyle, ["calme", "sociable", "fetard"]) ??
+          profile.preferenceLifestyle ??
+          null,
+        preferenceGender:
+          normalizeEnum(data.genderPreference, ["male", "female", "mixed"]) ??
+          normalizeEnum(data.preferenceGender, ["male", "female", "mixed"]) ??
+          normalizeEnum(data.preferredGender, ["male", "female", "mixed"]) ??
+          profile.preferenceGender ??
+          null,
+        preferenceLogementType:
+          normalizeEnum(data.logementType, ["studio", "appartement", "colocation", "chambre"]) ??
+          normalizeEnum(data.preferenceLogementType, ["studio", "appartement", "colocation", "chambre"]) ??
+          normalizeEnum(data.preferredLogementType, ["studio", "appartement", "colocation", "chambre"]) ??
+          profile.preferenceLogementType ??
+          null,
+        preferenceSmoker:
+          normalizeBoolean(data.smokerPreference) ??
+          normalizeBoolean(data.preferenceSmoker) ??
+          normalizeBoolean(data.acceptsSmoker) ??
+          profile.preferenceSmoker ??
+          null,
       },
       populate: ETUDIANT_POPULATE,
     });
 
-    return { preferences: parsePreferencesValue(updated.preferences) || {} };
+    return {
+      preferences: parsePreferencesValue(updated.preferences) || {},
+      structured: {
+        lifestyle: updated.preferenceLifestyle || null,
+        gender: updated.preferenceGender || null,
+        logementType: updated.preferenceLogementType || null,
+        smoker:
+          updated.preferenceSmoker === true || updated.preferenceSmoker === false
+            ? updated.preferenceSmoker
+            : null,
+      },
+    };
   },
 
   async getPublicProfile(profileId, requestedType = null) {

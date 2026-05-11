@@ -1,3 +1,9 @@
+/*
+ * TUN (Assistant IA - Claude Error Handler):
+ * - Centralise gestion erreurs API Claude (timeout, quota, auth...).
+ * - Yna9i messages d'erreur w yرجع format موحد لبقية الكود.
+ * - Yhel fallback behavior ken service externe t3atal.
+ */
 "use strict";
 
 /**

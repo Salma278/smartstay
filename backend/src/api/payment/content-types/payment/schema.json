@@ -1,0 +1,74 @@
+{
+  "kind": "collectionType",
+  "collectionName": "payments",
+  "info": {
+    "singularName": "payment",
+    "pluralName": "payments",
+    "displayName": "Payment",
+    "description": "Paiements Stripe liés aux réservations SmartStay"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "amount": {
+      "type": "decimal",
+      "required": true
+    },
+    "currency": {
+      "type": "string",
+      "default": "tnd",
+      "required": true
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": ["listing_publication", "reservation"],
+      "default": "listing_publication",
+      "required": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["pending", "succeeded", "failed", "cancelled", "refunded", "rejected"],
+      "default": "pending",
+      "required": true
+    },
+    "provider": {
+      "type": "string",
+      "default": "stripe"
+    },
+    "stripeCheckoutSessionId": {
+      "type": "string"
+    },
+    "stripePaymentIntentId": {
+      "type": "string"
+    },
+    "paidAt": {
+      "type": "datetime"
+    },
+    "rejectionReason": {
+      "type": "text"
+    },
+    "metadata": {
+      "type": "json"
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::owner.owner",
+      "inversedBy": "payments"
+    },
+    "logement": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::logement.logement",
+      "inversedBy": "payments"
+    },
+    "reservation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::reservation.reservation",
+      "inversedBy": "payments"
+    }
+  }
+}

@@ -1,3 +1,9 @@
+/*
+ * TUN (Assistant Frontend):
+ * - Mémoire conversationnelle locale: stockage contexte et historique.
+ * - Hédha commentaire mta3 compréhension rapide avant lecture détail code.
+ */
+
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';

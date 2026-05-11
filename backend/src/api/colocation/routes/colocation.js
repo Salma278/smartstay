@@ -3,6 +3,14 @@
 module.exports = {
   routes: [
     {
+      method: "GET",
+      path: "/colocation/match",
+      handler: "colocation.matchColocation",
+      config: {
+        policies: ["global::authMiddleware", "global::isStudent"],
+      },
+    },
+    {
       method: "POST",
       path: "/colocations",
       handler: "colocation.createRequest",

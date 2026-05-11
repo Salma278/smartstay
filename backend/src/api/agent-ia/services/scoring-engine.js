@@ -1,3 +1,8 @@
+/*
+ * - Service hedha y7seb score mta3 pertinence/results ranking.
+ * - Y9aren bin critères (budget, zone, préférences...) w y3ti note.
+ * - El output mte3ou y7aded chnouwa yatla3 l user louwel.
+ */
 "use strict";
 
 /**

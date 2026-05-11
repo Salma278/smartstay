@@ -7,6 +7,9 @@
     "start": "strapi start",
     "build": "strapi build",
     "test": "jest",
+    "migrate:university:up": "node scripts/migrate-university-legacy-up.js",
+    "migrate:university:down": "node scripts/migrate-university-legacy-down.js",
+    "firebase:resync:conversations": "node scripts/resync-firestore-conversations.js",
     "integration-test": "node scripts/test-backend-routes.js --all",
     "integration-jest": "npx jest --runInBand tests/integration"
   },
@@ -19,6 +22,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.28.0",
+    "@google/generative-ai": "^0.24.1",
     "@strapi/plugin-users-permissions": "^5.42.0",
     "@strapi/provider-email-sendmail": "^5.42.0",
     "@strapi/strapi": "^5.42.0",

@@ -458,6 +458,15 @@ class _ProfilePageState extends State<ProfilePage> {
                     );
                   },
                 ),
+                const SizedBox(height: 12),
+                MenuCard(
+                  icon: Icons.payments_rounded,
+                  title: 'Paiements logements',
+                  subtitle: 'Payer ou refuser les frais de publication',
+                  onTap: () {
+                    Navigator.pushNamed(context, '/owner-payments');
+                  },
+                ),
               ],
             ],
           ),

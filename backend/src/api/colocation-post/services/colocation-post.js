@@ -31,6 +31,7 @@ const CHAT_POPULATE = {
 
 const MESSAGE_POPULATE = {
   sender: { fields: ["id", "username", "email"] },
+  attachment: true,
 };
 const CONTACT_PENDING = "pending";
 const CONTACT_ACCEPTED = "accepted";
@@ -44,6 +45,16 @@ const toNumber = (value) => {
 };
 
 const normalizeText = (value) => String(value || "").trim();
+const normalizeOptionalText = (value) => {
+  const text = normalizeText(value);
+  return text ? text : null;
+};
+const inferAttachmentKind = (file = {}) => {
+  const mime = String(file?.mimetype || file?.type || "").toLowerCase();
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("image/")) return "image";
+  return "file";
+};
 
 const parseNumber = (value, fallback) => {
   const parsed = Number(value);
@@ -113,6 +124,15 @@ const sanitizePostForPublic = (post, { includeEmail = false } = {}) => {
     },
     status: post.status || "active",
     moderationAction: post.moderationAction || "create",
+    ...(includeEmail
+      ? {
+          pendingUpdateData:
+            post.pendingUpdateData && typeof post.pendingUpdateData === "object"
+              ? post.pendingUpdateData
+              : null,
+          moderationReason: post.moderationReason || null,
+        }
+      : {}),
     createdAt: post.createdAt || null,
     updatedAt: post.updatedAt || null,
     badges: {
@@ -270,16 +290,16 @@ module.exports = {
     return sanitizePostForPublic(post);
   },
 
-  async listPosts(currentUserId) {
-    await getUserById(currentUserId);
-
+  async listPosts() {
     const posts = await strapi.db.query(POST_UID).findMany({
       where: { status: "active" },
       populate: POST_POPULATE,
       orderBy: { createdAt: "desc" },
     });
 
-    return posts.map((post) => sanitizePostForPublic(post));
+    return posts
+      .filter((post) => String(post?.moderationAction || "create") !== "delete")
+      .map((post) => sanitizePostForPublic(post));
   },
 
   async listPendingPosts(adminUser, query = {}) {
@@ -375,11 +395,28 @@ module.exports = {
       };
     }
 
+    const pendingUpdateData =
+      post?.pendingUpdateData && typeof post.pendingUpdateData === "object"
+        ? post.pendingUpdateData
+        : {};
     const updated = await strapi.entityService.update(POST_UID, Number(postId), {
-      data: {
-        status: approved ? "active" : moderationAction === "delete" ? "active" : "rejected",
-        moderationAction: approved ? "create" : moderationAction === "delete" ? "update" : moderationAction,
-      },
+      data: approved
+        ? {
+            ...(moderationAction === "update" ? pendingUpdateData : {}),
+            status: "active",
+            moderationAction: "create",
+            pendingUpdateData: null,
+            moderationReason: null,
+          }
+        : {
+            status:
+              moderationAction === "update" || moderationAction === "delete"
+                ? "active"
+                : "rejected",
+            moderationAction: "create",
+            pendingUpdateData: null,
+            moderationReason: normalizedReason,
+          },
       populate: POST_POPULATE,
     });
 
@@ -460,7 +497,7 @@ module.exports = {
   },
 
   async getPost(currentUserId, postId) {
-    await ensureStudentByUserId(currentUserId);
+    await getUserById(currentUserId);
     const post = await getPostById(postId);
     return sanitizePostForPublic(post, {
       includeEmail: Number(post?.user?.id || 0) === Number(currentUserId),
@@ -497,8 +534,6 @@ module.exports = {
     if (data.imagesBase64 !== undefined) {
       updateData.images = normalizeImagesBase64Payload(data);
     }
-    updateData.status = "pending";
-    updateData.moderationAction = "update";
     if (data.preferences !== undefined && typeof data.preferences === "object") {
       if (data.preferences.gender !== undefined) {
         updateData.preferenceGender = normalizeText(data.preferences.gender) || "mixed";
@@ -512,8 +547,30 @@ module.exports = {
       }
     }
 
+    const currentStatus = String(post?.status || "").trim().toLowerCase();
+    const currentAction = String(post?.moderationAction || "create").trim().toLowerCase();
+    const isAlreadyActive = currentStatus === "active";
+    const isPendingDelete = currentAction === "delete";
+    if (isPendingDelete) {
+      throw new Error("Une demande de suppression est déjà en attente");
+    }
+
+    const moderationData = isAlreadyActive
+      ? {
+          moderationAction: "update",
+          pendingUpdateData: updateData,
+          moderationReason: null,
+        }
+      : {
+          ...updateData,
+          status: "pending",
+          moderationAction: "create",
+          pendingUpdateData: null,
+          moderationReason: null,
+        };
+
     const updated = await strapi.entityService.update(POST_UID, Number(postId), {
-      data: updateData,
+      data: moderationData,
       populate: POST_POPULATE,
     });
     await notifyColocationReviewers({ post: updated, user });
@@ -526,15 +583,140 @@ module.exports = {
       throw new Error("Seul le propriétaire peut supprimer cette publication");
     }
     const user = await getUserById(currentUserId);
+    const currentAction = String(post?.moderationAction || "create").trim().toLowerCase();
+    if (currentAction === "delete") {
+      throw new Error("Une demande de suppression est déjà en attente");
+    }
+    const isAlreadyActive = String(post?.status || "").trim().toLowerCase() === "active";
     const updated = await strapi.entityService.update(POST_UID, Number(postId), {
       data: {
-        status: "pending",
+        status: isAlreadyActive ? "active" : "pending",
         moderationAction: "delete",
+        pendingUpdateData: null,
+        moderationReason: null,
       },
       populate: POST_POPULATE,
     });
     await notifyColocationReviewers({ post: updated, user });
     return sanitizePostForPublic(updated, { includeEmail: true });
+  },
+
+  async adminUpdatePost(adminUser, postId, data = {}) {
+    const scope = getAdminScope(adminUser || {});
+    ensureAdminAccountIsActive(scope);
+
+    const post = await getPostById(postId);
+    const currentZone = getPostZone(post);
+    ensureZoneAllowed(scope, currentZone);
+
+    const updateData = {};
+    if (data.wilaya !== undefined) {
+      updateData.wilaya = normalizeText(data.wilaya);
+    }
+    if (data.city !== undefined) {
+      ensureRequired(data.city, "Ville obligatoire");
+      updateData.city = normalizeText(data.city);
+    }
+    if (data.budget !== undefined) {
+      const budget = toNumber(data.budget);
+      if (budget === null || budget <= 0) throw new Error("Budget obligatoire");
+      updateData.budget = budget;
+    }
+    if (data.logementType !== undefined) {
+      updateData.logementType = normalizeText(data.logementType) || "colocation";
+    }
+    if (data.description !== undefined) {
+      ensureRequired(data.description, "Description obligatoire");
+      updateData.description = normalizeText(data.description);
+    }
+    if (data.preferences !== undefined && typeof data.preferences === "object") {
+      if (data.preferences.gender !== undefined) {
+        updateData.preferenceGender = normalizeText(data.preferences.gender) || "mixed";
+      }
+      if (data.preferences.smoker !== undefined) {
+        updateData.preferenceSmoker = !!data.preferences.smoker;
+      }
+      if (data.preferences.lifestyle !== undefined) {
+        updateData.preferenceLifestyle =
+          normalizeText(data.preferences.lifestyle) || "calme";
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      throw new Error("Aucune donnée valide fournie pour la modification");
+    }
+
+    const targetZone = getPostZone({
+      ...post,
+      ...updateData,
+    });
+    ensureZoneAllowed(scope, targetZone);
+
+    const updated = await strapi.entityService.update(POST_UID, Number(postId), {
+      data: {
+        ...updateData,
+        moderationAction: "create",
+        pendingUpdateData: null,
+        moderationReason: null,
+      },
+      populate: POST_POPULATE,
+    });
+
+    const ownerUserId = Number(updated?.user?.id || updated?.user || 0);
+    if (ownerUserId > 0) {
+      await strapi.entityService.create(NOTIFICATION_UID, {
+        data: {
+          user: ownerUserId,
+          title: "Publication colocation modifiée",
+          message: "Votre publication colocation a été modifiée par l'administration.",
+          type: "system",
+          priority: "high",
+          dataRefId: Number(updated.id),
+          dataRefType: "colocation_post",
+          isRead: false,
+        },
+      });
+    }
+
+    return sanitizePostForPublic(updated, { includeEmail: true });
+  },
+
+  async adminDeletePost(adminUser, postId, { reason } = {}) {
+    const scope = getAdminScope(adminUser || {});
+    ensureAdminAccountIsActive(scope);
+
+    const normalizedReason = normalizeText(reason);
+    if (!normalizedReason) {
+      throw new Error("Le motif de suppression est obligatoire");
+    }
+
+    const post = await getPostById(postId);
+    const postZone = getPostZone(post);
+    ensureZoneAllowed(scope, postZone);
+
+    const ownerUserId = Number(post?.user?.id || post?.user || 0);
+    await strapi.entityService.delete(POST_UID, Number(postId));
+
+    if (ownerUserId > 0) {
+      await strapi.entityService.create(NOTIFICATION_UID, {
+        data: {
+          user: ownerUserId,
+          title: "Publication colocation supprimée",
+          message: `Votre publication colocation a été supprimée par l'administration. Motif: ${normalizedReason}`,
+          type: "system",
+          priority: "high",
+          dataRefId: Number(postId),
+          dataRefType: "colocation_post",
+          isRead: false,
+        },
+      });
+    }
+
+    return {
+      id: Number(postId),
+      deleted: true,
+      reason: normalizedReason,
+    };
   },
 
   async listMyPosts(currentUserId) {
@@ -619,6 +801,51 @@ module.exports = {
     };
   },
 
+  async contactUser(currentUserId, targetUserId) {
+    await ensureStudentByUserId(currentUserId);
+    const safeTargetUserId = Number(targetUserId);
+    if (!safeTargetUserId) throw new Error("Utilisateur cible introuvable");
+    if (safeTargetUserId === Number(currentUserId)) {
+      throw new Error("Impossible de contacter votre propre profil");
+    }
+
+    await getUserById(safeTargetUserId);
+
+    const participantKey = getParticipantKey(currentUserId, safeTargetUserId);
+    const existingChats = await strapi.db.query(CHAT_UID).findMany({
+      where: { participantKey },
+      populate: CHAT_POPULATE,
+      orderBy: { updatedAt: "desc" },
+      limit: 1,
+    });
+    const existing = Array.isArray(existingChats) ? existingChats[0] : null;
+    if (existing?.id) {
+      return {
+        chat: {
+          id: Number(existing.id),
+          postId: Number(existing?.colocationPost?.id || existing?.colocationPost || 0),
+          participantKey: existing.participantKey,
+          contactStatus: existing.contactStatus || CONTACT_PENDING,
+        },
+      };
+    }
+
+    const latestTargetPost = await strapi.db.query(POST_UID).findOne({
+      where: {
+        user: safeTargetUserId,
+        status: "active",
+      },
+      orderBy: { createdAt: "desc" },
+      populate: POST_POPULATE,
+    });
+
+    if (!latestTargetPost?.id) {
+      throw new Error("Aucune publication colocation active pour cet utilisateur");
+    }
+
+    return await this.contactPost(currentUserId, Number(latestTargetPost.id));
+  },
+
   async listMyChats(currentUserId) {
     await ensureStudentByUserId(currentUserId);
     const chats = await strapi.db.query(CHAT_UID).findMany({
@@ -675,13 +902,15 @@ module.exports = {
       senderId: Number(msg?.sender?.id || msg?.sender || 0),
       senderName: msg?.sender?.username || "Utilisateur",
       text: msg.text || "",
+      attachmentUrl: normalizeOptionalText(msg?.attachment?.url),
+      attachmentMimeType: normalizeOptionalText(msg?.attachment?.mime),
       createdAt: msg.createdAt || null,
       isRead: !!msg.isRead,
       isMine: Number(msg?.sender?.id || msg?.sender || 0) === Number(currentUserId),
     }));
   },
 
-  async sendChatMessage(currentUserId, chatId, data = {}) {
+  async sendChatMessage(currentUserId, chatId, data = {}, files = null) {
     await ensureStudentByUserId(currentUserId);
     const chat = await ensureChatMembership(chatId, currentUserId);
     if ((chat.contactStatus || CONTACT_ACCEPTED) !== CONTACT_ACCEPTED) {
@@ -693,8 +922,17 @@ module.exports = {
       throw new Error("Vous ne pouvez pas envoyer de message dans ce chat");
     }
 
-    const text = normalizeText(data.text);
-    if (!text) throw new Error("Message obligatoire");
+    const text = normalizeOptionalText(data.text);
+    const fileInput =
+      files?.attachment ||
+      files?.file ||
+      files?.["files.attachment"] ||
+      files?.["files.file"] ||
+      files?.files?.attachment ||
+      files?.files?.file ||
+      null;
+    const firstFile = Array.isArray(fileInput) ? fileInput[0] : fileInput;
+    if (!text && !firstFile) throw new Error("Message obligatoire");
 
     const message = await strapi.entityService.create(MESSAGE_UID, {
       data: {
@@ -706,9 +944,30 @@ module.exports = {
       populate: MESSAGE_POPULATE,
     });
 
+    if (firstFile) {
+      await strapi.plugin("upload").service("upload").upload({
+        data: {
+          refId: Number(message.id),
+          ref: MESSAGE_UID,
+          field: "attachment",
+        },
+        files: [firstFile],
+      });
+    }
+
+    const freshMessage = await strapi.db.query(MESSAGE_UID).findOne({
+      where: { id: Number(message.id) },
+      populate: MESSAGE_POPULATE,
+    });
+
+    const attachmentKind = firstFile ? inferAttachmentKind(firstFile) : null;
     await strapi.entityService.update(CHAT_UID, Number(chatId), {
       data: {
-        lastMessage: text,
+        lastMessage: firstFile
+          ? attachmentKind === "audio"
+            ? "Vocal"
+            : "Photo"
+          : (text || "Message"),
         lastMessageAt: new Date().toISOString(),
       },
     });
@@ -730,13 +989,15 @@ module.exports = {
     }
 
     return {
-      id: Number(message.id),
+      id: Number(freshMessage.id),
       chatId: Number(chatId),
-      senderId: Number(message?.sender?.id || currentUserId),
-      senderName: message?.sender?.username || "Utilisateur",
-      text: message.text || "",
-      createdAt: message.createdAt || null,
-      isRead: !!message.isRead,
+      senderId: Number(freshMessage?.sender?.id || currentUserId),
+      senderName: freshMessage?.sender?.username || "Utilisateur",
+      text: freshMessage.text || "",
+      attachmentUrl: normalizeOptionalText(freshMessage?.attachment?.url),
+      attachmentMimeType: normalizeOptionalText(freshMessage?.attachment?.mime),
+      createdAt: freshMessage.createdAt || null,
+      isRead: !!freshMessage.isRead,
       isMine: true,
     };
   },

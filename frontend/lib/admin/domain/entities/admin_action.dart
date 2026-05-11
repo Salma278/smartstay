@@ -1,3 +1,7 @@
+/*
+ * TUN: Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Classe metier/utilitaire du module admin.
 class AdminAction {
   const AdminAction({
     required this.adminName,

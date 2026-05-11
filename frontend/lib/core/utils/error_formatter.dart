@@ -1,3 +1,4 @@
+//formate les erreurs en extrayant et nettoyant les messages pour afficher des retours utilisateurs clairs et compréhensibles.
 class ErrorFormatter {
   ErrorFormatter._();
 
@@ -16,7 +17,7 @@ class ErrorFormatter {
     }
 
     return raw;
-  }
+  }//Cette méthode prend une erreur, convertit en string, nettoie le message en supprimant les préfixes inutiles, et essaie d’extraire un message plus clair si le format de l’erreur correspond à certains patterns (ex: erreurs de requête). Si elle ne peut pas extraire un message clair, elle retourne un message de fallback générique.
 
   static String? _extractMessage(String raw) {
     final match = RegExp(r'message:\s*([^,}]+)').firstMatch(raw);
@@ -34,5 +35,5 @@ class ErrorFormatter {
     }
 
     return message;
-  }
+  }//cette fonction utilise une expression régulière pour extraire le contenu du champ "message" dans une chaîne d’erreur brute. Elle vérifie ensuite si le message contient un texte spécifique lié à une erreur de configuration, et retourne un message plus compréhensible pour l’utilisateur. Si elle ne trouve pas de message ou si le message est vide, elle retourne null.
 }

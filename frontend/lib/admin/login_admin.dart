@@ -1,8 +1,13 @@
+/*
+ * TUN: Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran de connexion admin SmartStay: authentification et redirection vers le dashboard.
 import 'package:flutter/material.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/admin/domain/usecases/admin_login_usecase.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
+// Widget page de connexion admin: valide les identifiants puis ouvre le dashboard.
 class AdminLoginPage extends StatefulWidget {
   AdminLoginPage({super.key, AdminLoginUseCase? adminLoginUseCase})
     : _adminLoginUseCase =
@@ -14,25 +19,31 @@ class AdminLoginPage extends StatefulWidget {
   State<AdminLoginPage> createState() => _AdminLoginPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _AdminLoginPageState extends State<AdminLoginPage> {
+  // Formulaire et champs principaux.
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passCtrl = TextEditingController();
   final FocusNode _emailFocusNode = FocusNode();
   final FocusNode _passFocusNode = FocusNode();
 
+  // Etats d'interface (visibilite mdp, loading, animations du bouton).
   bool _showPassword = false;
   bool _rememberMe = true;
   bool _isLoading = false;
   bool _isCardVisible = false;
   bool _isButtonHovered = false;
   bool _isButtonPressed = false;
+  // Message utilisateur affichable sous les champs.
   String? _authError;
 
+  // Validation locale simple de l'email avant appel backend.
   bool _isValidEmail(String value) {
     return RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,}$').hasMatch(value.trim());
   }
 
+  // Traduit les erreurs techniques en messages clairs pour l'admin.
   String _mapAuthError(String raw) {
     final message = raw.toLowerCase();
     if (message.contains('email') && message.contains('invalide')) {
@@ -50,6 +61,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   }
 
   @override
+  // Lance l'animation d'apparition de la carte apres le premier rendu.
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -57,7 +69,13 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     });
   }
 
+  // Orchestre la connexion:
+  // - validation formulaire
+  // - appel use case
+  // - verification role admin
+  // - navigation vers dashboard
   Future<void> _login() async {
+    // Cache le clavier pour une UX plus propre pendant la soumission.
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
 
@@ -80,6 +98,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
         return;
       }
 
+      // Redirection securisee: supprime l'historique de navigation precedente.
       Navigator.pushNamedAndRemoveUntil(
         context,
         '/admin/dashboard',
@@ -100,6 +119,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   }
 
   @override
+  // Nettoyage des controllers/focus lors de la fermeture de la page.
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
@@ -109,6 +129,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   }
 
   @override
+  // Construit l'interface complete du login admin.
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 760;
     return Scaffold(
@@ -197,6 +218,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                             hint: 'Entrez votre adresse administrateur',
                             keyboardType: TextInputType.emailAddress,
                             validator: (value) {
+                              // Verifications de base cote client.
                               final v = (value ?? '').trim();
                               if (v.isEmpty) return 'Email obligatoire';
                               if (!_isValidEmail(v)) return 'Email invalide';
@@ -211,6 +233,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                             hint: 'Entrez votre mot de passe sécurisé',
                             obscureText: !_showPassword,
                             validator: (value) {
+                              // Longueur minimale pour eviter les fautes courantes.
                               final v = (value ?? '').trim();
                               if (v.isEmpty) return 'Mot de passe obligatoire';
                               if (v.length < 8) return 'Minimum 8 caractères';
@@ -229,6 +252,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                             ),
                           ),
                           if (_authError != null) ...[
+                            // Bandeau d'erreur visible en cas d'echec auth.
                             const SizedBox(height: 12),
                             Container(
                               width: double.infinity,
@@ -330,7 +354,9 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildBrandingHeader({required bool isMobile}) {
+    // Bloc marque/logo.
     return Row(
       children: [
         Container(
@@ -392,7 +418,9 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _buildPrimaryButton() {
+    // Bouton principal avec feedback visuel (hover/press/loading).
     final scale = _isButtonPressed ? 0.985 : 1.0;
     return MouseRegion(
       onEnter: (_) => setState(() => _isButtonHovered = true),
@@ -479,6 +507,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     );
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _inputField({
     required TextEditingController controller,
     required FocusNode focusNode,
@@ -489,6 +518,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     bool obscureText = false,
     Widget? suffix,
   }) {
+    // Champ reutilisable pour garder un style uniforme sur tous les inputs.
     return AnimatedBuilder(
       animation: focusNode,
       builder: (context, child) {

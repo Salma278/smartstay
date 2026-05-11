@@ -1,3 +1,9 @@
+/*
+ * TUN (Assistant IA - Claude Streaming):
+ * - Utils hedhouma lel streaming response token par token men Claude.
+ * - Yhandlou events, chunking, w fermeture stream correctement.
+ * - El objectif: UX realtime sans nistannaw réponse كاملة.
+ */
 "use strict";
 
 const Anthropic = require("@anthropic-ai/sdk");

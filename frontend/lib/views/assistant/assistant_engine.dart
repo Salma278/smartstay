@@ -1,3 +1,9 @@
+/*
+ * TUN (Assistant Frontend):
+ * - Moteur assistant local: logique de traitement/dispatch des requêtes.
+ * - Hédha commentaire mta3 compréhension rapide avant lecture détail code.
+ */
+
 import 'package:smartstay/views/assistant/assistant_memory_store.dart';
 import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/home/property_filter.dart';
@@ -7,11 +13,25 @@ class AssistantRecommendation {
     required this.property,
     required this.score,
     required this.reasons,
+    this.filterMatchScore = 0,
+    this.budgetMatchScore,
+    this.locationMatchScore,
+    this.globalScore,
+    this.matchedFilters = const [],
+    this.missingFilters = const [],
+    this.shortReason,
   });
 
   final Property property;
   final double score;
   final List<String> reasons;
+  final int filterMatchScore;
+  final int? budgetMatchScore;
+  final int? locationMatchScore;
+  final double? globalScore;
+  final List<String> matchedFilters;
+  final List<String> missingFilters;
+  final String? shortReason;
 }
 
 class AssistantReply {

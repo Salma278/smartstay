@@ -3,6 +3,7 @@ class ColocationPost {
     required this.id,
     required this.userId,
     required this.name,
+    required this.wilaya,
     required this.city,
     required this.budget,
     required this.logementType,
@@ -13,12 +14,14 @@ class ColocationPost {
     required this.status,
     this.moderationAction = 'create',
     this.imageCount = 0,
+    this.imageUrls = const [],
     this.createdAt,
   });
 
   final int id;
   final int userId;
   final String name;
+  final String wilaya;
   final String city;
   final double budget;
   final String logementType;
@@ -29,9 +32,14 @@ class ColocationPost {
   final String status;
   final String moderationAction;
   final int imageCount;
+  final List<String> imageUrls;
   final DateTime? createdAt;
 
   bool get isActive => status == "active";
+  bool get hasPendingModeration =>
+      status == "pending" ||
+      moderationAction == "update" ||
+      moderationAction == "delete";
 }
 
 class RoommateChatPreview {
@@ -76,6 +84,8 @@ class RoommateMessage {
     required this.senderName,
     required this.text,
     required this.isMine,
+    this.attachmentUrl,
+    this.attachmentMimeType,
     this.isRead = false,
     this.createdAt,
   });
@@ -86,6 +96,8 @@ class RoommateMessage {
   final String senderName;
   final String text;
   final bool isMine;
+  final String? attachmentUrl;
+  final String? attachmentMimeType;
   final bool isRead;
   final DateTime? createdAt;
 }

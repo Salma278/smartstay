@@ -6,6 +6,8 @@ class NotificationItem {
     required this.type,
     required this.isRead,
     required this.createdAt,
+    this.dataRefId,
+    this.dataRefType,
   });
 
   final int id;
@@ -14,6 +16,8 @@ class NotificationItem {
   final String type;
   final bool isRead;
   final DateTime? createdAt;
+  final int? dataRefId;
+  final String? dataRefType;
 
   factory NotificationItem.fromMap(Map<String, dynamic> map) {
     final idValue = map['id'];
@@ -26,6 +30,8 @@ class NotificationItem {
       type: map['type']?.toString() ?? '',
       isRead: map['isRead'] == true,
       createdAt: createdAtRaw == null ? null : DateTime.tryParse(createdAtRaw),
+      dataRefId: int.tryParse(map['dataRefId']?.toString() ?? ''),
+      dataRefType: map['dataRefType']?.toString(),
     );
   }
 }

@@ -14,6 +14,7 @@ class ChatConversationSummary {
     required this.otherUserId,
     this.avatarUrl,
     this.isOnline = false,
+    this.lastSeenAt,
     this.hasAttachment = false,
     this.contactRequestMessage,
     this.contactResponseMessage,
@@ -43,6 +44,7 @@ class ChatConversationSummary {
   final int otherUserId;
   final String? avatarUrl;
   final bool isOnline;
+  final DateTime? lastSeenAt;
   final bool hasAttachment;
   final String? contactRequestMessage;
   final String? contactResponseMessage;
@@ -60,6 +62,8 @@ class ChatConversationSummary {
   bool get isPending => contactStatus == 'pending';
   bool get isAccepted => contactStatus == 'accepted';
   bool get isRejected => contactStatus == 'rejected';
+
+  bool get isReallyOnline => isOnline;
 }
 
 class ChatMessageItem {
@@ -68,8 +72,12 @@ class ChatMessageItem {
     required this.isMine,
     required this.timeLabel,
     this.text,
+    this.messageType = 'text',
     this.attachmentName,
     this.attachmentUrl,
+    this.locationLat,
+    this.locationLng,
+    this.locationLabel,
     this.isRead = false,
   });
 
@@ -77,8 +85,12 @@ class ChatMessageItem {
   final bool isMine;
   final String timeLabel;
   final String? text;
+  final String messageType;
   final String? attachmentName;
   final String? attachmentUrl;
+  final double? locationLat;
+  final double? locationLng;
+  final String? locationLabel;
   final bool isRead;
 
   bool get hasAttachment =>

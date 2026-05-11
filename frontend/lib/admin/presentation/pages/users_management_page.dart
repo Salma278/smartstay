@@ -1,3 +1,7 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'package:flutter/material.dart';
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/usecases/block_user_usecase.dart';
@@ -11,6 +15,7 @@ import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 
+// Widget page: point d'entree de cet ecran admin.
 class UsersManagementPage extends StatefulWidget {
   UsersManagementPage({
     super.key,
@@ -54,6 +59,7 @@ class UsersManagementPage extends StatefulWidget {
   State<UsersManagementPage> createState() => _UsersManagementPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _UsersManagementPageState extends State<UsersManagementPage> {
   final _searchCtrl = TextEditingController();
   static const List<String> _defaultActionReasons = [
@@ -74,6 +80,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
   String? _errorMessage;
   int _totalUsers = 0;
 
+  // Demarre la page: charge le contexte initial (profil, droits, puis donnees).
   @override
   void initState() {
     super.initState();
@@ -82,6 +89,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     _initialize();
   }
 
+  // Verifie les droits d'acces puis lance le premier chargement des donnees.
   Future<void> _initialize() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -107,12 +115,14 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _canManageUsers() {
     final profile = _accessProfile;
     if (profile == null) return false;
     return widget._canManageUsersUseCase(profile);
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageUsers({bool showFeedback = true}) {
     final allowed = _canManageUsers();
     if (allowed) return true;
@@ -142,6 +152,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     return null;
   }
 
+  // Recupere les donnees depuis le backend puis met a jour l'etat de l'interface.
   Future<void> _loadUsers() async {
     if (!_canManageUsers()) {
       if (!mounted) return;
@@ -180,6 +191,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _showUserDetails(Map<String, dynamic> user) async {
     try {
       final result = await widget._getUserUseCase(user['id']);
@@ -279,6 +291,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   Widget _detailLine(String label, String value) {
     return Padding(
       padding: const AppSpacingInsets.only(bottom: 6),
@@ -286,6 +299,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     );
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<String?> _showReasonDialog({
     required String title,
     required String description,
@@ -395,6 +409,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     return result;
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _editUser(Map<String, dynamic> user) async {
     if (!_ensureCanManageUsers()) return;
 
@@ -466,6 +481,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _toggleBlocked(Map<String, dynamic> user) async {
     if (!_ensureCanManageUsers()) return;
 
@@ -507,6 +523,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     }
   }
 
+  // Supprime l'element cible apres verification, puis rafraichit les donnees.
   Future<void> _deleteUser(int userId) async {
     if (!_ensureCanManageUsers()) return;
 
@@ -546,6 +563,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _roleLabel(String role) {
     switch (role) {
       case 'super_admin':
@@ -560,6 +578,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
   }
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final pageSize = 25;
     final maxPage = ((_totalUsers / pageSize).ceil()).clamp(1, 999999);
@@ -1017,6 +1036,7 @@ class _UsersManagementPageState extends State<UsersManagementPage> {
     );
   }
 
+  // Nettoie les controllers pour eviter les fuites memoire quand la page se ferme.
   @override
   void dispose() {
     _searchCtrl.dispose();

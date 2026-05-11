@@ -22,8 +22,15 @@
       "target": "plugin::users-permissions.user"
     },
     "text": {
-      "type": "text",
-      "required": true
+      "type": "text"
+    },
+    "attachment": {
+      "type": "media",
+      "multiple": false,
+      "allowedTypes": [
+        "images",
+        "audios"
+      ]
     },
     "isRead": {
       "type": "boolean",

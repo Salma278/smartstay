@@ -1,3 +1,7 @@
+/*
+ * TUN: Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Classe metier/utilitaire du module admin.
 class AdminDashboardData {
   const AdminDashboardData({
     this.accessProfile = const AdminAccessProfile(),
@@ -48,6 +52,7 @@ class AdminDashboardData {
   final String smartInsight;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminKpiTrends {
   const AdminKpiTrends({
     this.usersDeltaWeek = 0,
@@ -66,6 +71,7 @@ class AdminKpiTrends {
   final int rejectedDeltaWeek;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminEvolutionData {
   const AdminEvolutionData({
     this.usersGrowthPercent = 0,
@@ -96,6 +102,7 @@ class AdminEvolutionData {
   final List<int> rejectedDaily;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminApprovalInsightData {
   const AdminApprovalInsightData({
     this.currentRatePercent = 0,
@@ -108,6 +115,7 @@ class AdminApprovalInsightData {
   final int rejectionRatePercent;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminActionRequiredData {
   const AdminActionRequiredData({
     this.pendingLogements = 0,
@@ -118,6 +126,7 @@ class AdminActionRequiredData {
   final int urgentActions;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminRejectionReasonData {
   const AdminRejectionReasonData({
     required this.reason,
@@ -130,6 +139,7 @@ class AdminRejectionReasonData {
   final int percent;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminZoneStatData {
   const AdminZoneStatData({
     required this.zone,
@@ -144,6 +154,7 @@ class AdminZoneStatData {
   final int rejectedLogements;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminSmartInsightData {
   const AdminSmartInsightData({
     required this.type,
@@ -156,6 +167,7 @@ class AdminSmartInsightData {
   final String? recommendation;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminPropertyData {
   const AdminPropertyData({
     required this.id,
@@ -222,6 +234,7 @@ class AdminPropertyData {
   final int reviewCount;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminActivityData {
   const AdminActivityData({
     required this.type,
@@ -236,6 +249,7 @@ class AdminActivityData {
   final String? createdAt;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminApprovalData {
   const AdminApprovalData({
     required this.title,
@@ -250,6 +264,7 @@ class AdminApprovalData {
   final String target;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminUserManagementData {
   const AdminUserManagementData({
     required this.userId,
@@ -270,6 +285,7 @@ class AdminUserManagementData {
   final String? lastActivityAt;
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminAccessProfile {
   const AdminAccessProfile({
     this.userId = 0,
@@ -295,6 +311,7 @@ class AdminAccessProfile {
   bool get isActive => adminStatus.toLowerCase() != 'inactive';
 }
 
+// Classe metier/utilitaire du module admin.
 class AdminOwnerManagementData {
   const AdminOwnerManagementData({
     required this.logementId,

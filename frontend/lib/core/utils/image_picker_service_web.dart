@@ -12,9 +12,7 @@ Future<PickedImageData?> pickProfileImage() async {
 
   await input.onChange.first;
   final file = input.files?.first;
-  if (file == null) {
-    return null;
-  }
+  if (file == null) return null;
 
   final reader = html.FileReader();
   final completer = Completer<PickedImageData?>();
@@ -51,6 +49,11 @@ Future<PickedImageData?> pickProfileImage() async {
   return completer.future;
 }
 
+Future<PickedImageData?> pickProfileImageFromCamera() async {
+  // Web fallback: browsers may expose camera via the same picker flow.
+  return pickProfileImage();
+}
+
 Future<List<PickedImageData>> pickMultipleImages() async {
   final input = html.FileUploadInputElement()
     ..accept = 'image/*'
@@ -59,9 +62,7 @@ Future<List<PickedImageData>> pickMultipleImages() async {
 
   await input.onChange.first;
   final files = input.files;
-  if (files == null || files.isEmpty) {
-    return const [];
-  }
+  if (files == null || files.isEmpty) return const [];
 
   final pickedImages = <PickedImageData>[];
   for (final file in files) {

@@ -1,3 +1,4 @@
+//AppColors contient les couleurs utilisées dans l’application, AppTextStyles contient les styles de texte, AppSpacing contient les espacements, AppSpacingInsets contient les EdgeInsets personnalisés, AppRadius contient les BorderRadius personnalisés, et AppShadows contient les BoxShadow personnalisés.
 import 'package:flutter/material.dart';
 
 class AppColors {

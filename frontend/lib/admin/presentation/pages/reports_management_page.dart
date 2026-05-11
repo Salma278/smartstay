@@ -1,3 +1,7 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'package:flutter/material.dart';
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/usecases/can_manage_admin_usecase.dart';
@@ -9,6 +13,7 @@ import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
+// Widget page: point d'entree de cet ecran admin.
 class ReportsManagementPage extends StatefulWidget {
   ReportsManagementPage({
     super.key,
@@ -41,6 +46,7 @@ class ReportsManagementPage extends StatefulWidget {
   State<ReportsManagementPage> createState() => _ReportsManagementPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _ReportsManagementPageState extends State<ReportsManagementPage> {
   final _searchCtrl = TextEditingController();
 
@@ -52,12 +58,14 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
   String? _errorMessage;
   int _totalReports = 0;
 
+  // Demarre la page: charge le contexte initial (profil, droits, puis donnees).
   @override
   void initState() {
     super.initState();
     _initialize();
   }
 
+  // Verifie les droits d'acces puis lance le premier chargement des donnees.
   Future<void> _initialize() async {
     if (!mounted) return;
     setState(() => _isLoading = true);
@@ -83,6 +91,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   bool _ensureCanManageReports() {
     final profile = _accessProfile;
     final allowed = profile != null && widget._canManageAdminUseCase(profile);
@@ -91,6 +100,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
     return false;
   }
 
+  // Recupere les donnees depuis le backend puis met a jour l'etat de l'interface.
   Future<void> _loadReports() async {
     final profile = _accessProfile;
     if (profile != null && !widget._canManageAdminUseCase(profile)) {
@@ -127,6 +137,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _resolveReport(int reportId) async {
     if (!_ensureCanManageReports()) return;
 
@@ -145,6 +156,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
     }
   }
 
+  // Execute l'action metier puis adapte l'UI selon succes/erreur.
   Future<void> _closeReport(int reportId) async {
     if (!_ensureCanManageReports()) return;
 
@@ -176,6 +188,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
     }
   }
 
+  // Execute cette etape metier puis retourne le resultat attendu.
   String _statusLabel(String status) {
     switch (status) {
       case 'resolved':
@@ -190,6 +203,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
   }
 
   @override
+  // Affiche l'etat courant de la page: chargement, erreur, vide ou contenu.
   Widget build(BuildContext context) {
     final pageSize = 25;
     final maxPage = ((_totalReports / pageSize).ceil()).clamp(1, 999999);
@@ -486,6 +500,7 @@ class _ReportsManagementPageState extends State<ReportsManagementPage> {
     );
   }
 
+  // Nettoie les controllers pour eviter les fuites memoire quand la page se ferme.
   @override
   void dispose() {
     _searchCtrl.dispose();

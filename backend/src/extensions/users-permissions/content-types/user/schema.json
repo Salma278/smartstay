@@ -145,6 +145,22 @@
     },
     "fcmTokens": {
       "type": "json"
+    },
+    "is_online": {
+      "type": "boolean",
+      "default": false
+    },
+    "last_heartbeat_at": {
+      "type": "datetime"
+    },
+    "last_seen_at": {
+      "type": "datetime"
+    },
+    "last_login_at": {
+      "type": "datetime"
+    },
+    "last_logout_at": {
+      "type": "datetime"
     }
   }
 }

@@ -1,4 +1,5 @@
 import 'package:smartstay/model/reservations/domain/repositories/reservation_repository.dart';
+import 'package:smartstay/model/reservations/domain/entities/payment_checkout_session.dart';
 
 class ManageReservationUseCase {
   const ManageReservationUseCase(this._repository);
@@ -29,6 +30,21 @@ class ManageReservationUseCase {
 
   Future<void> ownerCancel(int reservationId, {String? reason}) {
     return _repository.ownerCancelReservation(reservationId, reason: reason);
+  }
+
+  Future<PaymentCheckoutSession> startPayment(int reservationId) {
+    return _repository.createPaymentCheckoutSession(reservationId);
+  }
+
+  Future<PaymentCheckoutSession> syncPayment(
+    int reservationId, {
+    String? sessionId,
+  }) {
+    return _repository.syncPayment(reservationId, sessionId: sessionId);
+  }
+
+  Future<PaymentCheckoutSession> paymentStatus(int reservationId) {
+    return _repository.fetchPaymentStatus(reservationId);
   }
 
   Future<void> proposeVisitTime(

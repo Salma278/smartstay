@@ -5,7 +5,46 @@ const {
   validatePasswordOrThrow,
 } = require("../../../utils/password-policy");
 
-const ETUDIANT_POPULATE = ["user", "photo"];
+const ETUDIANT_POPULATE = ["user", "photo", "universityRelation"];
+const UNIVERSITY_ENTITY = "api::university.university";
+
+const resolveUniversityId = async (rawUniversityId) => {
+  if (rawUniversityId === undefined) return undefined;
+  if (rawUniversityId === null || rawUniversityId === "") return null;
+  const universityId = Number(rawUniversityId);
+  if (Number.isNaN(universityId) || universityId <= 0) {
+    throw new Error("universityId invalide");
+  }
+  const university = await strapi.db.query(UNIVERSITY_ENTITY).findOne({
+    where: { id: universityId },
+  });
+  if (!university) {
+    throw new Error("universityId introuvable");
+  }
+  return universityId;
+};
+
+const enrichUniversityFields = (entity) => {
+  if (!entity) return entity;
+  const university = entity.universityRelation || null;
+  return {
+    ...entity,
+    universityId: university?.id ?? null,
+    university:
+      university == null
+        ? null
+        : {
+            id: university.id,
+            name: university.name,
+            city: university.city,
+            latitude: university.latitude == null ? null : Number(university.latitude),
+            longitude:
+              university.longitude == null ? null : Number(university.longitude),
+          },
+    // Backward compatibility for older clients still reading `university`.
+    universityName: university?.name ?? entity.university ?? null,
+  };
+};
 
 const getPhotoInputFromFiles = (files) => {
   if (!files) return null;
@@ -142,6 +181,7 @@ module.exports = {
       bio,
       university,
       faculty,
+      universityId,
     } = data || {};
 
     if (!email || !password) {
@@ -150,6 +190,7 @@ module.exports = {
 
     const normalizedEmail = email.toLowerCase().trim();
     const normalizedPassword = validatePasswordOrThrow(password);
+    const resolvedUniversityId = await resolveUniversityId(universityId);
 
     const existingUserByEmail = await strapi.db
       .query("plugin::users-permissions.user")
@@ -209,6 +250,14 @@ module.exports = {
             bio: bio || null,
             university: university || null,
             faculty: faculty || null,
+            universityRelation: resolvedUniversityId ?? null,
+            preferenceLifestyle: data?.preferenceLifestyle || null,
+            preferenceGender: data?.preferenceGender || null,
+            preferenceLogementType: data?.preferenceLogementType || null,
+            preferenceSmoker:
+              data?.preferenceSmoker === true || data?.preferenceSmoker === false
+                ? data.preferenceSmoker
+                : false,
             user: newUser.id,
           },
           populate: ETUDIANT_POPULATE,
@@ -244,7 +293,7 @@ module.exports = {
           email: newUser.email,
           user_role: newUser.user_role,
         },
-        etudiant,
+        etudiant: enrichUniversityFields(etudiant),
       };
     } catch (err) {
       strapi.log.error("Erreur création profil étudiant", err);
@@ -308,6 +357,21 @@ module.exports = {
       throw new Error("Profil étudiant introuvable");
     }
 
+    const now = new Date();
+    await strapi.db.query("plugin::users-permissions.user").update({
+      where: { id: Number(user.id) },
+      data: {
+        is_online: true,
+        last_login_at: now,
+        last_heartbeat_at: now,
+      },
+    });
+    try {
+      await strapi.service("api::presence.presence").heartbeat(user.id);
+    } catch (error) {
+      strapi.log.warn("Synchronisation présence étudiant ignorée", error);
+    }
+
     const jwt = strapi.plugins["users-permissions"].services.jwt.issue({
       id: user.id,
     });
@@ -354,10 +418,10 @@ module.exports = {
         }
       );
 
-      return newEtudiant;
+      return enrichUniversityFields(newEtudiant);
     }
 
-    return etudiant;
+    return enrichUniversityFields(etudiant);
   },
 
   async updateByUser(userId, data) {
@@ -370,6 +434,7 @@ module.exports = {
       throw new Error("Profil étudiant introuvable");
     }
 
+    const resolvedUniversityId = await resolveUniversityId(data?.universityId);
     const allowedData = {
       nom: data?.nom ?? etudiant.nom,
       prenom: data?.prenom ?? etudiant.prenom,
@@ -388,9 +453,19 @@ module.exports = {
       bio: data?.bio ?? etudiant.bio,
       university: data?.university ?? etudiant.university,
       faculty: data?.faculty ?? etudiant.faculty,
+      universityRelation:
+        resolvedUniversityId === undefined
+          ? etudiant.universityRelation?.id ?? etudiant.universityRelation
+          : resolvedUniversityId,
+      preferenceLifestyle:
+        data?.preferenceLifestyle ?? etudiant.preferenceLifestyle,
+      preferenceGender: data?.preferenceGender ?? etudiant.preferenceGender,
+      preferenceLogementType:
+        data?.preferenceLogementType ?? etudiant.preferenceLogementType,
+      preferenceSmoker: data?.preferenceSmoker ?? etudiant.preferenceSmoker,
     };
 
-    return await strapi.entityService.update(
+    const updated = await strapi.entityService.update(
       "api::etudiant.etudiant",
       etudiant.id,
       {
@@ -398,6 +473,7 @@ module.exports = {
         populate: ETUDIANT_POPULATE,
       }
     );
+    return enrichUniversityFields(updated);
   },
 
   async updateMyPhoto(userId, files = null) {
@@ -464,9 +540,10 @@ module.exports = {
   },
 
   async findAllEtudiants() {
-    return await strapi.db.query("api::etudiant.etudiant").findMany({
+    const list = await strapi.db.query("api::etudiant.etudiant").findMany({
       populate: ETUDIANT_POPULATE,
     });
+    return list.map(enrichUniversityFields);
   },
 
   async findOneEtudiant(id) {
@@ -479,7 +556,7 @@ module.exports = {
       throw new Error("Étudiant introuvable");
     }
 
-    return etudiant;
+    return enrichUniversityFields(etudiant);
   },
 
   async createEtudiant(data) {
@@ -487,6 +564,7 @@ module.exports = {
       return await this.registerEtudiant(data);
     }
 
+    const resolvedUniversityId = await resolveUniversityId(data?.universityId);
     const payload = {
       nom: data?.nom || null,
       prenom: data?.prenom || null,
@@ -504,13 +582,22 @@ module.exports = {
       bio: data?.bio || null,
       university: data?.university || null,
       faculty: data?.faculty || null,
+      universityRelation: resolvedUniversityId ?? null,
+      preferenceLifestyle: data?.preferenceLifestyle || null,
+      preferenceGender: data?.preferenceGender || null,
+      preferenceLogementType: data?.preferenceLogementType || null,
+      preferenceSmoker:
+        data?.preferenceSmoker === true || data?.preferenceSmoker === false
+          ? data.preferenceSmoker
+          : false,
       user: data?.user ?? null,
     };
 
-    return await strapi.entityService.create("api::etudiant.etudiant", {
+    const created = await strapi.entityService.create("api::etudiant.etudiant", {
       data: payload,
       populate: ETUDIANT_POPULATE,
     });
+    return enrichUniversityFields(created);
   },
 
   async updateEtudiant(id, data) {
@@ -525,6 +612,7 @@ module.exports = {
       throw new Error("Étudiant introuvable");
     }
 
+    const resolvedUniversityId = await resolveUniversityId(data?.universityId);
     const allowedData = {
       nom: data?.nom ?? etudiant.nom,
       prenom: data?.prenom ?? etudiant.prenom,
@@ -543,10 +631,20 @@ module.exports = {
       bio: data?.bio ?? etudiant.bio,
       university: data?.university ?? etudiant.university,
       faculty: data?.faculty ?? etudiant.faculty,
+      universityRelation:
+        resolvedUniversityId === undefined
+          ? etudiant.universityRelation?.id ?? etudiant.universityRelation
+          : resolvedUniversityId,
+      preferenceLifestyle:
+        data?.preferenceLifestyle ?? etudiant.preferenceLifestyle,
+      preferenceGender: data?.preferenceGender ?? etudiant.preferenceGender,
+      preferenceLogementType:
+        data?.preferenceLogementType ?? etudiant.preferenceLogementType,
+      preferenceSmoker: data?.preferenceSmoker ?? etudiant.preferenceSmoker,
       user: data?.user ?? etudiant.user?.id ?? etudiant.user,
     };
 
-    return await strapi.entityService.update(
+    const updated = await strapi.entityService.update(
       "api::etudiant.etudiant",
       etudiantId,
       {
@@ -554,6 +652,7 @@ module.exports = {
         populate: ETUDIANT_POPULATE,
       }
     );
+    return enrichUniversityFields(updated);
   },
 
   async deleteEtudiant(id) {

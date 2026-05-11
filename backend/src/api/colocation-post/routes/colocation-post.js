@@ -12,7 +12,7 @@ module.exports = {
       method: "GET",
       path: "/colocation-posts",
       handler: "colocation-post.find",
-      config: { auth: false, policies: ["global::authMiddleware"] },
+      config: { auth: false },
     },
     {
       method: "GET",
@@ -42,7 +42,7 @@ module.exports = {
       method: "GET",
       path: "/colocation-posts/:id",
       handler: "colocation-post.findOne",
-      config: { auth: false, policies: ["global::authMiddleware", "global::isStudent"] },
+      config: { auth: false, policies: ["global::authMiddleware"] },
     },
     {
       method: "PUT",
@@ -57,9 +57,27 @@ module.exports = {
       config: { auth: false, policies: ["global::authMiddleware", "global::isStudent"] },
     },
     {
+      method: "PUT",
+      path: "/colocation-posts/:id/admin-update",
+      handler: "colocation-post.adminUpdate",
+      config: { auth: false, policies: ["global::authMiddleware", "global::isAdmin"] },
+    },
+    {
+      method: "DELETE",
+      path: "/colocation-posts/:id/admin-delete",
+      handler: "colocation-post.adminDelete",
+      config: { auth: false, policies: ["global::authMiddleware", "global::isAdmin"] },
+    },
+    {
       method: "POST",
       path: "/colocation-posts/:id/contact",
       handler: "colocation-post.contact",
+      config: { auth: false, policies: ["global::authMiddleware", "global::isStudent"] },
+    },
+    {
+      method: "POST",
+      path: "/roommate-chats/contact-user/:userId",
+      handler: "colocation-post.contactByUser",
       config: { auth: false, policies: ["global::authMiddleware", "global::isStudent"] },
     },
     {

@@ -34,7 +34,11 @@ const findLogementById = async (logementId) => {
   }
 
   const logement = await strapi.db.query("api::logement.logement").findOne({
-    where: { id: Number(logementId) },
+    where: {
+      id: Number(logementId),
+      moderationStatus: "approved",
+      publicationPaymentStatus: "paid",
+    },
     populate: ["images", "owner"],
   });
 

@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:smartstay/model/chat/data/repositories/api_chat_repository.dart';
+import 'package:smartstay/services/chat/api_chat_repository.dart';
 import 'package:smartstay/model/chat/domain/entities/chat_models.dart';
 
 class FetchConversationsUseCase {

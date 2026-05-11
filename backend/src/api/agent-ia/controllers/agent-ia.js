@@ -1,7 +1,18 @@
+/*
+ * - Controller howa wejhet HTTP: yqra request, yvalidate input, w yerja3 response.
+ * - Ma fihch business logic kbira: ydelegate kol chay lel service.
+ * - Zeda ymassek erreurs bach response tb9a stable lel frontend.
+ */
 "use strict";
 
 const agentIAService = require("../services/agent-ia");
 
+
+// parseRequestData t7اول تقرى body b façon flexible:
+// - ken frontend ba3th `data` string => nparseiw JSON
+// - ken `data` objet => nرجعوه kif ma houa
+// - sinon nرجعو body direct
+// Hakka controller ynajjem ykhdem m3a formats request مختلفين.
 const parseRequestData = (ctx) => {
   try {
     const body = ctx.request.body || {};
@@ -23,6 +34,33 @@ const parseRequestData = (ctx) => {
 };
 
 module.exports = {
+  async logMessages(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      strapi.log.info(
+        `[AGENT_IA_HISTORY] logMessages request user=${user.id} count=${
+          Array.isArray(data.messages) ? data.messages.length : data.message ? 1 : 0
+        }`
+      );
+      const result = await agentIAService.logMessages(user, data);
+
+      ctx.body = {
+        message: result.message || "Historique agent IA sauvegardé",
+        data: result.data,
+      };
+    } catch (err) {
+      strapi.log.error("Erreur agent-ia logMessages", err);
+      return ctx.badRequest(err.message || "Erreur sauvegarde historique IA");
+    }
+  },
+
+  // Endpoint chat général:
+  // - y7ot check auth
+  // - yb3ath data lel service
+  // - ynormalize réponse (reply direct wela {message,data})
   async chat(ctx) {
     try {
       const user = ctx.state.user;
@@ -30,6 +68,10 @@ module.exports = {
 
       const data = parseRequestData(ctx);
       const result = await agentIAService.chat(user, data);
+      if (result && Object.prototype.hasOwnProperty.call(result, "reply")) {
+        ctx.body = result;
+        return;
+      }
 
       ctx.body = {
         message: result.message || "Réponse de l'agent IA",
@@ -41,6 +83,7 @@ module.exports = {
     }
   },
 
+  // Recommandations personnalisées men service assistant.
   async recommendations(ctx) {
     try {
       const user = ctx.state.user;
@@ -58,6 +101,7 @@ module.exports = {
     }
   },
 
+  // Matching logique entre profil user w offres disponibles.
   async matching(ctx) {
     try {
       const user = ctx.state.user;
@@ -75,6 +119,7 @@ module.exports = {
     }
   },
 
+  // Génération message auto (ex: contact owner / réponse courte).
   async generateMessage(ctx) {
     try {
       const user = ctx.state.user;
@@ -93,6 +138,7 @@ module.exports = {
     }
   },
 
+  // Analyse sentiment/insights men avis.
   async analyzeReviews(ctx) {
     try {
       const user = ctx.state.user;
@@ -111,6 +157,7 @@ module.exports = {
     }
   },
 
+  // Suggestion scénario réservation selon contexte user.
   async suggestReservation(ctx) {
     try {
       const user = ctx.state.user;
@@ -129,6 +176,7 @@ module.exports = {
     }
   },
 
+  // Explication "3leh hedha match m3ak".
   async explainMatch(ctx) {
     try {
       const user = ctx.state.user;
@@ -147,11 +195,10 @@ module.exports = {
     }
   },
 
-  /**
-   * NEW: Intelligent Search
-   * POST /agent-ia/search
-   * Parses natural language, filters DB, scores, and explains results
-   */
+  // Recherche intelligente:
+  // - ta5ou phrase naturelle
+  // - parser + query + scoring fel service
+  // - ترجع résultat جاهز للعرض.
   async search(ctx) {
     try {
       const user = ctx.state.user;
@@ -164,7 +211,8 @@ module.exports = {
         return ctx.badRequest("Message de recherche requis (type: string)");
       }
 
-      const searchType = type || "logement"; // "logement" or "colocation"
+      // type par défaut: logement (ynajjem zeda يكون colocation)
+      const searchType = type || "logement";
       const result = await agentIAService.search(user.id, message, searchType);
 
       ctx.body = result;
@@ -174,11 +222,9 @@ module.exports = {
     }
   },
 
-  /**
-   * NEW: Refine Search
-   * POST /agent-ia/refine-search
-   * Relaxes criteria to find more options
-   */
+  // Raffinage recherche:
+  // ken critères 9as7in barcha, service yرخي بعض الشروط
+  // bach يطلع options أكثر.
   async refineSearch(ctx) {
     try {
       const user = ctx.state.user;
@@ -201,6 +247,23 @@ module.exports = {
     } catch (err) {
       strapi.log.error("Erreur agent-ia refineSearch", err);
       return ctx.badRequest(err.message || "Erreur lors du raffinage de recherche");
+    }
+  },
+
+  // Directory profils (listing/lookup) pour dashboard ou exploration.
+  async profileDirectory(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const result = await agentIAService.profileDirectory(ctx.query || {});
+      ctx.body = {
+        message: result.message || "Directory profils récupéré",
+        data: result.data || {},
+      };
+    } catch (err) {
+      strapi.log.error("Erreur agent-ia profileDirectory", err);
+      return ctx.badRequest(err.message || "Erreur récupération des profils");
     }
   },
 };

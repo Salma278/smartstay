@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { ForbiddenError } = require("@strapi/utils").errors;
 const { sendSmartStayEmail } = require("../../../utils/email");
+const paymentService = require("../../payment/services/payment");
 const {
   getAdminScope,
   ensureAdminAccountIsActive,
@@ -31,6 +32,10 @@ const FAVORITE_ENTITY = "api::favorite.favorite";
 const ADMIN_LOG_ENTITY = "api::admin-log.admin-log";
 const LOGEMENT_UPDATE_ENTITY = "api::logement-update.logement-update";
 const COLOCATION_POST_ENTITY = "api::colocation-post.colocation-post";
+const PAYMENT_ENTITY = "api::payment.payment";
+const AGENT_IA_MESSAGE_ENTITY = "api::agent-ia-message.agent-ia-message";
+const ROOMMATE_CHAT_ENTITY = "api::roommate-chat.roommate-chat";
+const ROOMMATE_MESSAGE_ENTITY = "api::roommate-message.roommate-message";
 
 const parseBoolean = (value) => {
   if (typeof value === "boolean") return value;
@@ -132,6 +137,11 @@ const ACTIVITY_ACTIONS = [
   "PUBLICATION_REJECT",
   "COLOCATION_PUBLICATION_APPROVE",
   "COLOCATION_PUBLICATION_REJECT",
+  "PAYMENT_PENDING",
+  "PAYMENT_SUCCEEDED",
+  "PAYMENT_REJECTED",
+  "PAYMENT_FAILED",
+  "PAYMENT_CANCELLED",
 ];
 
 const normalizeActionReason = (reason) => {
@@ -172,9 +182,464 @@ const getActivityLabel = (action) => {
       return "Admin activé";
     case "ADMIN_DEACTIVATE":
       return "Admin désactivé";
+    case "PAYMENT_PENDING":
+      return "Paiement en attente";
+    case "PAYMENT_SUCCEEDED":
+      return "Paiement confirmé";
+    case "PAYMENT_REJECTED":
+      return "Paiement refusé";
+    case "PAYMENT_FAILED":
+      return "Paiement échoué";
+    case "PAYMENT_CANCELLED":
+      return "Paiement annulé";
     default:
       return "Activité administrateur";
   }
+};
+
+const getPaymentActivityType = (status) => {
+  switch (String(status || "").trim().toLowerCase()) {
+    case "succeeded":
+      return "PAYMENT_SUCCEEDED";
+    case "rejected":
+      return "PAYMENT_REJECTED";
+    case "failed":
+      return "PAYMENT_FAILED";
+    case "cancelled":
+      return "PAYMENT_CANCELLED";
+    case "pending":
+      return "PAYMENT_PENDING";
+    default:
+      return null;
+  }
+};
+
+const isPaymentInDashboardScope = (payment, scope) => {
+  if (!scope || scope.isSuperAdmin) return true;
+  if (!scope.zone) return false;
+
+  const logement = payment?.logement || {};
+  const logementZone = normalizeZone(logement.zone);
+  if (logementZone) return logementZone === scope.zone;
+
+  const fallbackWilayas = (WILAYAS_BY_ZONE[scope.zone] || []).map((item) =>
+    String(item || "").trim().toLowerCase()
+  );
+  const wilaya = String(logement.wilaya || "").trim().toLowerCase();
+  const city = String(logement.city || "").trim().toLowerCase();
+
+  return fallbackWilayas.includes(wilaya) || fallbackWilayas.includes(city);
+};
+
+const getPaymentOwnerName = (payment) => {
+  const owner = payment?.owner || payment?.logement?.owner || {};
+  const user = owner?.user || {};
+  return owner?.agencyName || user?.username || user?.email || null;
+};
+
+const mapPaymentToActivity = (payment) => {
+  const type = getPaymentActivityType(payment?.status);
+  if (!type) return null;
+
+  const targetName = payment?.logement?.title || "Logement";
+  const ownerName = getPaymentOwnerName(payment);
+  const amount = payment?.amount !== undefined && payment?.amount !== null ? Number(payment.amount) : null;
+  const currency = String(payment?.currency || "tnd").toUpperCase();
+  const amountLabel = amount !== null && Number.isFinite(amount) ? `${amount.toFixed(2)} ${currency}` : null;
+  const labelDetails = [targetName, ownerName, amountLabel].filter(Boolean).join(" - ");
+  const createdAt = payment?.updatedAt || payment?.paidAt || payment?.createdAt;
+
+  return {
+    type,
+    label: labelDetails ? `${getActivityLabel(type)} - ${labelDetails}` : getActivityLabel(type),
+    date: createdAt,
+    targetType: "payment",
+    targetName,
+    ownerName,
+    amount,
+    currency: payment?.currency || "tnd",
+    status: payment?.status || null,
+    reason: payment?.rejectionReason || null,
+    createdAt,
+  };
+};
+
+const ADMIN_MESSAGE_POPULATE = {
+  sender: true,
+  attachment: true,
+  repliedTo: {
+    populate: {
+      sender: true,
+      attachment: true,
+    },
+  },
+};
+
+const formatAttachment = (attachment) => {
+  if (!attachment) return null;
+  return {
+    id: attachment.id || null,
+    name: attachment.name || attachment.hash || "piece_jointe",
+    url: attachment.url || null,
+    mime: attachment.mime || attachment.type || null,
+    size: attachment.size || null,
+    ext: attachment.ext || null,
+  };
+};
+
+const parseLocationFromText = (text = "") => {
+  const value = String(text || "");
+  const match =
+    value.match(/[?&]q=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i) ||
+    value.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i) ||
+    value.match(/\b(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)\b/);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lng = Number(match[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
+};
+
+const isLocationText = (text = "") => {
+  const value = String(text || "").trim().toLowerCase();
+  return (
+    value.includes("maps.google.") ||
+    value.includes("google.com/maps") ||
+    value.includes("maps.app.goo.gl") ||
+    parseLocationFromText(value) !== null
+  );
+};
+
+const messageTypeLabel = (message) => {
+  const type = String(message?.messageType || "").trim().toLowerCase();
+  const attachment = message?.attachment || null;
+  const mime = String(attachment?.mime || attachment?.type || "").trim().toLowerCase();
+  if (type === "image" || mime.startsWith("image/")) return "Image";
+  if (type === "audio" || mime.startsWith("audio/")) return "Audio";
+  if (type === "file" || attachment) return "Fichier";
+  if (type === "location" || isLocationText(message?.text)) return "Localisation";
+  return "Message";
+};
+
+const buildMessagePreview = (message) => {
+  const text = String(message?.text || "").trim();
+  const label = messageTypeLabel(message);
+  const attachmentName = message?.attachment?.name || message?.attachment?.hash || "";
+
+  if (label === "Message") return text || "Message";
+  if (label === "Localisation") {
+    return text || message?.locationLabel || "Localisation partagée";
+  }
+  if (text) return `${label}: ${text}`;
+  if (attachmentName) return `${label}: ${attachmentName}`;
+  return label;
+};
+
+const formatAdminMessage = (message) => {
+  const parsedLocation = parseLocationFromText(message?.text);
+  const label = messageTypeLabel(message);
+  return {
+    id: message?.id || null,
+    text: message?.text || null,
+    messageType:
+      label === "Localisation" ? "location" : message?.messageType || "text",
+    preview: buildMessagePreview(message),
+    sender: message?.sender || null,
+    attachment: formatAttachment(message?.attachment),
+    locationLat: message?.locationLat ?? parsedLocation?.lat ?? null,
+    locationLng: message?.locationLng ?? parsedLocation?.lng ?? null,
+    locationLabel:
+      message?.locationLabel ||
+      (label === "Localisation" ? message?.text || "Localisation partagée" : null),
+    isRead: message?.isRead === true,
+    createdAt: message?.createdAt || null,
+    updatedAt: message?.updatedAt || null,
+  };
+};
+
+const AGENT_IA_PARTICIPANT = {
+  id: 0,
+  username: "Agent IA",
+  email: null,
+  user_role: "agent_ia",
+  isAgentIA: true,
+};
+
+const hashAdminConversationId = (value) => {
+  const text = String(value || "agent-ia");
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  }
+  return -Number(hash || 1);
+};
+
+const isOwnerUser = (user) =>
+  String(user?.user_role || user?.role || "").trim().toLowerCase().includes("owner");
+
+const formatAgentIAMessageForAdmin = (message) => {
+  const role = String(message?.role || "").trim().toLowerCase();
+  const user = message?.user || null;
+  const sender = role === "assistant" ? AGENT_IA_PARTICIPANT : user;
+
+  return {
+    id: message?.id || null,
+    text: message?.text || null,
+    messageType: "text",
+    preview: message?.text || "Message Agent IA",
+    sender,
+    attachment: null,
+    locationLat: null,
+    locationLng: null,
+    locationLabel: null,
+    isRead: true,
+    role,
+    intent: message?.intent || null,
+    effectiveIntent: message?.effectiveIntent || null,
+    responseStyle: message?.responseStyle || null,
+    aiUsed: message?.aiUsed === true,
+    createdAt: message?.clientTimestamp || message?.createdAt || null,
+    updatedAt: message?.updatedAt || null,
+  };
+};
+
+const buildAgentIAConversations = async (query = {}, messageLimit = 120) => {
+  const where = {};
+  if (query.user) where.user = Number(query.user);
+  if (query.sessionId) where.sessionId = String(query.sessionId);
+  if (query.interactionId) where.interactionId = String(query.interactionId);
+
+  const rows = await strapi.db.query(AGENT_IA_MESSAGE_ENTITY).findMany({
+    where,
+    populate: ["user"],
+    orderBy: { createdAt: "desc" },
+    limit: 2000,
+  });
+
+  const grouped = new Map();
+  for (const row of rows) {
+    const userId = Number(row?.user?.id || row?.user || 0);
+    const sessionId = String(row?.sessionId || "default");
+    const key = `${userId}:${sessionId}`;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(row);
+  }
+
+  return Array.from(grouped.entries()).map(([key, group]) => {
+    const sortedAsc = group
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(a.clientTimestamp || a.createdAt || 0).getTime() -
+          new Date(b.clientTimestamp || b.createdAt || 0).getTime()
+      );
+    const limited = sortedAsc.slice(-messageLimit);
+    const latest = sortedAsc[sortedAsc.length - 1] || {};
+    const user = latest.user || group.find((item) => item.user)?.user || null;
+    const userIsOwner = isOwnerUser(user);
+    const messages = limited.map(formatAgentIAMessageForAdmin);
+    const lastMessage = messages[messages.length - 1] || null;
+    const sessionId = latest.sessionId || group[0]?.sessionId || "default";
+
+    return {
+      id: hashAdminConversationId(key),
+      conversationType: "agent_ia",
+      source: "agent_ia",
+      sessionId,
+      student: userIsOwner ? AGENT_IA_PARTICIPANT : user,
+      owner: userIsOwner ? user : AGENT_IA_PARTICIPANT,
+      participants: [user, AGENT_IA_PARTICIPANT].filter(Boolean),
+      logement: {
+        id: null,
+        title: "Assistant SmartStay",
+      },
+      messages,
+      messagesCount: group.length,
+      loadedMessagesCount: messages.length,
+      unreadCount: 0,
+      lastMessage,
+      lastMessagePreview: lastMessage?.preview || "Conversation Agent IA",
+      lastMessageAt:
+        latest.clientTimestamp || latest.createdAt || latest.updatedAt || null,
+      createdAt: sortedAsc[0]?.clientTimestamp || sortedAsc[0]?.createdAt || null,
+      updatedAt: latest.updatedAt || latest.createdAt || null,
+    };
+  });
+};
+
+const ROOMMATE_MESSAGE_POPULATE = {
+  sender: true,
+  attachment: true,
+};
+
+const formatRoommateMessageForAdmin = (message) => {
+  const base = formatAdminMessage({
+    ...message,
+    messageType: null,
+  });
+  return {
+    ...base,
+    source: "roommate",
+    chatId: Number(message?.chat?.id || message?.chat || 0) || null,
+  };
+};
+
+const buildRoommateConversations = async (query = {}, messageLimit = 120, scope = null) => {
+  const where = {};
+  if (query.student || query.user) {
+    where.users = { id: Number(query.student || query.user) };
+  }
+
+  const chats = await strapi.db.query(ROOMMATE_CHAT_ENTITY).findMany({
+    where,
+    populate: {
+      users: true,
+      colocationPost: true,
+      contactRequestedBy: true,
+      blockedBy: true,
+      blockedUser: true,
+    },
+    orderBy: { lastMessageAt: "desc" },
+    limit: 1000,
+  });
+
+  const scopedChats = !scope || scope.isSuperAdmin
+    ? chats
+    : chats.filter((chat) => {
+        const post = chat?.colocationPost || {};
+        const zone =
+          normalizeZone(post.zone) ||
+          deriveZoneFromGeo({
+            wilaya: post.wilaya,
+            city: post.city,
+            location: post.city,
+          });
+        return zone && zone === scope.zone;
+      });
+
+  const result = [];
+  for (const chat of scopedChats) {
+    const chatId = Number(chat?.id || 0);
+    if (!chatId) continue;
+
+    const [latestMessagesDesc, totalMessages, unreadCount] = await Promise.all([
+      strapi.db.query(ROOMMATE_MESSAGE_ENTITY).findMany({
+        where: { chat: chatId },
+        populate: ROOMMATE_MESSAGE_POPULATE,
+        orderBy: { createdAt: "desc" },
+        limit: messageLimit,
+      }),
+      strapi.db.query(ROOMMATE_MESSAGE_ENTITY).count({
+        where: { chat: chatId },
+      }),
+      strapi.db.query(ROOMMATE_MESSAGE_ENTITY).count({
+        where: { chat: chatId, isRead: false },
+      }),
+    ]);
+
+    const users = Array.isArray(chat.users) ? chat.users : [];
+    const firstUser = users[0] || null;
+    const secondUser = users[1] || null;
+    const messages = latestMessagesDesc
+      .slice()
+      .reverse()
+      .map(formatRoommateMessageForAdmin);
+    const lastMessage = messages[messages.length - 1] || null;
+    const post = chat.colocationPost || {};
+    const subject = [
+      post.city || null,
+      post.logementType || "colocation",
+      post.budget ? `${post.budget} DT` : null,
+    ]
+      .filter(Boolean)
+      .join(" - ");
+
+    result.push({
+      id: -1000000 - chatId,
+      realChatId: chatId,
+      conversationType: "roommate",
+      source: "roommate",
+      student: firstUser,
+      owner: secondUser,
+      users,
+      participants: users,
+      logement: {
+        id: Number(post.id || 0) || null,
+        title: subject || "Chat colocation",
+        city: post.city || null,
+        wilaya: post.wilaya || null,
+        budget: post.budget || null,
+        logementType: post.logementType || null,
+      },
+      contactStatus: chat.contactStatus || null,
+      contactRequestedBy: chat.contactRequestedBy || null,
+      contactRequestMessage: chat.contactRequestMessage || null,
+      contactResponseMessage: chat.contactResponseMessage || null,
+      contactRespondedAt: chat.contactRespondedAt || null,
+      blockedBy: chat.blockedBy || null,
+      blockedUser: chat.blockedUser || null,
+      blockedAt: chat.blockedAt || null,
+      messages,
+      messagesCount: totalMessages,
+      loadedMessagesCount: messages.length,
+      unreadCount,
+      lastMessage,
+      lastMessagePreview: lastMessage?.preview || chat.lastMessage || "Chat colocation",
+      lastMessageAt:
+        lastMessage?.createdAt ||
+        chat.lastMessageAt ||
+        chat.updatedAt ||
+        chat.createdAt,
+      createdAt: chat.createdAt || null,
+      updatedAt: chat.updatedAt || null,
+    });
+  }
+
+  return result;
+};
+
+const enrichAdminConversationWithMessages = async (conversation, messageLimit) => {
+  const conversationId = Number(conversation?.id || 0);
+  if (!conversationId) return conversation;
+
+  const [latestMessagesDesc, totalMessages, unreadCount] = await Promise.all([
+    strapi.db.query(MESSAGE_ENTITY).findMany({
+      where: { conversation: conversationId },
+      populate: ADMIN_MESSAGE_POPULATE,
+      orderBy: { createdAt: "desc" },
+      limit: messageLimit,
+    }),
+    strapi.db.query(MESSAGE_ENTITY).count({
+      where: { conversation: conversationId },
+    }),
+    strapi.db.query(MESSAGE_ENTITY).count({
+      where: { conversation: conversationId, isRead: false },
+    }),
+  ]);
+
+  const latestMessage = latestMessagesDesc[0] || null;
+  const messages = latestMessagesDesc
+    .slice()
+    .reverse()
+    .map(formatAdminMessage);
+  const formattedLastMessage = latestMessage ? formatAdminMessage(latestMessage) : null;
+
+  return {
+    ...conversation,
+    messages,
+    messagesCount: totalMessages,
+    loadedMessagesCount: messages.length,
+    unreadCount,
+    lastMessage: formattedLastMessage || conversation.lastMessage || null,
+    lastMessagePreview: formattedLastMessage
+      ? formattedLastMessage.preview
+      : String(conversation.lastMessage || "").trim(),
+    lastMessageAt:
+      formattedLastMessage?.createdAt ||
+      conversation.lastMessageAt ||
+      conversation.updatedAt ||
+      conversation.createdAt,
+  };
 };
 
 const getExistingAttributes = (entityUid) => strapi.contentTypes[entityUid]?.attributes || {};
@@ -681,7 +1146,8 @@ const makeDashboardCacheKey = ({ scope, query }) => {
   const range = String(query?.range || query?.period || "7d").trim().toLowerCase();
   const from = String(query?.from || "").trim();
   const to = String(query?.to || "").trim();
-  return `${role}|${zone}|${userId}|${range}|${from}|${to}`;
+  const refresh = String(query?._refresh || query?.refresh || "").trim();
+  return `${role}|${zone}|${userId}|${range}|${from}|${to}|${refresh}`;
 };
 
 const getCachedDashboard = (key) => {
@@ -1004,6 +1470,7 @@ module.exports = {
       pendingColocationRequests,
       pendingLogementUpdateRequests,
       pendingLogementDeleteRequests,
+      rawListingPayments,
     ] = await Promise.all([
       noManagedData ? Promise.resolve(0) : strapi.db.query(USER_ENTITY).count({ where: userScopeWhere }),
       noManagedData ? Promise.resolve(0) : strapi.db.query(USER_ENTITY).count({ where: activeUsersWhere }),
@@ -1130,7 +1597,15 @@ module.exports = {
         },
       }),
       strapi.db.query(COLOCATION_POST_ENTITY).findMany({
-        where: { status: "pending" },
+        where: {
+          $or: [
+            { status: "pending" },
+            {
+              status: "active",
+              moderationAction: { $in: ["update", "delete"] },
+            },
+          ],
+        },
         limit: 30,
         orderBy: { createdAt: "desc" },
         populate: {
@@ -1209,6 +1684,24 @@ module.exports = {
           },
         },
       }),
+      strapi.db.query(PAYMENT_ENTITY).findMany({
+        where: { kind: "listing_publication" },
+        limit: 500,
+        orderBy: { updatedAt: "desc" },
+        populate: {
+          owner: {
+            populate: ["user"],
+          },
+          logement: {
+            populate: {
+              owner: {
+                populate: ["user"],
+              },
+              images: true,
+            },
+          },
+        },
+      }),
     ]);
 
     const pendingStudentPublications = pendingColocationRequests
@@ -1221,6 +1714,28 @@ module.exports = {
         return !!scope.zone && publicationZone === scope.zone;
       })
       .slice(0, 12);
+
+    const scopedListingPayments = (rawListingPayments || []).filter((payment) =>
+      isPaymentInDashboardScope(payment, scope)
+    );
+    const listingPaymentStats = scopedListingPayments.reduce(
+      (acc, payment) => {
+        const status = String(payment?.status || "pending").trim().toLowerCase();
+        acc.total += 1;
+        if (status === "succeeded") acc.paid += 1;
+        else if (status === "rejected") acc.rejected += 1;
+        else if (status === "failed") acc.failed += 1;
+        else if (status === "cancelled") acc.cancelled += 1;
+        else acc.pending += 1;
+        return acc;
+      },
+      { total: 0, pending: 0, paid: 0, rejected: 0, failed: 0, cancelled: 0 }
+    );
+    const recentPaymentActivity = scopedListingPayments
+      .map(mapPaymentToActivity)
+      .filter(Boolean)
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+      .slice(0, 10);
 
     const totalModerated = Number(approvedLogements || 0) + Number(rejectedLogements || 0);
     const approvalRate = computeRatePercent(approvedLogements, totalModerated);
@@ -1393,8 +1908,7 @@ module.exports = {
       });
     }
 
-    const recentActivity = recentActivityRows
-      .map((item) => ({
+    const adminActivity = recentActivityRows.map((item) => ({
         type: normalizeActivityAction(item.action),
         label: getActivityLabel(item.action),
         date: item.createdAt,
@@ -1403,7 +1917,8 @@ module.exports = {
         adminEmail: item?.adminUser?.email || null,
         reason: item?.details?.reason || null,
         createdAt: item.createdAt,
-      }))
+      }));
+    const recentActivity = [...adminActivity, ...recentPaymentActivity]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 5);
 
@@ -1429,6 +1944,11 @@ module.exports = {
       newLogements: Number(newLogements || 0),
       approvalRate,
       rejectionRate,
+      pendingPayments: listingPaymentStats.pending,
+      paidPayments: listingPaymentStats.paid,
+      rejectedPayments: listingPaymentStats.rejected,
+      failedPayments: listingPaymentStats.failed,
+      cancelledPayments: listingPaymentStats.cancelled,
     };
 
     const chart = {
@@ -1479,6 +1999,9 @@ module.exports = {
         pending: stats.pendingLogements,
         approved: stats.approvedLogements,
         rejected: stats.rejectedLogements,
+        pendingPayments: stats.pendingPayments,
+        paidPayments: stats.paidPayments,
+        rejectedPayments: stats.rejectedPayments,
         approvalRate: stats.approvalRate,
         rejectionRate: stats.rejectionRate,
       },
@@ -1518,6 +2041,8 @@ module.exports = {
       pendingColocationRequests: pendingStudentPublications,
       pendingLogementUpdateRequests,
       pendingLogementDeleteRequests,
+      paymentStats: listingPaymentStats,
+      recentPayments: recentPaymentActivity,
       kpiTrends: {
         usersDeltaWeek: usersDelta,
         studentsDeltaWeek: 0,
@@ -1536,7 +2061,11 @@ module.exports = {
       },
       actionRequired: {
         pendingLogements: Number(pendingLogements || 0),
-        urgentActions: Number(pendingLogements || 0) > 0 ? Math.min(Number(pendingLogements || 0), 5) : 0,
+        pendingPayments: listingPaymentStats.pending,
+        urgentActions:
+          Number(pendingLogements || 0) > 0 || listingPaymentStats.pending > 0
+            ? Math.min(Number(pendingLogements || 0) + listingPaymentStats.pending, 5)
+            : 0,
       },
       smartInsights: insights,
       smartInsight: insights[0]?.message || "Activite stable.",
@@ -1549,6 +2078,11 @@ module.exports = {
           approvedLogements: stats.approvedLogements,
           rejectedLogements: stats.rejectedLogements,
           pendingLogements: stats.pendingLogements,
+          pendingPayments: stats.pendingPayments,
+          paidPayments: stats.paidPayments,
+          rejectedPayments: stats.rejectedPayments,
+          failedPayments: stats.failedPayments,
+          cancelledPayments: stats.cancelledPayments,
           approvalRatePercent: stats.approvalRate,
           rejectionRatePercent: stats.rejectionRate,
           totalModerated: stats.approvedLogements + stats.rejectedLogements,
@@ -1556,7 +2090,10 @@ module.exports = {
             previousApprovedCount,
             Number(previousApprovedCount || 0) + Number(previousRejectedCount || 0)
           ),
-          urgentActions: Number(pendingLogements || 0) > 0 ? Math.min(Number(pendingLogements || 0), 5) : 0,
+          urgentActions:
+            Number(pendingLogements || 0) > 0 || listingPaymentStats.pending > 0
+              ? Math.min(Number(pendingLogements || 0) + listingPaymentStats.pending, 5)
+              : 0,
           smartInsights: insights,
           smartInsight: insights[0]?.message || "Activite stable.",
         },
@@ -1943,7 +2480,14 @@ module.exports = {
     if (query.zone) where.zone = normalizeZone(query.zone);
     if (query.details) where.details = query.details;
     if (query.owner) where.owner = Number(query.owner);
-    if (query.moderationStatus) where.moderationStatus = query.moderationStatus;
+    if (query.moderationStatus) {
+      const requestedStatus = String(query.moderationStatus).trim().toLowerCase();
+      if (requestedStatus == "pending") {
+        where.$or = [{ moderationStatus: "pending" }, { moderationStatus: { $null: true } }];
+      } else {
+        where.moderationStatus = requestedStatus;
+      }
+    }
     if (query.availableNow !== undefined) {
       const availableNow = parseBoolean(query.availableNow);
       if (availableNow !== undefined) where.availableNow = availableNow;
@@ -2702,6 +3246,7 @@ module.exports = {
           durationPreference: publication.durationPreference,
           availableNow: publication.availableNow,
           moderationStatus: "approved",
+          publicationPaymentStatus: "pending",
           adminComment: null,
           images: Array.isArray(publication.images)
             ? publication.images.map((image) => image.id)
@@ -2720,7 +3265,7 @@ module.exports = {
     const notificationPayload = {
       title: approved ? "Logement validé" : "Publication refusée",
       message: approved
-        ? "Votre logement a été validé par l'administration."
+        ? "Votre logement a été validé par l'administration. Il sera visible dans l'accueil après paiement des frais de publication."
         : `Votre demande de publication a été refusée par l'administration. Raison: ${normalizedReason}`,
       type: approved ? "LOGEMENT_APPROVED" : "LOGEMENT_REJECTED",
       priority: "high",
@@ -2734,6 +3279,17 @@ module.exports = {
 
     await strapi.entityService.create(NOTIFICATION_ENTITY, { data: notificationPayload });
 
+    if (approved && createdLogement?.id) {
+      try {
+        await paymentService.createListingPaymentForLogement(createdLogement.id);
+      } catch (paymentError) {
+        strapi.log.error(
+          "Erreur création paiement publication logement",
+          paymentError
+        );
+      }
+    }
+
     const ownerEmail = String(publication?.owner?.user?.email || "").trim().toLowerCase();
     if (ownerEmail) {
       try {
@@ -2743,22 +3299,25 @@ module.exports = {
             ? "Publication logement acceptée - SmartStay"
             : "Publication logement refusée - SmartStay",
           preheader: approved
-            ? "Votre publication a été acceptée"
+            ? "Votre publication a été acceptée, paiement requis"
             : "Votre publication a été refusée",
           badge: "Modération publication",
           title: approved ? "Publication acceptée" : "Publication refusée",
           greeting: `Bonjour ${publication?.owner?.user?.username || "propriétaire"},`,
           intro: approved
-            ? "Votre demande de publication logement a été acceptée par l'administration."
+            ? "Votre demande de publication logement a été acceptée par l'administration. Le paiement des frais de publication est requis pour l'afficher dans l'accueil."
             : "Votre demande de publication logement a été refusée par l'administration.",
           highlights: approved
-            ? [`Logement: ${publication?.title || "Sans titre"}`]
+            ? [
+                `Logement: ${publication?.title || "Sans titre"}`,
+                "Statut visibilité: en attente de paiement",
+              ]
             : [
                 `Logement: ${publication?.title || "Sans titre"}`,
                 `Motif: ${normalizedReason}`,
               ],
           note: approved
-            ? "Votre logement est désormais visible sur SmartStay."
+            ? "Ouvrez l'espace Paiements logements pour payer ou refuser les frais de publication."
             : "Vous pouvez corriger la publication puis soumettre une nouvelle demande.",
           footer: "SmartStay • Validation des publications",
         });
@@ -2823,33 +3382,76 @@ module.exports = {
     const scope = getScopeOrThrow(options.actorUser);
     ensureAdminAccountIsActive(scope);
 
-    const { limit, start, orderBy } = buildPagination(query);
+    const { limit, start } = buildPagination(query);
+    const messageLimit = Math.min(
+      Math.max(Number(query.messagesLimit || query.messages_limit || 120) || 120, 1),
+      500
+    );
     const where = {};
+    const requestedSource = String(query.type || query.source || "all")
+      .trim()
+      .toLowerCase();
+    const includeClassic = !["agent_ia", "roommate"].includes(requestedSource);
+    const includeAgentIA = !["classic", "roommate"].includes(requestedSource);
+    const includeRoommate = !["classic", "agent_ia"].includes(requestedSource);
 
     if (query.student) where.student = Number(query.student);
     if (query.owner) where.owner = Number(query.owner);
     if (query.logement) where.logement = Number(query.logement);
+    let canLoadClassic = includeClassic;
     if (!scope.isSuperAdmin) {
       const scopedLogementIds = await listScopedLogementIds(scope);
       if (!scopedLogementIds.length) {
-        return { data: [], meta: buildMeta(0, start, limit) };
-      }
-      where.logement = query.logement
-        ? { $in: scopedLogementIds.filter((id) => id === Number(query.logement)) }
-        : { $in: scopedLogementIds };
-      if (query.logement && !where.logement.$in.length) {
-        return { data: [], meta: buildMeta(0, start, limit) };
+        canLoadClassic = false;
+      } else {
+        where.logement = query.logement
+          ? { $in: scopedLogementIds.filter((id) => id === Number(query.logement)) }
+          : { $in: scopedLogementIds };
+        if (query.logement && !where.logement.$in.length) {
+          canLoadClassic = false;
+        }
       }
     }
 
-    const total = await strapi.db.query(CONVERSATION_ENTITY).count({ where });
-    const data = await strapi.db.query(CONVERSATION_ENTITY).findMany({
-      where,
-      orderBy,
-      limit,
-      offset: start,
-      populate: ["student", "owner", "logement", "participants"],
+    const conversations = canLoadClassic
+      ? await strapi.db.query(CONVERSATION_ENTITY).findMany({
+          where,
+          orderBy: { lastMessageAt: "desc" },
+          populate: ["student", "owner", "logement", "participants"],
+        })
+      : [];
+    const enriched = [];
+    for (const conversation of conversations) {
+      const item = await enrichAdminConversationWithMessages(conversation, messageLimit);
+      enriched.push({
+        ...item,
+        conversationType: "classic",
+        source: "classic",
+      });
+    }
+
+    if (includeAgentIA && !query.student && !query.owner && !query.logement) {
+      const agentIAConversations = await buildAgentIAConversations(query, messageLimit);
+      enriched.push(...agentIAConversations);
+    }
+
+    if (includeRoommate && !query.owner && !query.logement) {
+      const roommateConversations = await buildRoommateConversations(
+        query,
+        messageLimit,
+        scope
+      );
+      enriched.push(...roommateConversations);
+    }
+
+    enriched.sort((a, b) => {
+      const aTime = new Date(a.lastMessageAt || a.updatedAt || a.createdAt || 0).getTime();
+      const bTime = new Date(b.lastMessageAt || b.updatedAt || b.createdAt || 0).getTime();
+      return bTime - aTime;
     });
+
+    const total = enriched.length;
+    const data = enriched.slice(start, start + limit);
 
     return { data, meta: buildMeta(total, start, limit) };
   },
@@ -2982,13 +3584,16 @@ module.exports = {
     ensureSuperAdmin(scope);
 
     const { limit, start, orderBy } = buildPagination(query);
-    const where = { dataRefType: "agent-ia" };
+    const where = {};
 
     if (query.user) where.user = Number(query.user);
-    if (query.type) where.type = query.type;
+    if (query.role) where.role = query.role;
+    if (query.intent) where.intent = { $containsi: String(query.intent) };
+    if (query.sessionId) where.sessionId = String(query.sessionId);
+    if (query.interactionId) where.interactionId = String(query.interactionId);
 
-    const total = await strapi.db.query(NOTIFICATION_ENTITY).count({ where });
-    const data = await strapi.db.query(NOTIFICATION_ENTITY).findMany({
+    const total = await strapi.db.query(AGENT_IA_MESSAGE_ENTITY).count({ where });
+    const data = await strapi.db.query(AGENT_IA_MESSAGE_ENTITY).findMany({
       where,
       orderBy,
       limit,

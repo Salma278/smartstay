@@ -84,6 +84,12 @@
       "target": "api::reservation.reservation",
       "mappedBy": "logement"
     },
+    "payments": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::payment.payment",
+      "mappedBy": "logement"
+    },
     "reviews": {
       "type": "relation",
       "relation": "oneToMany",
@@ -129,6 +135,11 @@
     "moderationStatus": {
       "type": "enumeration",
       "enum": ["pending", "approved", "rejected"],
+      "default": "pending"
+    },
+    "publicationPaymentStatus": {
+      "type": "enumeration",
+      "enum": ["not_required", "pending", "paid", "failed", "rejected"],
       "default": "pending"
     },
     "adminComment": {

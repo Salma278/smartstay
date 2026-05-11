@@ -1,3 +1,7 @@
+/*
+ *  Hedha fichier men module admin (data/domain/presentation), y5adem logique gestion admin.
+ */
+// Ecran admin: gere les interactions utilisateur et affiche les donnees metier.
 import 'package:flutter/material.dart';
 import 'package:smartstay/admin/domain/entities/admin_dashboard_data.dart';
 import 'package:smartstay/admin/domain/usecases/can_view_audit_logs_usecase.dart';
@@ -7,6 +11,7 @@ import 'package:smartstay/admin/presentation/utils/admin_feedback.dart';
 import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/constants/app_color.dart';
 
+// Widget page: point d'entree de cet ecran admin.
 class AuditLogsPage extends StatefulWidget {
   AuditLogsPage({
     super.key,
@@ -33,23 +38,33 @@ class AuditLogsPage extends StatefulWidget {
   State<AuditLogsPage> createState() => _AuditLogsPageState();
 }
 
+// Etat interne de la page: stocke filtres, donnees chargees et etats UI.
 class _AuditLogsPageState extends State<AuditLogsPage> {
+  // Controleur du champ "action" (ex: USER_DELETE, LOGEMENT_UPDATE...).
   final _actionCtrl = TextEditingController();
+  // Controleur de la recherche globale (texte libre sur plusieurs colonnes).
   final _searchCtrl = TextEditingController();
 
+  // Donnees recues du backend pour la page courante.
   List<Map<String, dynamic>> _logs = [];
+  // Profil d'acces admin courant (sert au controle des permissions).
   AdminAccessProfile? _accessProfile;
+  // Filtres selectionnes dans l'UI.
   String _selectedStatus = '';
   String _selectedTargetType = '';
   String _selectedZone = '';
   int? _selectedAdminUserId;
+  // Filtres de periode (date debut / date fin).
   DateTime? _fromDate;
   DateTime? _toDate;
+  // Etat de pagination.
   int _currentPage = 0;
   int _totalLogs = 0;
+  // Etat d'affichage (loader / erreur).
   bool _isLoading = false;
   String? _errorMessage;
 
+  // Precharge la recherche initiale (si fournie) puis lance le controle d'acces + premier chargement.
   @override
   void initState() {
     super.initState();
@@ -59,16 +74,20 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     _initialize();
   }
 
+  // Convertit proprement une valeur dynamique en map exploitable pour l'UI.
   Map<String, dynamic> _asMap(dynamic value) {
     if (value is Map<String, dynamic>) return value;
     if (value is Map) return value.map((k, v) => MapEntry('$k', v));
     return const <String, dynamic>{};
   }
 
+  // Verifie le profil admin: seuls les super-admins peuvent voir les logs d'audit.
   Future<void> _initialize() async {
     try {
+      // 1) On recupere le profil admin courant.
       final profile = await widget._getAdminAccessProfileUseCase();
       if (!mounted) return;
+      // 2) Si le role ne permet pas l'audit, on bloque ici avec un message clair.
       if (!widget._canViewAuditLogsUseCase(profile)) {
         setState(() {
           _accessProfile = profile;
@@ -77,6 +96,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
         });
         return;
       }
+      // 3) Si acces autorise: on sauvegarde le profil puis on charge les logs.
       setState(() => _accessProfile = profile);
       await _loadLogs();
     } catch (e) {
@@ -88,7 +108,9 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     }
   }
 
+  // Construit les filtres actifs puis recupere la page de logs depuis le backend.
   Future<void> _loadLogs() async {
+    // Double securite: meme si l'UI est ouverte, on reverifie toujours l'acces.
     if (_accessProfile != null &&
         !widget._canViewAuditLogsUseCase(_accessProfile!)) {
       if (!mounted) return;
@@ -102,6 +124,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     setState(() => _isLoading = true);
 
     try {
+      // On envoie uniquement les filtres remplis; sinon null pour "pas de filtre".
       final result = await widget._getAdminActivityUseCase(
         page: _currentPage,
         status: _selectedStatus.isEmpty ? null : _selectedStatus,
@@ -122,6 +145,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
 
       if (!mounted) return;
       setState(() {
+        // "data" = liste des elements, "meta.pagination.total" = total backend.
         _logs = List<Map<String, dynamic>>.from(result['data'] ?? []);
         _totalLogs = result['meta']?['pagination']?['total'] ?? 0;
         _errorMessage = null;
@@ -136,6 +160,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     }
   }
 
+  // Nettoie les controllers texte pour eviter les fuites memoire.
   @override
   void dispose() {
     _actionCtrl.dispose();
@@ -143,6 +168,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     super.dispose();
   }
 
+  // Choisit la date de debut et recharge immediatement la liste.
   Future<void> _pickFromDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -155,6 +181,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     _loadLogs();
   }
 
+  // Choisit la date de fin et recharge immediatement la liste.
   Future<void> _pickToDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -167,8 +194,10 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     _loadLogs();
   }
 
+  // Reinitialise tous les filtres (texte, dates, status, zone, admin) puis relance la recherche.
   void _resetFilters() {
     setState(() {
+      // Quand on reset, on repart depuis la premiere page.
       _currentPage = 0;
       _selectedStatus = '';
       _selectedTargetType = '';
@@ -182,12 +211,16 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     _loadLogs();
   }
 
+  // Formate une date pour les boutons de filtre (YYYY-MM-DD).
   String _fmtDate(DateTime? date) {
     if (date == null) return 'Choisir date';
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   }
 
+  // Extrait un motif lisible depuis details.reason ou details.deleteReason.
   String _extractReason(Map<String, dynamic> item) {
+    // Les anciennes et nouvelles actions n'utilisent pas toujours la meme cle.
+    // On tente d'abord "reason", puis "deleteReason".
     final details = _asMap(item['details']);
     final reason = details['reason']?.toString().trim() ?? '';
     if (reason.isNotEmpty) return reason;
@@ -196,7 +229,9 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
     return '-';
   }
 
+  // Ouvre une fenetre detaillee avec le contexte complet de l'action admin selectionnee.
   void _showLogDetails(Map<String, dynamic> item) {
+    // On ouvre un recap complet du log pour faciliter un audit manuel.
     final admin = _asMap(item['adminUser']);
     final details = _asMap(item['details']);
     final adminRole = (admin['admin_role'] ?? admin['user_role'] ?? '-')
@@ -250,9 +285,13 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
   }
 
   @override
+  // Rend la page: barre de filtres, liste des logs, et pagination.
   Widget build(BuildContext context) {
+    // Taille backend actuelle: 25 elements par page.
     final pageSize = 25;
+    // Nombre max de pages (au moins 1 pour garder un affichage stable "1/1").
     final maxPage = ((_totalLogs / pageSize).ceil()).clamp(1, 999999);
+    // Ces options sont derivees des logs affiches et servent aux dropdowns.
     final adminOptions = <Map<String, dynamic>>[];
     final zoneOptions = <String>{};
     for (final item in _logs) {
@@ -297,10 +336,12 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
       ),
       body: Column(
         children: [
+          // Zone filtres: l'utilisateur ajuste la recherche avant la liste.
           Padding(
             padding: const AppSpacingInsets.all(16),
             child: Column(
               children: [
+                // Recherche globale: declenchee sur "Entrer".
                 TextField(
                   controller: _searchCtrl,
                   onSubmitted: (_) => _loadLogs(),
@@ -313,6 +354,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // Filtre action: recharge instantanee a chaque changement.
                 TextField(
                   controller: _actionCtrl,
                   onChanged: (_) => _loadLogs(),
@@ -325,6 +367,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                // Ligne 1 des filtres: statut d'execution + type de cible.
                 Row(
                   children: [
                     Expanded(
@@ -408,6 +451,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                // Ligne 2 des filtres: admin executeur + zone admin.
                 Row(
                   children: [
                     Expanded(
@@ -472,6 +516,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
+                // Ligne 3 des filtres: bornes de date.
                 Row(
                   children: [
                     Expanded(
@@ -494,6 +539,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
               ],
             ),
           ),
+          // En cas d'erreur backend/reseau, on affiche une alerte inline.
           if (_errorMessage != null) buildAdminInlineError(_errorMessage!),
           Expanded(
             child: _isLoading
@@ -503,6 +549,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
                 : ListView.builder(
                     itemCount: _logs.length,
                     itemBuilder: (ctx, idx) {
+                      // Chaque carte resume un log; le clic ouvre le detail complet.
                       final item = _logs[idx];
                       final status = (item['status'] ?? 'success').toString();
                       final statusColor = status == 'failed'
@@ -550,6 +597,7 @@ class _AuditLogsPageState extends State<AuditLogsPage> {
                     },
                   ),
           ),
+          // Pagination simple: page precedente / suivante.
           Padding(
             padding: const AppSpacingInsets.all(16),
             child: Row(

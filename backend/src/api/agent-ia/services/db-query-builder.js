@@ -1,3 +1,9 @@
+/*
+ * 
+ * - Ybni requêtes DB men filters structurés (parser/intents).
+ * - Yahmi men requêtes ghalta b normalisation w checks.
+ * - Yrod query compatible m3a couche persistence Strapi/DB.
+ */
 "use strict";
 
 /**
@@ -16,7 +22,10 @@
  * @returns {object} Strapi query object
  */
 async function buildLogementQuery(criteria = {}, userProfile = {}) {
-  const filters = [];
+  const filters = [
+    { moderationStatus: { $in: ["approved", "APPROVED"] } },
+    { publicationPaymentStatus: "paid" },
+  ];
 
   // BUDGET filter
   if (criteria.budget) {

@@ -23,6 +23,20 @@
     "text": {
       "type": "text"
     },
+    "messageType": {
+      "type": "enumeration",
+      "enum": ["text", "image", "audio", "file", "location"],
+      "default": "text"
+    },
+    "locationLat": {
+      "type": "decimal"
+    },
+    "locationLng": {
+      "type": "decimal"
+    },
+    "locationLabel": {
+      "type": "string"
+    },
     "attachment": {
       "type": "media",
       "multiple": false,

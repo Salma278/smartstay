@@ -164,5 +164,14 @@ module.exports = {
         policies: ["global::authMiddleware"],
       },
     },
+    {
+      method: "PUT",
+      path: "/presence/heartbeat",
+      handler: "conversation.presenceHeartbeat",
+      config: {
+        auth: false,
+        policies: ["global::authMiddleware"],
+      },
+    },
   ],
 };

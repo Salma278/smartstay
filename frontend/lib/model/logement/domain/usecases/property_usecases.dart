@@ -1,4 +1,4 @@
-import 'package:smartstay/model/logement/data/repositories/api_property_repository.dart';
+import 'package:smartstay/services/logement/api_property_repository.dart';
 import 'package:smartstay/views/home/property.dart';
 import 'package:smartstay/views/home/property_filter.dart';
 

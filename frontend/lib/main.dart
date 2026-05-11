@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +11,7 @@ import 'package:smartstay/core/auth/protected_route.dart';
 import 'package:smartstay/views/auth/forgot_password_screen.dart';
 import 'package:smartstay/views/auth/login_screen.dart';
 import 'package:smartstay/views/auth/register_screen.dart';
-import 'package:smartstay/views/chat/firebase_push_service.dart';
+import 'package:smartstay/services/chat/firebase_push_service.dart';
 import 'package:smartstay/views/bookings/my_bookings_page.dart';
 import 'package:smartstay/views/colocation/colocation_details_page.dart';
 import 'package:smartstay/views/colocation/colocation_page.dart';
@@ -17,8 +19,11 @@ import 'package:smartstay/views/colocation/publish_colocation_page.dart';
 import 'package:smartstay/views/home/add_listing_page.dart';
 import 'package:smartstay/views/navigation/navigator_screen.dart';
 import 'package:smartstay/views/onboarding/onboarding_screen.dart';
+import 'package:smartstay/views/payments/owner_payments_page.dart';
 import 'package:smartstay/views/reservations/reservations_page.dart';
 import 'package:smartstay/views/splash/splash_screen.dart';
+import 'package:smartstay/services/presence_manager.dart';
+import 'package:timeago/timeago.dart' as timeago;
 
 import 'core/constants/app_setting.dart';
 import 'core/theme/app_theme.dart';
@@ -27,6 +32,7 @@ final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  timeago.setLocaleMessages('fr', timeago.FrMessages());
   final firebaseReady = await _initializeFirebase();
   if (firebaseReady) {
     FirebasePushService.bindForegroundSnackbars(navKey);
@@ -60,11 +66,71 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => MyAppState();
 }
 
-class MyAppState extends State<MyApp> {
+class MyAppState extends State<MyApp> with WidgetsBindingObserver {
   bool _isDark = false;
+  bool _presenceSyncInProgress = false;
+  int? _activePresenceUserId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(PresenceManager().dispose());
+    super.dispose();
+  }
 
   void toggleTheme() {
     setState(() => _isDark = !_isDark);
+  }
+
+  void _schedulePresenceSync(AuthProvider authProvider) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncPresence(authProvider);
+    });
+  }
+
+  Future<void> _syncPresence(AuthProvider authProvider) async {
+    if (_presenceSyncInProgress) return;
+    _presenceSyncInProgress = true;
+    try {
+      if (authProvider.isAuthenticated && authProvider.currentUser != null) {
+        final currentUser = authProvider.currentUser!;
+        if (!PresenceManager().isInitialized ||
+            _activePresenceUserId != currentUser.userId) {
+          await PresenceManager().initialize(
+            currentUser.userId,
+            authToken: authProvider.jwt,
+          );
+          _activePresenceUserId = currentUser.userId;
+        }
+      } else if (PresenceManager().isInitialized) {
+        await PresenceManager().dispose();
+        _activePresenceUserId = null;
+      }
+    } finally {
+      _presenceSyncInProgress = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final userId = _activePresenceUserId;
+    final presenceService = PresenceManager().service;
+    if (userId == null || presenceService == null) return;
+
+    if (state == AppLifecycleState.resumed) {
+      unawaited(presenceService.startHeartbeat(userId));
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      unawaited(presenceService.setOffline(userId));
+    }
   }
 
   @override
@@ -74,6 +140,7 @@ class MyAppState extends State<MyApp> {
       child: Consumer<AuthProvider>(
         builder: (context, authProvider, _) {
           authProvider.bindNavigator(navKey);
+          _schedulePresenceSync(authProvider);
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: AppSetting.appName,
@@ -87,12 +154,12 @@ class MyAppState extends State<MyApp> {
 
             routes: {
               '/splash': (_) => const SplashScreen(),
+              '/onboarding': (_) => const OnboardingScreen(),
               '/login': (_) => kIsWeb ? AdminLoginPage() : const LoginScreen(),
               '/admin/login': (_) => AdminLoginPage(),
               '/admin/dashboard': (_) => AdminDashboardPage(),
               '/register': (_) => const RegisterScreen(),
               '/forgot': (_) => const ForgotPasswordScreen(),
-              '/onboarding': (_) => const OnboardingScreen(),
               '/NavigatorScreen': (_) => const ProtectedRoute(
                 routeName: '/NavigatorScreen',
                 child: NavigatorScreen(),
@@ -112,6 +179,10 @@ class MyAppState extends State<MyApp> {
               '/reservations': (_) => const ProtectedRoute(
                 routeName: '/reservations',
                 child: ReservationsPage(),
+              ),
+              '/owner-payments': (_) => const ProtectedRoute(
+                routeName: '/owner-payments',
+                child: OwnerPaymentsPage(),
               ),
               '/add-listing': (_) => const ProtectedRoute(
                 routeName: '/add-listing',

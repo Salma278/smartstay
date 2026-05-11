@@ -30,6 +30,22 @@
     "preferences": {
       "type": "text"
     },
+    "preferenceLifestyle": {
+      "type": "enumeration",
+      "enum": ["calme", "sociable", "fetard"]
+    },
+    "preferenceGender": {
+      "type": "enumeration",
+      "enum": ["male", "female", "mixed"]
+    },
+    "preferenceLogementType": {
+      "type": "enumeration",
+      "enum": ["studio", "appartement", "colocation", "chambre"]
+    },
+    "preferenceSmoker": {
+      "type": "boolean",
+      "default": false
+    },
     "preferredLocation": {
       "type": "string"
     },
@@ -68,6 +84,11 @@
     },
     "faculty": {
       "type": "string"
+    },
+    "universityRelation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::university.university"
     },
     "sentColocations": {
       "type": "relation",

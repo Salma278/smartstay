@@ -3,6 +3,7 @@ import 'package:smartstay/core/di/injection_container.dart';
 import 'package:smartstay/core/utils/auth_flow.dart';
 import 'package:smartstay/model/auth/domain/entities/auth_session.dart';
 import 'package:smartstay/model/reservations/domain/entities/reservation_item.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_color.dart';
 
@@ -26,6 +27,7 @@ class _ReservationsPageState extends State<ReservationsPage> {
   AuthSession? _session;
   List<ReservationItem> _reservations = const [];
   String _statusFilter = 'all';
+  int? _paymentReservationId;
 
   bool get _isOwner => _session?.isOwner == true;
 
@@ -242,6 +244,135 @@ class _ReservationsPageState extends State<ReservationsPage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(_prettyError(error))));
+    }
+  }
+
+  Future<void> _payReservation(ReservationItem reservation) async {
+    final allowed = await AuthFlow.ensureAuthenticated(
+      context,
+      requestedRoute: '/reservations',
+    );
+    if (!allowed) return;
+
+    setState(() => _paymentReservationId = reservation.id);
+    try {
+      final checkout = await _manageReservationUseCase.startPayment(
+        reservation.id,
+      );
+      final checkoutUrl = checkout.checkoutUrl;
+      if (checkoutUrl == null || checkoutUrl.trim().isEmpty) {
+        throw Exception('Lien de paiement Stripe indisponible');
+      }
+
+      final uri = Uri.parse(checkoutUrl);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        throw Exception('Impossible d’ouvrir Stripe Checkout');
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Paiement ouvert dans Stripe. Reviens ici après validation.',
+          ),
+        ),
+      );
+
+      await _pollPaymentStatus(
+        reservation.id,
+        sessionId: checkout.sessionId,
+      );
+    } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_prettyError(error))));
+    } finally {
+      if (mounted) {
+        setState(() => _paymentReservationId = null);
+      }
+    }
+  }
+
+  Future<void> _syncPayment(ReservationItem reservation) async {
+    setState(() => _paymentReservationId = reservation.id);
+    try {
+      await _syncPaymentStatus(reservation.id, showPendingMessage: true);
+    } catch (error) {
+      if (AuthFlow.isSessionExpiredError(error)) {
+        if (!mounted) return;
+        await AuthFlow.logoutAndRedirectToLogin(
+          context,
+          message: 'Session expirée. Reconnecte-toi pour continuer.',
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_prettyError(error))));
+    } finally {
+      if (mounted) {
+        setState(() => _paymentReservationId = null);
+      }
+    }
+  }
+
+  Future<bool> _syncPaymentStatus(
+    int reservationId, {
+    String? sessionId,
+    bool showPendingMessage = false,
+  }) async {
+    final payment = await _manageReservationUseCase.syncPayment(
+      reservationId,
+      sessionId: sessionId,
+    );
+
+    if (payment.isPaid) {
+      if (!mounted) return true;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Paiement confirmé')),
+      );
+      await _loadReservations();
+      return true;
+    }
+
+    if (showPendingMessage && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paiement non confirmé pour le moment'),
+        ),
+      );
+      await _loadReservations();
+    }
+
+    return false;
+  }
+
+  Future<void> _pollPaymentStatus(
+    int reservationId, {
+    String? sessionId,
+  }) async {
+    for (var attempt = 0; attempt < 10; attempt++) {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (!mounted) return;
+      final isPaid = await _syncPaymentStatus(
+        reservationId,
+        sessionId: sessionId,
+      );
+      if (isPaid) return;
     }
   }
 
@@ -538,8 +669,15 @@ class _ReservationsPageState extends State<ReservationsPage> {
                 child: _ReservationCard(
                   reservation: reservation,
                   isOwner: _isOwner,
+                  paymentBusy: _paymentReservationId == reservation.id,
                   onStudentCancel: reservation.canCancel
                       ? () => _cancelReservation(reservation)
+                      : null,
+                  onPay: !_isOwner && reservation.canPay
+                      ? () => _payReservation(reservation)
+                      : null,
+                  onSyncPayment: !_isOwner && reservation.canSyncPayment
+                      ? () => _syncPayment(reservation)
                       : null,
                   onAccept: reservation.canOwnerAccept
                       ? () =>
@@ -808,7 +946,10 @@ class _ReservationCard extends StatelessWidget {
   const _ReservationCard({
     required this.reservation,
     required this.isOwner,
+    this.paymentBusy = false,
     this.onStudentCancel,
+    this.onPay,
+    this.onSyncPayment,
     this.onAccept,
     this.onReject,
     this.onComplete,
@@ -818,7 +959,10 @@ class _ReservationCard extends StatelessWidget {
 
   final ReservationItem reservation;
   final bool isOwner;
+  final bool paymentBusy;
   final VoidCallback? onStudentCancel;
+  final VoidCallback? onPay;
+  final VoidCallback? onSyncPayment;
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
   final VoidCallback? onComplete;
@@ -901,6 +1045,11 @@ class _ReservationCard extends StatelessWidget {
                     : Icons.calendar_today_rounded,
                 label: reservation.isVisit ? 'Visite' : 'Réservation',
               ),
+              if (reservation.isBooking)
+                _InfoPill(
+                  icon: Icons.payments_rounded,
+                  label: _paymentLabel(reservation.paymentStatus),
+                ),
               if (reservation.requestedDate != null)
                 _InfoPill(
                   icon: Icons.schedule_rounded,
@@ -938,6 +1087,13 @@ class _ReservationCard extends StatelessWidget {
                       'À confirmer')
                 : _bookingLabel(reservation),
           ),
+          if (reservation.isBooking && reservation.paymentAmount != null)
+            _MetaRow(
+              icon: Icons.credit_card_rounded,
+              label: 'Paiement',
+              value:
+                  '${_paymentLabel(reservation.paymentStatus)} · ${_amountLabel(reservation)}',
+            ),
           if (reservation.numberOfMonths != null &&
               reservation.numberOfMonths! > 0)
             _MetaRow(
@@ -993,13 +1149,47 @@ class _ReservationCard extends StatelessWidget {
                   ),
               ],
             )
-          else if (onStudentCancel != null)
+          else if (onPay != null ||
+              onSyncPayment != null ||
+              onStudentCancel != null)
             Align(
               alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: onStudentCancel,
-                icon: const Icon(Icons.close_rounded, size: 18),
-                label: const Text('Annuler la demande'),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (onPay != null)
+                    FilledButton.icon(
+                      onPressed: paymentBusy ? null : onPay,
+                      icon: Icon(
+                        paymentBusy
+                            ? Icons.hourglass_top_rounded
+                            : Icons.lock_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        paymentBusy ? 'Ouverture...' : 'Payer',
+                      ),
+                    ),
+                  if (onSyncPayment != null)
+                    OutlinedButton.icon(
+                      onPressed: paymentBusy ? null : onSyncPayment,
+                      icon: Icon(
+                        paymentBusy
+                            ? Icons.hourglass_top_rounded
+                            : Icons.refresh_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Actualiser paiement'),
+                    ),
+                  if (onStudentCancel != null)
+                    OutlinedButton.icon(
+                      onPressed: paymentBusy ? null : onStudentCancel,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Annuler la demande'),
+                    ),
+                ],
               ),
             ),
         ],
@@ -1011,6 +1201,25 @@ class _ReservationCard extends StatelessWidget {
     final start = reservation.startDate ?? '-';
     final end = reservation.endDate ?? '-';
     return '$start -> $end';
+  }
+
+  static String _paymentLabel(String status) {
+    return switch (status) {
+      'paid' => 'Payée',
+      'pending' => 'Paiement en cours',
+      'failed' => 'Paiement échoué',
+      'cancelled' => 'Paiement annulé',
+      'refunded' => 'Remboursée',
+      'not_required' => 'Sans paiement',
+      _ => 'À payer',
+    };
+  }
+
+  static String _amountLabel(ReservationItem reservation) {
+    final amount = reservation.paymentAmount;
+    if (amount == null) return 'montant à confirmer';
+    final currency = (reservation.paymentCurrency ?? 'tnd').toUpperCase();
+    return '${amount.toStringAsFixed(2)} $currency';
   }
 
   static Color _statusColor(String status) {

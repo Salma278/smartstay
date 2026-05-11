@@ -262,4 +262,31 @@ module.exports = {
       ctx.badRequest(err.message || "Erreur suppression message");
     }
   },
+
+  async presenceHeartbeat(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user) return ctx.unauthorized("Non connecté");
+
+      const data = parseRequestData(ctx);
+      const online = data?.online !== false;
+
+      const presenceService = strapi.service('api::presence.presence');
+      const presence = online
+        ? await presenceService.heartbeat(user.id)
+        : await presenceService.setOffline(user.id);
+
+      ctx.body = {
+        data: {
+          userId: Number(user.id),
+          isOnline: presence.isOnline,
+          lastHeartbeatAt: presence.lastActivity ? presence.lastActivity.toISOString() : new Date().toISOString(),
+          lastSeenAt: presence.isOnline ? null : (presence.lastSeen ? presence.lastSeen.toISOString() : new Date().toISOString()),
+        },
+      };
+    } catch (err) {
+      strapi.log.error("Erreur presenceHeartbeat", err);
+      ctx.badRequest(err.message || "Erreur mise à jour présence");
+    }
+  },
 };

@@ -41,40 +41,28 @@ class SavedPage extends StatelessWidget {
                         ),
                       ),
                     )
-                  : Padding(
-                      padding: const AppSpacingInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 12,
-                      ),
-                      child: GridView.builder(
-                        itemCount: savedProperties.length,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              crossAxisSpacing: 14,
-                              mainAxisSpacing: 16,
-                              childAspectRatio: 1.02,
-                            ),
-                        itemBuilder: (context, index) {
-                          final property = savedProperties[index];
-
-                          return PropertyCard(
-                            property: property,
-                            primaryColor: AppColors.primary,
-                            onFavoriteTap: () => onFavoriteTap(property),
-                            onTap: () {
-                              onPropertyOpened?.call(property);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      DetailsPage(property: property),
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      ),
+                  : ListView.separated(
+                      padding: const AppSpacingInsets.fromLTRB(18, 12, 18, 20),
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: savedProperties.length,
+                      separatorBuilder: (context, index) => const SizedBox(height: 14),
+                      itemBuilder: (context, index) {
+                        final property = savedProperties[index];
+                        return PropertyCard(
+                          property: property,
+                          primaryColor: AppColors.primary,
+                          onFavoriteTap: () => onFavoriteTap(property),
+                          onTap: () {
+                            onPropertyOpened?.call(property);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => DetailsPage(property: property),
+                              ),
+                            );
+                          },
+                        );
+                      },
                     ),
             ),
           ],

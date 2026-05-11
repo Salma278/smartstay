@@ -31,9 +31,7 @@ module.exports = {
 
   async find(ctx) {
     try {
-      const user = ctx.state.user;
-      if (!user?.id) return ctx.unauthorized("Utilisateur non connecté");
-      const result = await service.listPosts(user.id);
+      const result = await service.listPosts();
       ctx.body = { data: result };
     } catch (err) {
       strapi.log.error("Erreur colocation-post.find", err);
@@ -77,6 +75,57 @@ module.exports = {
       ctx.body = { message: "Demande de suppression envoyée", data: result };
     } catch (err) {
       strapi.log.error("Erreur colocation-post.delete", err);
+      ctx.badRequest(err.message || "Erreur suppression publication");
+    }
+  },
+
+  async adminUpdate(ctx) {
+    try {
+      const adminUser = ctx.state.user;
+      if (!adminUser?.id) return ctx.unauthorized("Utilisateur non connecté");
+      const result = await service.adminUpdatePost(
+        adminUser,
+        ctx.params.id,
+        parseRequestData(ctx)
+      );
+      await adminService().logAdminAction({
+        adminUserId: adminUser.id,
+        action: "COLOCATION_PUBLICATION_UPDATE",
+        targetType: "colocation_publication",
+        targetId: ctx.params.id,
+        status: "success",
+        details: { city: result?.city || null },
+      });
+      ctx.body = { message: "Publication colocation modifiée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur colocation-post.adminUpdate", err);
+      ctx.badRequest(err.message || "Erreur modification publication");
+    }
+  },
+
+  async adminDelete(ctx) {
+    try {
+      const adminUser = ctx.state.user;
+      if (!adminUser?.id) return ctx.unauthorized("Utilisateur non connecté");
+      const data = parseRequestData(ctx);
+      const queryReason =
+        typeof ctx.query?.reason === "string" ? ctx.query.reason.trim() : "";
+      const bodyReason = typeof data?.reason === "string" ? data.reason.trim() : "";
+      const reason = bodyReason || queryReason;
+      const result = await service.adminDeletePost(adminUser, ctx.params.id, {
+        reason,
+      });
+      await adminService().logAdminAction({
+        adminUserId: adminUser.id,
+        action: "COLOCATION_PUBLICATION_DELETE",
+        targetType: "colocation_publication",
+        targetId: ctx.params.id,
+        status: "success",
+        details: { reason },
+      });
+      ctx.body = { message: "Publication colocation supprimée", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur colocation-post.adminDelete", err);
       ctx.badRequest(err.message || "Erreur suppression publication");
     }
   },
@@ -174,6 +223,18 @@ module.exports = {
     }
   },
 
+  async contactByUser(ctx) {
+    try {
+      const user = ctx.state.user;
+      if (!user?.id) return ctx.unauthorized("Utilisateur non connecté");
+      const result = await service.contactUser(user.id, ctx.params.userId);
+      ctx.body = { message: "Contact initié", data: result };
+    } catch (err) {
+      strapi.log.error("Erreur colocation-post.contactByUser", err);
+      ctx.badRequest(err.message || "Erreur contact colocataire");
+    }
+  },
+
   async chats(ctx) {
     try {
       const user = ctx.state.user;
@@ -205,7 +266,8 @@ module.exports = {
       const result = await service.sendChatMessage(
         user.id,
         ctx.params.id,
-        parseRequestData(ctx)
+        parseRequestData(ctx),
+        ctx.request.files
       );
       ctx.body = { message: "Message envoyé", data: result };
     } catch (err) {
